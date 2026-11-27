@@ -44,3 +44,8 @@ define('PORTAL_SESSION_NAME', 'camargo_portal');
 // --- Segurança do login ---
 define('MAX_TENTATIVAS', 6);
 define('BLOQUEIO_MINUTOS', 15);
+
+// --- Módulo Processo de Venda ---
+// Pasta (fora da área pública) onde ficam os documentos dos clientes: RG, IR, FGTS, holerites.
+// Se não for definida, o módulo usa ~/processo-dados (ao lado do public_html).
+// define('PV_DATA_DIR', dirname(__DIR__) . '/processo-dados');

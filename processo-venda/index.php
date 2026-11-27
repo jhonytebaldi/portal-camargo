@@ -1,0 +1,199 @@
+<?php
+/* =====================================================================
+   processo-venda/index.php — lista dos processos e abertura de um novo.
+   A abertura pede só o mínimo (imóvel, forma de pagamento e nome+celular
+   dos compradores) para o corretor já entregar o QR code ao cliente.
+   ===================================================================== */
+declare(strict_types=1);
+require_once __DIR__ . '/_comum.php';
+$u = require_tool('processo-venda');
+$erro = '';
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    csrf_check();
+    $obra = mb_substr(trim((string)($_POST['obra'] ?? '')), 0, 160);
+    $unidade = mb_substr(trim((string)($_POST['unidade'] ?? '')), 0, 80);
+    $pag = (string)($_POST['pagamento'] ?? '');
+    $comps = [];
+    foreach ((array)($_POST['c_nome'] ?? []) as $i => $nome) {
+        $nome = mb_substr(trim((string)$nome), 0, 160); $cel = Roteiro::digitos((string)($_POST['c_cel'][$i] ?? ''));
+        if ($nome === '' && $cel === '') continue;
+        if (mb_strlen($nome) < 3 || strlen($cel) < 10 || strlen($cel) > 11) { $erro = 'Cada comprador precisa de nome completo e celular com DDD.'; break; }
+        $comps[] = [$nome, $cel];
+    }
+    if ($erro === '' && $obra === '') $erro = 'Diga qual é a obra.';
+    if ($erro === '' && !isset(Roteiro::PAGAMENTOS[$pag])) $erro = 'Escolha como o cliente vai pagar.';
+    if ($erro === '' && !isset(Roteiro::TIPOS_IMOVEL[$_POST['A3'] ?? ''])) $erro = 'Escolha o tipo de imóvel.';
+    if ($erro === '' && !isset(Roteiro::SITUACOES[$_POST['A4'] ?? ''])) $erro = 'Escolha a situação do imóvel.';
+    if ($erro === '' && !in_array($_POST['A8'] ?? '', ['sim', 'nao'], true)) $erro = 'Responda se tem carro na negociação.';
+    if ($erro === '' && !$comps) $erro = 'Inclua ao menos um comprador.';
+    if ($erro === '' && count($comps) > 6) $erro = 'Limite de 6 compradores por processo.';
+    if ($erro === '') {
+        $pdo = db();
+        $d = ['A1' => Roteiro::digitos((string)($_POST['A1'] ?? '')), 'A3' => (string)$_POST['A3'], 'A4' => (string)$_POST['A4'], 'A8' => (string)$_POST['A8'],
+              'A8_revenda' => mb_substr(trim((string)($_POST['A8_revenda'] ?? '')), 0, 160),
+              'A7' => ['corretor1' => ['nome' => (string)$u['nome'], 'user_id' => (int)$u['id']]],
+              'V2' => ['rua' => mb_substr(trim((string)($_POST['rua'] ?? '')), 0, 160), 'numero' => mb_substr(trim((string)($_POST['numero'] ?? '')), 0, 20), 'bairro' => mb_substr(trim((string)($_POST['bairro'] ?? '')), 0, 160),
+                       'cidade' => in_array($_POST['cidade'] ?? '', Roteiro::CIDADES, true) ? (string)$_POST['cidade'] : '', 'cep' => Roteiro::digitos((string)($_POST['cep'] ?? ''))]];
+        if (($v = Roteiro::dinheiro($_POST['valor'] ?? '')) !== null && $v > 0) $d['V4'] = $v;
+        // o que o Robust trouxe de características já entra como rascunho do protocolo; as da obra já vendida têm preferência
+        $R = array_filter(['m2' => Roteiro::dinheiro($_POST['m2'] ?? '') ?? '', 'vagas' => Roteiro::digitos((string)($_POST['vagas'] ?? '')), 'quartos' => Roteiro::digitos((string)($_POST['quartos'] ?? '')),
+                           'suite' => (int)($_POST['suites'] ?? 0) > 0 ? 'sim' : '', 'entrega' => preg_match('/^\d{4}-\d{2}$/', (string)($_POST['entrega'] ?? '')) ? (string)$_POST['entrega'] : ''], fn($x) => $x !== '' && $x !== null);
+        $d['R'] = (pv_obra($obra) ?? []) + $R;
+        $pdo->beginTransaction();
+        try {
+            $agora = pv_agora();
+            $pdo->prepare('INSERT INTO pv_processos (status, versao, obra, unidade, construtora, pagamento, dados, rev, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute(['aberto', 1, $obra, $unidade, '', $pag, json_encode($d, JSON_UNESCAPED_UNICODE), 1, (int)$u['id'], $agora, (int)$u['id'], $agora]);
+            $id = (int)$pdo->lastInsertId();
+            foreach ($comps as $i => [$nome, $cel]) pv_add_comprador($id, $nome, $cel, $i + 1);
+            pv_hist($id, 'abriu', 'Abriu o processo: ' . $obra . ($unidade !== '' ? ', unidade ' . $unidade : '') . ' — ' . Roteiro::PAGAMENTOS[$pag], $u);
+            $pdo->commit();
+        } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+        header('Location: /processo-venda/processo.php?id=' . $id);
+        exit;
+    }
+}
+
+// lista: admin vê todos; os demais, os que abriram, os em que participam e os das equipes que enxergam
+$todos = db()->query("SELECT p.*, u.nome AS criado_nome FROM pv_processos p LEFT JOIN users u ON u.id = p.criado_por ORDER BY p.atualizado_em DESC LIMIT 400")->fetchAll();
+$lista = [];
+foreach ($todos as $p) { $p['dados'] = json_decode((string)($p['dados'] ?? ''), true) ?: []; if (pv_pode($u, $p)) $lista[] = $p; }
+$ids = array_map(fn($p) => (int)$p['id'], $lista); $compPor = [];
+if ($ids) {
+    foreach (db()->query('SELECT processo_id, nome, respostas, concluido_em FROM pv_compradores WHERE processo_id IN (' . implode(',', $ids) . ') ORDER BY ordem, id') as $c) $compPor[(int)$c['processo_id']][] = $c;
+}
+$novo = isset($_GET['novo']) || $erro !== '';
+$p = fn(string $k, string $pad = '') => h((string)($_POST[$k] ?? $pad));
+
+portal_header('Processo de Venda', $u);
+echo pv_css();
+?>
+<div class="pv-top">
+  <div><nav class="pv-trilha"><a href="/">Portal</a> › <b>Processo de Venda</b></nav>
+  <h1 class="home-titulo">Processo de Venda</h1>
+  <p class="home-sub">Proposta, pré-análise, documentos e protocolo de contrato num lugar só.</p></div>
+  <?php if (!$novo): ?><a class="btn" href="?novo=1">Novo processo</a><?php endif; ?>
+</div>
+
+<?php if ($novo): ?>
+<form method="post" class="pv-card pv-form" id="abertura" autocomplete="off">
+  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+  <h2>Novo processo</h2>
+  <?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?></div><?php endif; ?>
+
+  <fieldset><legend>Imóvel</legend>
+    <div class="pv-linha">
+      <label class="curto">Código no Robust (opcional)<input name="A1" id="A1" inputmode="numeric" value="<?= $p('A1') ?>" placeholder="1138"></label>
+      <button type="button" class="btn sec" id="puxar">Puxar dados</button>
+      <span class="pv-mini" id="puxar-msg" role="status">Serve só para preencher os campos. Não vira o COD da venda.</span>
+    </div>
+    <div class="pv-linha">
+      <label>Obra<input name="obra" id="obra" required value="<?= $p('obra') ?>" placeholder="Nome do empreendimento"></label>
+      <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>" placeholder="02"></label>
+    </div>
+    <div class="pv-linha">
+      <label>Rua<input name="rua" id="rua" value="<?= $p('rua') ?>"></label>
+      <label class="curto">Número<input name="numero" id="numero" value="<?= $p('numero') ?>"></label>
+      <label>Bairro<input name="bairro" id="bairro" value="<?= $p('bairro') ?>"></label>
+      <label class="curto">Cidade<select name="cidade" id="cidade"><option value=""></option><?php foreach (Roteiro::CIDADES as $c): ?><option<?= ($_POST['cidade'] ?? 'Joinville') === $c ? ' selected' : '' ?>><?= h($c) ?></option><?php endforeach; ?></select></label>
+    </div>
+    <input type="hidden" name="cep" id="cep" value="<?= $p('cep') ?>"><input type="hidden" name="valor" id="valor" value="<?= $p('valor') ?>">
+    <?php foreach (['m2', 'vagas', 'quartos', 'suites', 'entrega'] as $k): ?><input type="hidden" name="<?= $k ?>" id="<?= $k ?>" value="<?= $p($k) ?>"><?php endforeach; ?>
+    <div class="pv-linha">
+      <div class="pv-grupo" role="radiogroup" aria-label="Tipo de imóvel"><span>Tipo de imóvel</span>
+        <?php foreach (Roteiro::TIPOS_IMOVEL as $k => $r): ?><label class="pv-radio"><input type="radio" name="A3" value="<?= $k ?>" required<?= ($_POST['A3'] ?? '') === $k ? ' checked' : '' ?>><span><?= h($r) ?></span></label><?php endforeach; ?></div>
+      <div class="pv-grupo" role="radiogroup" aria-label="Situação"><span>Situação</span>
+        <?php foreach (Roteiro::SITUACOES as $k => $r): ?><label class="pv-radio"><input type="radio" name="A4" value="<?= $k ?>" required<?= ($_POST['A4'] ?? 'planta') === $k ? ' checked' : '' ?>><span><?= h($r) ?></span></label><?php endforeach; ?></div>
+    </div>
+  </fieldset>
+
+  <fieldset><legend>Negociação</legend>
+    <div class="pv-linha">
+      <div class="pv-grupo" role="radiogroup" aria-label="Como o cliente vai pagar"><span>Como o cliente vai pagar?</span>
+        <?php foreach (Roteiro::PAGAMENTOS as $k => $r): ?><label class="pv-radio"><input type="radio" name="pagamento" value="<?= $k ?>" required<?= ($_POST['pagamento'] ?? 'financiamento') === $k ? ' checked' : '' ?>><span><?= h($r) ?></span></label><?php endforeach; ?></div>
+      <div class="pv-grupo" role="radiogroup" aria-label="Carro na negociação"><span>Tem carro na negociação?</span>
+        <label class="pv-radio"><input type="radio" name="A8" value="nao" required<?= ($_POST['A8'] ?? 'nao') === 'nao' ? ' checked' : '' ?>><span>Não</span></label>
+        <label class="pv-radio"><input type="radio" name="A8" value="sim"<?= ($_POST['A8'] ?? '') === 'sim' ? ' checked' : '' ?>><span>Sim</span></label></div>
+      <label id="revenda-l"<?= ($_POST['A8'] ?? '') === 'sim' ? '' : ' hidden' ?>>Qual revenda?<input name="A8_revenda" value="<?= $p('A8_revenda') ?>"></label>
+    </div>
+  </fieldset>
+
+  <fieldset><legend>Compradores</legend>
+    <p class="pv-mini">Nome completo e celular de cada um. Cada comprador recebe o próprio QR code para preencher os dados no celular dele.</p>
+    <div id="comps">
+      <?php $nomes = (array)($_POST['c_nome'] ?? ['']); foreach ($nomes as $i => $n): ?>
+      <div class="pv-linha comp"><label>Nome completo<input name="c_nome[]" value="<?= h((string)$n) ?>"<?= $i === 0 ? ' required' : '' ?>></label>
+        <label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" value="<?= h((string)($_POST['c_cel'][$i] ?? '')) ?>" placeholder="(47) 90000-0000"<?= $i === 0 ? ' required' : '' ?>></label></div>
+      <?php endforeach; ?>
+    </div>
+    <button type="button" class="btn sec" id="mais">Adicionar comprador</button>
+  </fieldset>
+
+  <div class="pv-acoes"><a href="/processo-venda/" class="btn sec">Cancelar</a><button class="btn">Abrir processo e gerar os QR codes</button></div>
+</form>
+<script>
+(function () {
+  const $ = id => document.getElementById(id), csrf = <?= json_encode(csrf_token()) ?>;
+  const fone = d => { d = d.replace(/\D+/g, '').slice(0, 11); if (d.length < 3) return d; if (d.length < 7) return '(' + d.slice(0, 2) + ') ' + d.slice(2); if (d.length < 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6); return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7); };
+  document.addEventListener('input', e => { if (e.target.name === 'c_cel[]') e.target.value = fone(e.target.value); });
+  $('mais').onclick = () => {
+    if (document.querySelectorAll('#comps .comp').length >= 6) return;
+    const d = document.createElement('div'); d.className = 'pv-linha comp';
+    d.innerHTML = '<label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" placeholder="(47) 90000-0000"></label>';
+    $('comps').appendChild(d); d.querySelector('input').focus();
+  };
+  document.querySelectorAll('input[name=A8]').forEach(r => r.onchange = () => { $('revenda-l').hidden = !(r.value === 'sim' && r.checked); });
+  $('puxar').onclick = async () => {
+    const msg = $('puxar-msg'), cod = $('A1').value.replace(/\D+/g, '');
+    if (!cod) { msg.textContent = 'Digite o código primeiro.'; return; }
+    msg.textContent = 'Consultando o Robust…';
+    try {
+      const r = await fetch('api.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': csrf}, body: JSON.stringify({acao: 'robust', codigo: cod})});
+      const j = await r.json();
+      if (!j.ok) { msg.textContent = j.erro; return; }
+      const i = j.imovel, set = (id, v) => { if (v !== null && v !== undefined && v !== '' && $(id)) $(id).value = v; };
+      if (!$('obra').value) set('obra', i.titulo);
+      set('rua', i.rua); set('numero', i.numero); set('bairro', i.bairro); set('cep', i.cep); set('valor', i.valor);
+      set('m2', i.m2); set('vagas', i.vagas); set('quartos', i.quartos); set('suites', i.suites); set('entrega', i.entrega);
+      if (['Joinville', 'Araquari'].includes(i.cidade)) $('cidade').value = i.cidade;
+      if (i.tipo) { const r = document.querySelector('input[name=A3][value=' + i.tipo + ']'); if (r) r.checked = true; }
+      msg.textContent = 'Dados copiados do imóvel ' + cod + '. Confira antes de abrir.';
+    } catch (e) { msg.textContent = 'Não foi possível consultar agora. Preencha à mão.'; }
+  };
+})();
+</script>
+<?php endif; ?>
+
+<?php if (!$novo): ?>
+<?php if (!$lista): ?>
+  <div class="pv-card pv-vazio"><p>Nenhum processo ainda.</p><p class="pv-mini">Abra o primeiro na hora da proposta: o cliente preenche os dados dele no celular enquanto você monta os valores.</p><a class="btn" href="?novo=1">Novo processo</a></div>
+<?php else: ?>
+<label class="pv-busca">Buscar<input type="search" id="q" placeholder="Comprador, obra ou corretor"></label>
+<table class="grid pv-lista" id="lista">
+  <thead><tr><th>Compradores</th><th>Obra</th><th>Roteiro do cliente</th><th>Situação</th><th>Corretor</th><th>Atualizado</th></tr></thead>
+  <tbody>
+  <?php foreach ($lista as $pr):
+      $cs = $compPor[(int)$pr['id']] ?? []; $nomes = []; $ok = 0;
+      foreach ($cs as $c) { $r = json_decode((string)($c['respostas'] ?? ''), true) ?: []; $nomes[] = Roteiro::nomeComprador($r, (string)$c['nome']); if (!empty($c['concluido_em'])) $ok++; }
+  ?>
+    <tr>
+      <td><a href="processo.php?id=<?= (int)$pr['id'] ?>"><b><?= h(implode(' e ', $nomes) ?: '—') ?></b></a></td>
+      <td><?= h($pr['obra'] . ($pr['unidade'] !== '' ? ' · un. ' . $pr['unidade'] : '')) ?></td>
+      <td><?= $ok ?> de <?= count($cs) ?> concluído<?= count($cs) > 1 ? 's' : '' ?></td>
+      <td><span class="pv-tag s-<?= h($pr['status']) ?>"><?= h(pv_status_rotulo($pr['status'])) ?></span><?= (int)$pr['versao'] > 1 ? ' <span class="pv-mini">v' . (int)$pr['versao'] . '</span>' : '' ?></td>
+      <td><?= h((string)($pr['criado_nome'] ?? '')) ?></td>
+      <td><?= h(date('d/m H:i', strtotime((string)$pr['atualizado_em']))) ?></td>
+    </tr>
+  <?php endforeach; ?>
+  </tbody>
+</table>
+<script>
+document.getElementById('q').addEventListener('input', function () {
+  const t = this.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  document.querySelectorAll('#lista tbody tr').forEach(tr => { tr.hidden = t && !tr.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(t); });
+});
+</script>
+<?php endif; ?>
+<?php endif; ?>
+<?php portal_footer();

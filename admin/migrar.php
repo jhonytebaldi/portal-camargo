@@ -212,6 +212,9 @@ try {
     // ---- Área do Construtor (construtor/schema.php): páginas por construtora + permissões -----
     require_once dirname(__DIR__) . '/construtor/schema.php';
     foreach (co_migrar($pdo) as $f) $feitos[] = 'area-construtor: ' . $f;
+    // ---- Módulo Processo de Venda (proposta, pré-análise, protocolo) ----
+    require_once dirname(__DIR__) . '/processo-venda/schema.php';
+    foreach (pv_migrar($pdo) as $f) $feitos[] = 'processo-venda: ' . $f;
 
     $ok = true; $erro = '';
 } catch (Throwable $e) { $ok = false; $erro = $e->getMessage(); }
