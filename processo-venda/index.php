@@ -98,7 +98,7 @@ echo pv_css();
 
   <fieldset><legend>Imóvel</legend>
     <div class="pv-linha">
-      <label class="curto">Código no Robust (opcional)<input name="A1" id="A1" inputmode="numeric" value="<?= $p('A1') ?>" placeholder="1138"></label>
+      <label class="curto">Código no Robust<input name="A1" id="A1" inputmode="numeric" value="<?= $p('A1') ?>"><small class="pv-ex">opcional · ex.: 1138</small></label>
       <button type="button" class="btn sec" id="puxar">Puxar dados</button>
       <span class="pv-mini" id="puxar-msg" role="status">Comece por aqui: o código traz endereço, tipo e construtora. Não vira o COD da venda.</span>
     </div>
@@ -108,7 +108,7 @@ echo pv_css();
       <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>"><small class="pv-ex">ex.: 02</small></label>
     </div>
     <div class="pv-linha">
-      <label class="curto">CEP do imóvel<input name="cep" id="cep" inputmode="numeric" value="<?= $p('cep') ?>" placeholder="00000-000"></label>
+      <label class="curto">CEP do imóvel<input name="cep" id="cep" inputmode="numeric" value="<?= $p('cep') ?>"><small class="pv-ex">ex.: 89201-000</small></label>
       <span class="pv-mini" id="cep-msg" role="status">Digite o CEP e o endereço vem preenchido.</span>
     </div>
     <div class="pv-linha">
@@ -143,7 +143,7 @@ echo pv_css();
     <div id="comps">
       <?php $nomes = (array)($_POST['c_nome'] ?? ['']); foreach ($nomes as $i => $n): ?>
       <div class="pv-linha comp"><input type="hidden" name="c_omie[]" value="<?= h((string)($_POST['c_omie'][$i] ?? '')) ?>"><label>Nome completo<input name="c_nome[]" value="<?= h((string)$n) ?>"<?= $i === 0 ? ' required' : '' ?>></label>
-        <label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" value="<?= h((string)($_POST['c_cel'][$i] ?? '')) ?>" placeholder="(47) 90000-0000"<?= $i === 0 ? ' required' : '' ?>></label></div>
+        <label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" value="<?= h((string)($_POST['c_cel'][$i] ?? '')) ?>"<?= $i === 0 ? ' required' : '' ?>><small class="pv-ex">ex.: (47) 99999-0000</small></label></div>
       <?php endforeach; ?>
     </div>
     <button type="button" class="btn sec" id="mais">Adicionar comprador</button>
@@ -160,7 +160,7 @@ echo pv_css();
   $('mais').onclick = () => {
     if (document.querySelectorAll('#comps .comp').length >= 6) return;
     const d = document.createElement('div'); d.className = 'pv-linha comp';
-    d.innerHTML = '<input type="hidden" name="c_omie[]"><label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" placeholder="(47) 90000-0000"></label>';
+    d.innerHTML = '<input type="hidden" name="c_omie[]"><label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel"><small class="pv-ex">ex.: (47) 99999-0000</small></label>';
     $('comps').appendChild(d); ligarComp(d); d.querySelector('input[name="c_nome[]"]').focus();
   };
   function ligarComp(linha) {
@@ -211,7 +211,7 @@ echo pv_css();
 <?php if (!$lista): ?>
   <div class="pv-card pv-vazio"><p>Nenhum processo ainda.</p><p class="pv-mini">Abra o primeiro na hora da proposta: o cliente preenche os dados dele no celular enquanto você monta os valores.</p><a class="btn" href="?novo=1">Novo processo</a></div>
 <?php else: ?>
-<label class="pv-busca">Buscar<input type="search" id="q" placeholder="Comprador, obra ou corretor"></label>
+<label class="pv-busca">Buscar<input type="search" id="q"><small class="pv-ex">busque por comprador, obra ou corretor</small></label>
 <table class="grid pv-lista" id="lista">
   <thead><tr><th>Compradores</th><th>Obra</th><th>Roteiro do cliente</th><th>Situação</th><th>Corretor</th><th>Atualizado</th></tr></thead>
   <tbody>

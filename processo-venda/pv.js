@@ -59,7 +59,8 @@
   /* ---------------- campos ---------------- */
   function campo(rot, k, t, o) {
     o = o || {}; const v = pega(k); let h = '<label class="' + (o.cls || '') + '">' + esc(rot);
-    const at = ' data-k="' + k + '" data-t="' + (t || 'texto') + '"' + (encerrado() ? ' disabled' : '') + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '');
+    const at = ' data-k="' + k + '" data-t="' + (t || 'texto') + '"' + (encerrado() ? ' disabled' : '');
+    const dica = o.ex ? '<small class="pv-ex">ex.: ' + esc(o.ex) + '</small>' : o.dica ? '<small class="pv-ex">' + esc(o.dica) + '</small>' : '';
     if (t === 'sel') {
       h += '<select' + at + '><option value=""></option>';
       for (const [val, r] of Object.entries(o.ops)) h += '<option value="' + esc(val) + '"' + (String(v) === val ? ' selected' : '') + '>' + esc(r) + '</option>';
@@ -70,7 +71,7 @@
       const val = t === 'din' || t === 'dec' ? brl(v) : t === 'cep' ? fmtCep(v) : t === 'doc' ? fmtDoc(v) : t === 'fone' ? fmtFone(v) : v;
       h += '<input type="' + tipo + '"' + at + (modo ? ' inputmode="' + modo + '"' : '') + (o.lista ? ' list="' + o.lista + '"' : '') + ' value="' + esc(val) + '">';
     }
-    return h + '</label>';
+    return h + dica + '</label>';
   }
   function radios(rot, k, ops) {
     const v = pega(k); let h = '<div class="pv-grupo" role="radiogroup" aria-label="' + esc(rot) + '"><span>' + esc(rot) + '</span>';
@@ -141,7 +142,7 @@
     }
     h += '</div>';
     if (!encerrado()) h += '<form class="pv-card pv-form" id="novo-comp"><h2>Adicionar comprador</h2><p class="pv-mini">Cônjuge ou outra pessoa que compra junto. Cada um responde o próprio roteiro.</p>'
-      + '<div class="pv-linha"><label>Nome completo<input id="nc-nome" required placeholder="Quem já é cliente aparece ao digitar"></label><label class="curto">Celular<input id="nc-cel" type="tel" inputmode="tel" required placeholder="(47) 90000-0000"></label><button class="btn">Adicionar</button></div></form>';
+      + '<div class="pv-linha"><label>Nome completo<input id="nc-nome" required><small class="pv-ex">quem já é cliente aparece ao digitar</small></label><label class="curto">Celular<input id="nc-cel" type="tel" inputmode="tel" required><small class="pv-ex">ex.: (47) 99999-0000</small></label><button class="btn">Adicionar</button></div></form>';
     return h;
   }
 
@@ -150,9 +151,9 @@
     const dis = encerrado() ? ' disabled' : '';
     let ops = ''; for (const [k, r] of Object.entries(L.parcelas)) if (k !== 'sinal') ops += '<option value="' + k + '"' + (l.tipo === k ? ' selected' : '') + '>' + esc(r) + '</option>';
     const parc = l.tipo === 'parcelamento', desc = l.tipo === 'bem' || l.tipo === 'outro', semData = l.tipo === 'fgts' || l.tipo === 'financiamento';
-    return '<tr data-i="' + i + '"><td><select data-p="tipo" aria-label="Tipo da linha"' + dis + '>' + ops + '</select>' + (desc ? '<input data-p="desc" aria-label="Descrição" placeholder="Descrição" value="' + esc(l.desc || '') + '"' + dis + '>' : '') + '</td>'
+    return '<tr data-i="' + i + '"><td><select data-p="tipo" aria-label="Tipo da linha"' + dis + '>' + ops + '</select>' + (desc ? '<input data-p="desc" aria-label="Descrição" value="' + esc(l.desc || '') + '"' + dis + '><small class="pv-ex">descrição</small>' : '') + '</td>'
       + '<td>' + (parc ? '<input data-p="qtd" class="n" inputmode="numeric" aria-label="Quantidade de parcelas" value="' + esc(l.qtd || 1) + '"' + dis + '>' : '1') + '</td>'
-      + '<td><input data-p="valor" class="d" inputmode="numeric" aria-label="Valor" placeholder="0,00" value="' + esc(brl(Number(l.valor) ? l.valor : '')) + '"' + dis + '></td>'
+      + '<td><input data-p="valor" class="d" inputmode="numeric" aria-label="Valor" value="' + esc(brl(Number(l.valor) ? l.valor : '')) + '"' + dis + '></td>'
       + '<td>' + (semData ? '<span class="pv-mini">—</span>' : '<input data-p="venc" type="date" aria-label="' + (parc ? 'Primeiro vencimento' : 'Vencimento') + '" value="' + esc(l.venc || '') + '"' + dis + '>') + '</td>'
       + '<td class="tot">' + rs((parc ? (Number(l.qtd) || 1) : 1) * (Number(l.valor) || 0)) + '</td>'
       + '<td>' + (encerrado() ? '' : '<button type="button" class="pv-link" data-delp="' + i + '" aria-label="Remover linha">remover</button>') + '</td></tr>';
@@ -178,7 +179,7 @@
     let h = '<ul class="pv-conf">';
     for (const c of E.conferencias) {
       h += '<li class="' + c.nivel + (c.justificativa ? ' just' : '') + '"><b>' + (c.nivel === 'bloqueia' ? 'Bloqueia' : 'Aviso') + '</b> ' + esc(c.msg);
-      if (c.nivel === 'avisa') h += '<label>Justificativa para seguir assim<input data-just="' + esc(c.chave) + '" value="' + esc(c.justificativa) + '"' + (encerrado() ? ' disabled' : '') + ' placeholder="Explique em uma frase"></label>';
+      if (c.nivel === 'avisa') h += '<label>Justificativa para seguir assim<input data-just="' + esc(c.chave) + '" value="' + esc(c.justificativa) + '"' + (encerrado() ? ' disabled' : '') + '><small class="pv-ex">explique em uma frase</small></label>';
       h += '</li>';
     }
     return h + '</ul>';
@@ -187,14 +188,14 @@
     const d = D(), fin = E.pagamento === 'financiamento';
     let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-obras">' + (C.obras || []).map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
     if (E.travada) h += '<div class="pv-soma falta pv-conferir"><span><b>Proposta enviada para assinatura.</b> Vendedor, imóvel, valores e compradores ficam travados para o documento assinado não ficar diferente do portal.</span><button class="btn sec" id="zap-cancelar" type="button">Cancelar o envio para alterar</button></div>';
-    h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {ph: 'Digite para buscar no Omie'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
-      + '<div class="pv-linha">' + campo('CEP', 'V1.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V1.endereco') + campo('Número', 'V1.numero', 'texto', {cls: 'mini'}) + '</div>'
+    h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {dica: 'digite o nome: quem já tem cadastro no Omie aparece para escolher'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha">' + campo('CEP', 'V1.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V1.endereco') + campo('Número', 'V1.numero', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('E-mail', 'V1.email') + campo('Celular', 'V1.celular', 'fone', {cls: 'curto'}) + '</div></section>';
-    h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha">' + campo('Código no Robust', 'A1', 'num', {cls: 'curto', ph: '1138'}) + (encerrado() ? '' : '<button type="button" class="btn sec" id="robust-puxar">Puxar do Robust</button>') + '<span class="pv-mini">Comece pelo código: ele traz endereço, tipo e construtora. Não vira o COD da venda.</span></div>'
+    h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha">' + campo('Código no Robust', 'A1', 'num', {cls: 'curto', ex: '1138'}) + (encerrado() ? '' : '<button type="button" class="btn sec" id="robust-puxar">Puxar do Robust</button>') + '<span class="pv-mini">Comece pelo código: ele traz endereço, tipo e construtora. Não vira o COD da venda.</span></div>'
       + '<div class="pv-linha"><label>Nome do empreendimento<input data-col="obra" list="dl-obras" autocomplete="off" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '><small class="pv-ex">ex.: ROCHA Rua Xaxim - Iririú</small></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
-      + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
       + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
@@ -208,7 +209,7 @@
     h += '<section class="pv-card pv-form"><h2>Equipe e testemunhas</h2><div class="pv-linha">';
     for (const [k, r] of Object.entries(L.equipe)) h += '<label>' + esc(r) + '<input data-eq="' + k + '" list="dl-pessoas" value="' + esc((d.A7 && d.A7[k] && d.A7[k].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '></label>';
     h += '</div><div class="pv-linha">';
-    for (let i = 0; i < 2; i++) h += '<label>Testemunha ' + (i + 1) + '<input data-tes="' + i + '" data-tk="nome" placeholder="Digite para buscar" value="' + esc((t[i] && t[i].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">CPF<input data-tes="' + i + '" data-tk="cpf" inputmode="numeric" value="' + esc(fmtDoc((t[i] && t[i].cpf) || '')) + '"' + (encerrado() ? ' disabled' : '') + '></label>';
+    for (let i = 0; i < 2; i++) h += '<label>Testemunha ' + (i + 1) + '<input data-tes="' + i + '" data-tk="nome" value="' + esc((t[i] && t[i].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '><small class="pv-ex">digite para buscar</small></label><label class="curto">CPF<input data-tes="' + i + '" data-tk="cpf" inputmode="numeric" value="' + esc(fmtDoc((t[i] && t[i].cpf) || '')) + '"' + (encerrado() ? ' disabled' : '') + '></label>';
     h += '</div><div class="pv-linha">' + radios('Tem carro na negociação?', 'A8', {nao: 'Não', sim: 'Sim'}) + '<span id="a8x"' + (d.A8 === 'sim' ? '' : ' hidden') + '>' + campo('Qual revenda?', 'A8_revenda') + '</span></div>'
       + '<div class="pv-linha">' + campo('Observações da proposta', 'obs') + '</div></section>';
     h += '<section class="pv-card"><h2>Conferências automáticas</h2><p class="pv-mini">“Bloqueia” impede o envio para assinatura. “Aviso” deixa seguir com uma justificativa, que fica no histórico.</p><div id="pv-conf">' + listaConf() + '</div>'

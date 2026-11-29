@@ -80,9 +80,9 @@
   function inputHtml(id, tipo, valor, extra) {
     const modo = {dinheiro: 'numeric', numero: 'numeric', doc: 'numeric', cep: 'numeric', data: 'numeric', fone: 'tel', email: 'email'}[tipo] || 'text';
     const tp = tipo === 'email' ? 'email' : (tipo === 'fone' ? 'tel' : 'text');
-    const ph = {data: 'dd/mm/aaaa', dinheiro: '0,00', cep: '00000-000', fone: '(47) 90000-0000'}[tipo] || '';
+    const ex = {data: '15/03/1990', dinheiro: '3.500,00', cep: '89201-000', fone: '(47) 99999-0000', email: 'nome@email.com'}[tipo] || '';
     const ac = {email: 'email', fone: 'tel', cep: 'postal-code', nome: 'name'}[tipo] || 'off';
-    return '<input type="' + tp + '" id="' + id + '" data-tipo="' + tipo + '" inputmode="' + modo + '" autocomplete="' + ac + '" placeholder="' + ph + '" value="' + esc(exibir(tipo, valor)) + '"' + (extra || '') + '>';
+    return '<input type="' + tp + '" id="' + id + '" data-tipo="' + tipo + '" inputmode="' + modo + '" autocomplete="' + ac + '" value="' + esc(exibir(tipo, valor)) + '"' + (extra || '') + '>' + (ex ? '<small class="ex">ex.: ' + ex + '</small>' : '');
   }
   function ligarMascara(el) {
     const t = el.dataset.tipo, so = el.dataset.so;

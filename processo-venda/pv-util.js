@@ -45,7 +45,7 @@
     function desenhar() {
       if (!itens.length) return fechar();
       caixa.innerHTML = '<div class="pv-sug-tit">Cadastros encontrados</div>' + itens.map((c, i) => '<button type="button" role="option" class="' + (i === ativo ? 'on' : '') + '" data-i="' + i + '"><b>' + esc(c.nome) + '</b><span>' + esc([fmtDoc(c.doc), c.origem].filter(Boolean).join(' · ')) + '</span></button>').join('');
-      caixa.hidden = false;
+      caixa.style.top = (input.offsetTop + input.offsetHeight) + 'px'; caixa.hidden = false;
     }
     async function escolher(i) {
       const c = itens[i]; if (!c) return; fechar(); input.value = c.nome;

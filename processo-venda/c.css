@@ -56,3 +56,4 @@ input.ruim{border-color:var(--erro)}
 .selo{display:inline-block;width:64px;height:64px;border-radius:50%;background:#e2f3ea;color:var(--ok);font-size:34px;line-height:64px;margin-bottom:10px}
 @media(min-width:600px){.tela{padding-top:36px}h1{font-size:26px}}
 @media(prefers-reduced-motion:reduce){.barra i{transition:none}}
+.ex{display:block;margin-top:5px;font-size:13px;font-style:italic;font-weight:400;color:var(--cinza)}

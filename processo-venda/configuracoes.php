@@ -51,16 +51,16 @@ echo pv_css();
   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
   <h2>Pedido de contrato</h2>
   <p class="pv-mini">Para onde vai o pedido quando o corretor clica em pedir o contrato. Mais de um e-mail: separe por vírgula.</p>
-  <div class="pv-linha"><label>E-mail do jurídico<input name="juridico_email" value="<?= $val('juridico_email') ?>"></label><label class="curto">WhatsApp do jurídico<input name="juridico_whatsapp" inputmode="tel" value="<?= $val('juridico_whatsapp') ?>" placeholder="47999990000"></label></div>
-  <div class="pv-linha"><label>E-mail em cópia (processos / financeiro)<input name="interno_email" value="<?= $val('interno_email') ?>"></label><label class="curto">WhatsApp interno<input name="interno_whatsapp" inputmode="tel" value="<?= $val('interno_whatsapp') ?>" placeholder="47999990000"></label></div>
+  <div class="pv-linha"><label>E-mail do jurídico<input name="juridico_email" value="<?= $val('juridico_email') ?>"></label><label class="curto">WhatsApp do jurídico<input name="juridico_whatsapp" inputmode="tel" value="<?= $val('juridico_whatsapp') ?>"><small class="pv-ex">ex.: 47999990000</small></label></div>
+  <div class="pv-linha"><label>E-mail em cópia (processos / financeiro)<input name="interno_email" value="<?= $val('interno_email') ?>"></label><label class="curto">WhatsApp interno<input name="interno_whatsapp" inputmode="tel" value="<?= $val('interno_whatsapp') ?>"><small class="pv-ex">ex.: 47999990000</small></label></div>
   <h2>Assinatura eletrônica (ZapSign)</h2>
   <p class="pv-mini"><?= $tok !== '' ? 'Chave cadastrada, terminando em <b>…' . h(substr($tok, -4)) . '</b>. Para trocar, cole a nova.' : 'Nenhuma chave cadastrada: os botões de enviar para assinatura ficam desligados.' ?></p>
-  <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password" placeholder="<?= $tok !== '' ? 'deixe em branco para manter' : 'cole a chave aqui' ?>"></label>
+  <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password"><small class="pv-ex"><?= $tok !== '' ? 'deixe em branco para manter a chave atual' : 'cole a chave aqui' ?></small></label>
   <?php if ($tok !== ''): ?><label class="pv-marca-l"><input type="checkbox" name="zapsign_apagar" value="1"> remover a chave</label><?php endif; ?></div>
   <h2>Cópia no Google Drive</h2>
   <p class="pv-mini">Pasta onde ficam os processos. O portal usa a pasta do ano e a do mês que já existem (cria se faltarem) e, dentro do mês, a pasta “COMPRADORES X CONSTRUTORA”. A cópia é automática a partir do aceite da proposta. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
     try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
-  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label>
+  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>"><small class="pv-ex">ex.: https://drive.google.com/drive/folders/…</small></label>
   <?php if (pv_config('drive_pasta') !== ''): ?><button class="btn sec" name="drive_teste" value="1" formnovalidate>Testar gravação no Drive</button><?php endif; ?></div>
   <h2>Envio de arquivos</h2>
   <p class="pv-mini">Este servidor aceita arquivos de até <b><?= max(1, (int)floor(pv_limite_upload() / 1048576)) ?> MB</b> (php.ini: upload_max_filesize = <?= h((string)ini_get('upload_max_filesize')) ?>, post_max_size = <?= h((string)ini_get('post_max_size')) ?>). As fotos são reduzidas no celular antes do envio; o limite pesa mais para PDFs grandes.</p>
