@@ -15,7 +15,8 @@ final class Pdfs
     private const N = 'Helvetica', B = 'Helvetica-Bold';
     private const CINZA = [0.93, 0.93, 0.95];
     /** Cor de fundo de cada documento (tons claros, que imprimem bem em preto e branco). */
-    public const CORES = ['proposta' => [0.84, 0.90, 0.98], 'pre_analise' => [0.85, 0.94, 0.86], 'protocolo' => [0.91, 0.87, 0.97], 'capa' => [1.00, 0.93, 0.62], 'termo' => [0.80, 0.93, 0.93]];   // azul, verde, lilás, amarelo, turquesa (sem vermelho, a pedido do Jhony)
+    public const CORES = ['proposta' => [0.84, 0.90, 0.98], 'pre_analise' => [0.84, 0.94, 0.85], 'protocolo' => [0.91, 0.86, 0.97], 'capa' => [1.00, 0.95, 0.55],
+                          'termo_ir' => [0.99, 0.83, 0.64], 'termo_quitacao' => [0.86, 0.86, 0.88]];   // azul, verde, lilás, amarelo, laranja, cinza: uma cor por documento, sem vermelho e sem dois tons parecidos (Jhony)
     /** '' = tudo cinza (como era) · 'A' = faixa colorida no título · 'B' = etiquetas e cabeçalhos de tabela coloridos · 'C' = os dois */
     public static string $tema = 'C';
     private static string $doc = '';
@@ -353,7 +354,7 @@ final class Pdfs
 
     public static function termoQuitacao(array $proc, array $c): string
     {
-        self::$doc = 'termo';
+        self::$doc = 'termo_quitacao';
         $r = $c['resp']; $nome = mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])); $cpf = Roteiro::fmtDoc((string)($r['C1'] ?? ''));
         return self::termo('TERMO DE QUITAÇÃO DE RESTRIÇÃO', [[
             ['Eu, ', false], [$nome, true], [', devidamente inscrito(a) no CPF sob nº ', false], [$cpf, true], [', ' . (($r['C4'] ?? '') === 'cnh' ? 'CNH' : 'RG') . ' nº ', false], [(string)($r['C4_num'] ?? '____________'), true],
@@ -363,7 +364,7 @@ final class Pdfs
 
     public static function termoIr(array $proc, array $c): string
     {
-        self::$doc = 'termo';
+        self::$doc = 'termo_ir';
         $r = $c['resp']; $nome = mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])); $cpf = Roteiro::fmtDoc((string)($r['C1'] ?? ''));
         $ym = (string)($proc['dados']['termo_ir'][(int)$c['id']] ?? '');
         $periodo = $ym !== '' ? Roteiro::mesAno($ym) : '____________/______';
