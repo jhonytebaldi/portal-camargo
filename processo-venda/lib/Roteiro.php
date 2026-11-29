@@ -352,6 +352,7 @@ final class Roteiro
         $add('projeto', 'Projeto arquitetônico da obra');
         $add('memorial', 'Memorial descritivo da obra');
         $add('protocolo', 'Protocolo de contrato', 'Gerado pelo portal depois do aceite.', true, 'protocolo', true);
+        $add('contrato_minuta', 'Contrato para assinatura (vindo do jurídico)', 'O PDF que o jurídico devolveu, ainda sem assinatura. O portal confere com a proposta e envia para assinar.', false, '', true);
         $add('contrato', 'Contrato assinado', '', true, '', true);
         $add('honorarios', 'Termo de honorários assinado', '', true, '', true);
         $add('bonificacao', 'Termo de bonificação assinado', 'Só quando houver bônus.', false, '', true);

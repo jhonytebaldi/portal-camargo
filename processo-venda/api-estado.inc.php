@@ -102,6 +102,11 @@ function pv_estado(int $id, array $u): array
         'soma' => Roteiro::somaParcelas($d), 'linhas' => Roteiro::linhasParcelas($d), 'pend_protocolo' => Roteiro::pendenciasProtocolo($d),
         'obra_salva' => pv_obra($proc['obra']), 'historico' => $hist,
         'zapsign' => (object)($d['zapsign'] ?? []), 'zapsign_ok' => pv_config('zapsign_token') !== '',
+        'contrato' => (function () use ($proc, $comps, $d, $docs) {
+            [$sig, $falta] = pv_contrato_signatarios($proc, $comps);
+            return ['pedido_email' => $d['pedido_email'] ?? null, 'conf' => $d['contrato_conf'] ?? null, 'signatarios' => array_map(fn($s) => ['papel' => $s['papel'], 'nome' => $s['nome'], 'email' => $s['email']], $sig), 'faltas' => $falta,
+                    'remetente_ok' => (bool)filter_var(pv_config('email_remetente'), FILTER_VALIDATE_EMAIL), 'minuta' => array_values(array_map(fn($x) => ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'conf' => $x['conferencia'] ?? null], array_filter($docs[0]['contrato_minuta'] ?? [], fn($x) => ($x['conferencia'] ?? null) !== 'recusado')))];
+        })(),
         'contatos' => ['juridico_email' => pv_config('juridico_email'), 'juridico_whatsapp' => Roteiro::digitos(pv_config('juridico_whatsapp')), 'interno_email' => pv_config('interno_email'), 'interno_whatsapp' => Roteiro::digitos(pv_config('interno_whatsapp'))],
         'admin' => is_admin($u), 'travada' => (bool)pv_proposta_enviada($proc), 'limite' => pv_limite_upload(), 'drive' => pv_drive_resumo($proc),
     ];
@@ -132,7 +137,7 @@ function pv_limpar_patch(array $p, array $d): array
     $sim = ['imovel' => $din, 'renda' => $din, 'financiado' => $din, 'prestacao' => $din];
     $grupo('V9', $sim); $grupo('V10d', $sim);
     $num = fn($v) => ($x = Roteiro::digitos((string)$v)) === '' ? '' : (string)min(99, (int)$x);
-    $grupo('R', ['contrato' => fn($v) => $em($v, array_keys(Roteiro::CONTRATOS)), 'minuta' => $txt, 'm2' => fn($v) => ($n = Roteiro::dinheiro($v)) === null ? '' : $n, 'vagas' => $num,
+    $grupo('R', ['contrato' => fn($v) => $em($v, array_keys(Roteiro::CONTRATOS)), 'vend_assina' => $txt, 'vend_email' => fn($v) => mb_strtolower($txt($v)), 'minuta' => $txt, 'm2' => fn($v) => ($n = Roteiro::dinheiro($v)) === null ? '' : $n, 'vagas' => $num,
                  'cozinha' => $num, 'lavabo' => $num, 'sala' => $num, 'quartos' => $num, 'suite' => fn($v) => $em($v, ['sim', 'nao']), 'banheiro' => $num, 'outros' => fn($v) => $txt($v, 200),
                  'paredes' => fn($v) => $em($v, array_keys(Roteiro::PAREDES)), 'piso1' => fn($v) => $em($v, array_keys(Roteiro::PISOS)), 'piso2' => fn($v) => $em($v, array_merge(array_keys(Roteiro::PISOS), ['nao'])),
                  'rebaixo' => fn($v) => $em($v, array_keys(Roteiro::REBAIXO)), 'entrega' => fn($v) => preg_match('/^\d{4}-\d{2}$/', (string)$v) ? (string)$v : '',

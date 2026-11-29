@@ -108,9 +108,11 @@ try {
             if (!in_array($tp, $validos, true)) pv_json(['ok' => false, 'erro' => 'Documento inesperado.'], 400);
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
             if (pv_docs_fechados($proc)) pv_json(['ok' => false, 'erro' => 'Este processo está encerrado: não recebe mais arquivos.'], 409);
+            if ($tp === 'contrato_minuta' && (string)(new finfo(FILEINFO_MIME_TYPE))->file((string)($_FILES['arquivo']['tmp_name'] ?? '')) !== 'application/pdf') pv_json(['ok' => false, 'erro' => 'O contrato para assinatura precisa ser um PDF (peça ao jurídico o arquivo em PDF, não foto nem Word).'], 400);
             if (count(pv_documentos($id)[$cid ?: 0][$tp] ?? []) >= 12) pv_json(['ok' => false, 'erro' => 'Já há muitos arquivos neste item. Apague algum antes de enviar outro.'], 400);
             // todo arquivo passa pela conferência, inclusive o que o corretor sobe: é ela que pega documento no item errado
             pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome']);
+            if (!$cid && $tp === 'contrato_minuta') { try { pv_contrato_conferir_e_gravar($proc, $u); } catch (Throwable $e) { error_log('processo-venda/contrato: ' . $e->getMessage()); } }
             pv_json(pv_estado($id, $u));
 
         case 'apagar_doc':
@@ -141,30 +143,43 @@ try {
         case 'zapsign_atualizar':
             require_once __DIR__ . '/lib/ZapSign.php'; require_once __DIR__ . '/lib/Pdfs.php';
             $qual = (string)($in['doc'] ?? ''); $cid = (int)($in['comprador'] ?? 0);
-            if (!in_array($qual, ['proposta', 'pre_analise', 'termo_quitacao', 'termo_ir'], true)) pv_json(['ok' => false, 'erro' => 'Documento desconhecido.'], 400);
+            if (!in_array($qual, ['proposta', 'pre_analise', 'termo_quitacao', 'termo_ir', 'contrato'], true)) pv_json(['ok' => false, 'erro' => 'Documento desconhecido.'], 400);
+            $doProc = in_array($qual, ['proposta', 'contrato'], true);            // documento do processo (não de um comprador)
             $comps = pv_compradores($id); $comp = null;
             foreach ($comps as $x) if ((int)$x['id'] === $cid) $comp = $x;
-            if ($qual !== 'proposta' && !$comp) pv_json(['ok' => false, 'erro' => 'Comprador não encontrado.'], 404);
-            $chave = $qual . ($qual === 'proposta' ? '_v' . (int)$proc['versao'] : '_' . $cid);
+            if (!$doProc && !$comp) pv_json(['ok' => false, 'erro' => 'Comprador não encontrado.'], 404);
+            $chave = $qual . ($doProc ? '_v' . (int)$proc['versao'] : '_' . $cid);
             $d = $proc['dados']; $d['zapsign'] = is_array($d['zapsign'] ?? null) ? $d['zapsign'] : [];
             $z = ZapSign::doConfig();
             if ($acao === 'zapsign_enviar') {
+                if ((int)($in['rev'] ?? 0) !== (int)$proc['rev']) throw new RuntimeException('rev');       // confere ANTES de criar o documento na ZapSign, para não deixar envio órfão
                 if (!empty($d['zapsign'][$chave]) && ($d['zapsign'][$chave]['status'] ?? '') !== 'refused') pv_json(['ok' => false, 'erro' => 'Este documento já foi enviado para assinatura.'], 400);
-                $quem = $qual === 'proposta' ? $comps : [$comp];
+                $quem = $doProc ? $comps : [$comp];
                 if ($qual === 'proposta') {
                     $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos(pv_documentos($id)), pv_docs_sem_conferir(pv_documentos($id)));
                     if (!Roteiro::liberado($conf)) pv_json(['ok' => false, 'erro' => 'A proposta ainda tem pendências na conferência.'], 400);
                 }
-                $sig = [];
-                foreach ($quem as $c) {
+                $sig = []; $pdfContrato = null;
+                if ($qual === 'contrato') {                     // o PDF é o que o jurídico devolveu; assinam compradores, vendedor e Imobiliária Camargo
+                    if (!in_array($proc['status'], ['juridico', 'aceito'], true)) pv_json(['ok' => false, 'erro' => 'O contrato só vai para assinatura depois do aceite do construtor.'], 400);
+                    $mn = null; foreach (array_reverse(pv_documentos($id)[0]['contrato_minuta'] ?? []) as $x) if (($x['conferencia'] ?? null) !== 'recusado') { $mn = $x; break; }
+                    if (!$mn) pv_json(['ok' => false, 'erro' => 'Suba primeiro o contrato que o jurídico enviou (PDF).'], 400);
+                    if (($mn['conferencia'] ?? null) !== 'ok') pv_json(['ok' => false, 'erro' => 'Abra o contrato na aba Documentos e marque como conferido antes de enviar para assinatura.'], 400);
+                    [$sc, $falta] = pv_contrato_signatarios($proc, $comps);
+                    if ($falta) pv_json(['ok' => false, 'erro' => 'Falta para enviar: ' . implode('; ', $falta) . '.'], 400);
+                    $cf = $d['contrato_conf'] ?? null; $div = $cf && (int)$cf['doc'] === (int)$mn['id'] ? count(array_filter((array)$cf['itens'], fn($i) => !$i['ok'])) : -1;
+                    if (($div !== 0 || !empty($cf['sem_texto'])) && empty($in['ciente'])) pv_json(['ok' => false, 'confirmar' => true, 'erro' => !empty($cf['sem_texto']) || $div < 0 ? 'O portal não conseguiu ler o texto deste contrato, então ele não foi conferido com a proposta.' : 'A conferência não encontrou ' . $div . ' dado(s) da proposta no contrato.'], 409);
+                    $sig = $sc; $pdfContrato = (string)file_get_contents(pv_data_dir() . '/' . $id . '/' . basename((string)$mn['arquivo']));
+                }
+                foreach ($qual === 'contrato' ? [] : $quem as $c) {
                     $r = $c['resp']; $nomeC = Roteiro::nomeComprador($r, (string)$c['nome']);
                     if (empty($c['concluido_em'])) pv_json(['ok' => false, 'erro' => "$nomeC ainda não concluiu o roteiro."], 400);
                     if (empty($r['C14'])) pv_json(['ok' => false, 'erro' => "Falta o e-mail de $nomeC."], 400);
                     $pj = strlen((string)($r['C1'] ?? '')) === 14;
                     $sig[] = ['nome' => $pj ? (string)($r['J3'] ?? $nomeC) : $nomeC, 'email' => (string)$r['C14'], 'celular' => (string)($r['C13'] ?? ''), 'cpf' => $pj ? (string)($r['J4'] ?? '') : (string)($r['C1'] ?? '')];
                 }
-                $pdf = match ($qual) { 'proposta' => Pdfs::proposta($proc, $comps, false), 'pre_analise' => Pdfs::preAnalise($proc, $comp), 'termo_quitacao' => Pdfs::termoQuitacao($proc, $comp), default => Pdfs::termoIr($proc, $comp) };
-                $rot = ['proposta' => 'Proposta', 'pre_analise' => 'Pré-análise', 'termo_quitacao' => 'Termo de quitação de restrição', 'termo_ir' => 'Termo de ciência de IR'][$qual];
+                $pdf = match ($qual) { 'contrato' => $pdfContrato, 'proposta' => Pdfs::proposta($proc, $comps, false), 'pre_analise' => Pdfs::preAnalise($proc, $comp), 'termo_quitacao' => Pdfs::termoQuitacao($proc, $comp), default => Pdfs::termoIr($proc, $comp) };
+                $rot = ['contrato' => 'Contrato', 'proposta' => 'Proposta', 'pre_analise' => 'Pré-análise', 'termo_quitacao' => 'Termo de quitação de restrição', 'termo_ir' => 'Termo de ciência de IR'][$qual];
                 $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $quem));
                 $res = $z->criar("$rot - $nomes - " . $proc['obra'], $pdf, $sig, 'pv' . $id . '-' . $chave);
                 if (empty($res['token'])) throw new RuntimeException('A ZapSign não devolveu o identificador do documento.');
@@ -182,14 +197,14 @@ try {
                     $bytes = ZapSign::baixar((string)$res['signed_file']);
                     $tmp = tempnam(sys_get_temp_dir(), 'pvz'); file_put_contents($tmp, $bytes);
                     $GLOBALS['PV_TESTE'] = true;                 // o arquivo vem da ZapSign, não de um upload do navegador
-                    try { pv_guardar_upload($id, $qual === 'proposta' ? null : $cid, $qual, ['error' => UPLOAD_ERR_OK, 'size' => strlen($bytes), 'tmp_name' => $tmp, 'name' => $qual . '-assinado.pdf'], 'ZapSign', 'ok'); }
+                    try { pv_guardar_upload($id, $doProc ? null : $cid, $qual, ['error' => UPLOAD_ERR_OK, 'size' => strlen($bytes), 'tmp_name' => $tmp, 'name' => $qual . '-assinado.pdf'], 'ZapSign', 'ok'); }
                     finally { unset($GLOBALS['PV_TESTE']); @unlink($tmp); }
                     $reg['guardado'] = pv_agora();
                     pv_hist($id, 'assinatura', 'Documento assinado recebido da ZapSign: ' . $qual, $u);
                 }
                 $d['zapsign'][$chave] = $reg;
                 pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
-                if (!empty($reg['guardado'])) pv_drive_agendar($id);
+                if (!empty($reg['guardado'])) { pv_drive_agendar($id); if ($qual === 'contrato') pv_omie_agendar($id); }   // contrato assinado: Drive e cadastro no Omie
             }
             pv_json(pv_estado($id, $u));
 
@@ -257,6 +272,24 @@ try {
             pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u, ['status' => 'juridico']);
             pv_hist($id, 'juridico', 'Pediu o contrato ao jurídico', $u);
             pv_drive_agendar($id);
+            pv_json(pv_estado($id, $u));
+
+        case 'enviar_juridico':                    // e-mail ao jurídico com protocolo, proposta e documentos anexados
+            if ($proc['status'] !== 'juridico') pv_json(['ok' => false, 'erro' => 'Marque antes o contrato como pedido.'], 400);
+            $para = array_filter(array_map('trim', explode(',', pv_config('juridico_email'))));
+            if (!$para) pv_json(['ok' => false, 'erro' => 'O e-mail do jurídico ainda não foi cadastrado (Configurações).'], 400);
+            $cmp = pv_compradores($id); @set_time_limit(120);
+            [$anexos, $fora] = pv_juridico_anexos($proc, $cmp);
+            $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $cmp));
+            pv_email_enviar($para, array_filter(array_map('trim', explode(',', pv_config('interno_email')))), 'Pedido de contrato — ' . $nomes . ' — ' . $proc['obra'],
+                pv_juridico_texto($proc, $cmp, $anexos, $fora, $u), $anexos, (string)($u['email'] ?? ''));
+            $d = $proc['dados']; $d['pedido_email'] = ['por' => (string)$u['nome'], 'em' => pv_agora(), 'para' => implode(', ', $para), 'anexos' => array_column($anexos, 'nome'), 'fora' => $fora];
+            pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+            pv_hist($id, 'juridico', 'Enviou o pedido de contrato por e-mail ao jurídico (' . count($anexos) . ' anexos' . ($fora ? ', ' . count($fora) . ' não couberam' : '') . ')', $u);
+            pv_json(['aviso' => $fora ? 'E-mail enviado, mas ' . count($fora) . ' arquivo(s) não couberam: envie à parte.' : ''] + pv_estado($id, $u));
+
+        case 'contrato_conferir':                  // refaz a conferência do contrato (depois de corrigir a proposta ou de subir outro arquivo)
+            if (!pv_contrato_conferir_e_gravar($proc, $u)) pv_json(['ok' => false, 'erro' => 'Suba primeiro o contrato que o jurídico enviou (PDF).'], 400);
             pv_json(pv_estado($id, $u));
 
         case 'cancelar':

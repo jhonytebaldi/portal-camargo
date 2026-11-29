@@ -252,13 +252,58 @@
   const pendentes = () => todosArquivos().filter(a => a.conf === null);
   function zapHtml(d, compId) {
     if (!d.gerado || encerrado()) return '';
-    const chave = d.gerado === 'proposta' ? 'proposta_v' + E.versao : d.gerado + '_' + compId, z = (E.zapsign || {})[chave];
+    const chave = ['proposta', 'contrato'].includes(d.gerado) ? d.gerado + '_v' + E.versao : d.gerado + '_' + compId, z = (E.zapsign || {})[chave];
     if (d.gerado === 'protocolo') return '';
     if (!z) return E.zapsign_ok ? '<button class="btn" data-zap="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Enviar para assinatura</button>' : '';
     const st = {pending: 'aguardando assinatura', signed: 'assinado', refused: 'recusado pelo signatário'}[z.status] || z.status;
     let h = '<span class="pv-tag ' + (z.status === 'signed' ? 's-ok' : 's-meio') + '">ZapSign: ' + esc(st) + '</span>';
     if (z.status !== 'signed' || !z.guardado) h += '<button class="btn sec" data-zapat="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Atualizar</button>';
     for (const s of (z.signers || [])) if (s.link && s.status !== 'signed') h += '<button class="btn sec" data-copiar="' + esc(s.link) + '">Copiar link de ' + esc(s.nome.split(' ')[0]) + '</button>';
+    return h;
+  }
+
+  /* contrato: pedido ao jurídico por e-mail, conferência do que voltou e assinatura (compradores, vendedor e imobiliária) */
+  function contratoHtml() {
+    const k = E.contrato || {}, ct = E.contatos || {}, nomes = E.compradores.map(c => c.nome).join(' e ');
+    let h = '<h3>1. Pedido ao jurídico</h3>';
+    const pe = k.pedido_email;
+    if (pe) h += '<p class="ok-box">E-mail enviado por ' + esc(pe.por) + ' em ' + esc(dataBr(pe.em)) + ' para ' + esc(pe.para) + ', com ' + pe.anexos.length + ' anexos.' + (pe.fora && pe.fora.length ? ' <b>Não couberam e precisam ir à parte:</b> ' + esc(pe.fora.join('; ')) + '.' : '') + '</p>'
+      + '<details class="pv-resp"><summary>Ver o que foi anexado</summary><ul class="pv-arqs">' + pe.anexos.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul></details>';
+    const txt = 'Pedido de contrato — ' + nomes + ' — ' + E.obra + (E.unidade ? ', unidade ' + E.unidade : '') + '. Seguem em anexo o protocolo, a proposta assinada e os documentos dos compradores.';
+    h += '<div class="pv-acoes esq">';
+    if (ct.juridico_email && k.remetente_ok) h += '<button class="btn' + (pe ? ' sec' : '') + '" id="jur-enviar" type="button">' + (pe ? 'Enviar de novo' : 'Enviar o pedido ao jurídico por e-mail') + '</button>';
+    if (ct.juridico_email) h += '<a class="btn sec" href="mailto:' + encodeURIComponent(ct.juridico_email) + '?' + (ct.interno_email ? 'cc=' + encodeURIComponent(ct.interno_email) + '&' : '') + 'subject=' + encodeURIComponent('Pedido de contrato — ' + nomes) + '&body=' + encodeURIComponent(txt) + '">Abrir no meu e-mail (sem anexos)</a>';
+    if (ct.juridico_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.juridico_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp do jurídico</a>';
+    if (ct.interno_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.interno_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp interno</a>';
+    h += '</div>';
+    if (!ct.juridico_email) h += '<p class="pv-mini">O e-mail do jurídico ainda não foi cadastrado' + (C.admin ? ': <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    else if (!k.remetente_ok) h += '<p class="pv-mini">Para o portal enviar o e-mail já com os anexos, falta cadastrar o e-mail remetente' + (C.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    else if (!pe) h += '<p class="pv-mini">O portal envia com o protocolo, a proposta assinada e os documentos conferidos dos compradores já anexados, com cópia para o setor interno. A resposta do jurídico volta para o seu e-mail.</p>';
+
+    h += '<h3>2. Contrato que voltou do jurídico</h3>';
+    const mn = (k.minuta || [])[k.minuta ? k.minuta.length - 1 : 0];
+    if (!mn) h += '<p class="pv-mini">Quando o jurídico devolver o contrato, suba o PDF aqui. O portal confere se os dados da proposta aparecem nele.</p>';
+    else h += '<p><button class="pv-link" data-ver="' + mn.id + '">' + esc(mn.nome) + '</button> ' + (mn.conf === 'ok' ? '<span class="pv-tag s-ok">conferido</span>' : '<span class="pv-tag s-meio">abra e confira antes de enviar para assinatura</span>') + '</p>';
+    if (!encerrado()) h += '<div class="pv-acoes esq"><label class="btn' + (mn ? ' sec' : '') + ' pv-up">' + (mn ? 'Subir outra versão' : 'Subir o contrato (PDF)') + '<input type="file" accept="application/pdf" data-tipo="contrato_minuta"></label>' + (mn ? '<button class="btn sec" id="ct-conferir" type="button">Conferir de novo</button>' : '') + '</div>';
+    const cf = k.conf;
+    if (mn && cf && cf.doc === mn.id) {
+      if (cf.sem_texto) h += '<div class="pv-soma passa">O portal não conseguiu ler o texto deste PDF (parece escaneado ou é imagem). Peça ao jurídico o PDF gerado direto do editor de texto, ou confira o contrato lendo.</div>';
+      else {
+        const faltam = cf.itens.filter(i => !i.ok);
+        h += '<div class="pv-soma ' + (faltam.length ? 'passa' : 'ok') + '">' + (faltam.length ? '<b>' + faltam.length + ' dado(s) da proposta não aparecem no contrato.</b> Pode ser erro do contrato, da proposta, ou só uma forma diferente de escrever: confira cada um.' : 'Todos os ' + cf.itens.length + ' dados conferidos aparecem no contrato.') + '</div>'
+          + '<table class="grid pv-ctconf"><thead><tr><th>O que</th><th>Na proposta</th><th>No contrato</th></tr></thead><tbody>'
+          + cf.itens.map(i => '<tr class="' + (i.ok ? '' : 'falta') + '"><td>' + esc(i.grupo) + ' · ' + esc(i.rot) + '</td><td>' + esc(i.valor) + '</td><td>' + (i.ok ? '<span class="pv-tag s-ok">aparece</span>' : '<span class="pv-tag s-recusado">não encontrado</span>') + '</td></tr>').join('') + '</tbody></table>'
+          + '<p class="pv-mini">A conferência só procura se cada dado aparece no texto. Ela não lê as cláusulas: a leitura do contrato continua necessária.</p>';
+      }
+    }
+
+    h += '<h3>3. Assinatura</h3>';
+    if (!encerrado() && !(E.zapsign || {})['contrato_v' + E.versao]) h += '<div class="pv-linha">' + campo('Quem assina pelo vendedor', 'R.vend_assina', 'texto', {dica: 'em branco, vale o nome do vendedor: ' + ((D().V1 || {}).nome || 'não informado')}) + campo('E-mail de quem assina pelo vendedor', 'R.vend_email', 'texto', {dica: 'em branco, vale o e-mail do vendedor: ' + ((D().V1 || {}).email || 'não informado')}) + '</div>';
+    h += '<p class="pv-mini" id="ct-sig">Assinam: ' + (k.signatarios || []).map(s => esc(s.papel) + ' — ' + (s.nome ? esc(s.nome) : '<span class="pv-falta">sem nome</span>') + ' (' + (s.email ? esc(s.email) : '<span class="pv-falta">sem e-mail</span>') + ')').join('; ') + '.</p>';
+    if (k.faltas && k.faltas.length) h += '<div class="pv-soma falta">Falta para enviar: ' + esc(k.faltas.join('; ')) + '.</div>';
+    const z = (E.zapsign || {})['contrato_v' + E.versao];
+    if (z || (mn && !(k.faltas && k.faltas.length))) h += '<div class="pv-acoes esq">' + (E.zapsign_ok || z ? zapHtml({gerado: 'contrato'}, 0) : '<span class="pv-mini">A chave da ZapSign ainda não foi cadastrada.</span>') + '</div>';
+    if (z && z.status === 'signed') h += '<p class="ok-box">Contrato assinado por todos. O arquivo assinado já está em "Contrato assinado", na aba Documentos.</p>';
     return h;
   }
 
@@ -383,15 +428,7 @@
       h += '<div class="pv-acoes esq"><button class="btn" id="concluir" type="button">Concluir o processo</button><span class="pv-mini">Depois que o contrato assinado estiver na aba Documentos.</span></div>';
       const pc = D().pedido_contrato || {};
       h += '<p class="ok-box">Contrato pedido por ' + esc(pc.por || '') + ' em ' + esc(dataBr(pc.em || '')) + '. Quando o jurídico devolver, suba o contrato e os termos na aba Documentos.</p>';
-      const ct = E.contatos || {}, nomes = E.compradores.map(c => c.nome).join(' e ');
-      const txt = 'Pedido de contrato — ' + nomes + ' — ' + E.obra + (E.unidade ? ', unidade ' + E.unidade : '') + '. Seguem em anexo o protocolo, a proposta assinada e os documentos dos compradores.';
-      if (ct.juridico_email || ct.juridico_whatsapp) {
-        h += '<div class="pv-acoes esq">';
-        if (ct.juridico_email) h += '<a class="btn" href="mailto:' + encodeURIComponent(ct.juridico_email) + '?' + (ct.interno_email ? 'cc=' + encodeURIComponent(ct.interno_email) + '&' : '') + 'subject=' + encodeURIComponent('Pedido de contrato — ' + nomes) + '&body=' + encodeURIComponent(txt) + '">Abrir e-mail para o jurídico</a>';
-        if (ct.juridico_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.juridico_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp do jurídico</a>';
-        if (ct.interno_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.interno_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp interno</a>';
-        h += '</div><p class="pv-mini">O e-mail abre pronto, com cópia para o setor interno; anexe os PDFs antes de enviar.</p>';
-      } else h += '<p class="pv-mini">Os contatos do jurídico ainda não foram cadastrados' + (E.admin ? ': <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+      h += contratoHtml();
     }
     return h;
   }
@@ -509,7 +546,18 @@
     if (t.id === 'drive-copiar') { t.disabled = true; t.textContent = 'Copiando… pode levar um minuto'; return acao({acao: 'drive_copiar'}, null, 'Processo copiado para o Drive'); }
     if (t.id === 'concluir') return acao({acao: 'concluir'}, null, 'Processo concluído');
     if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
-    if (t.dataset.zap) { if (confirm('Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) { t.disabled = true; t.textContent = 'Enviando…'; acao({acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)}, null, 'Enviado para assinatura'); } return; }
+    if (t.dataset.zap) {
+      const ehContrato = t.dataset.zap === 'contrato', corpo = {acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)};
+      if (!confirm(ehContrato ? 'Enviar o contrato para assinatura? Compradores, vendedor e Imobiliária Camargo recebem o link por e-mail.' : 'Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) return;
+      t.disabled = true; t.textContent = 'Enviando…';
+      try { await api(corpo); }
+      catch (x) {
+        if (!x.confirmar) { desenhar(); return aviso(x.message, true); }
+        if (!confirm(x.message + '\n\nEnviar para assinatura mesmo assim?')) return desenhar();
+        try { await api(Object.assign({ciente: 1}, corpo)); } catch (y) { desenhar(); return aviso(y.message, true); }
+      }
+      aviso('Enviado para assinatura'); return desenhar();
+    }
     if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }
     if (t.dataset.deldoc) { if (confirm('Apagar este arquivo?')) acao({acao: 'apagar_doc', doc: Number(t.dataset.deldoc)}); return; }
     if (t.id === 'ac-ok') { const r = app.querySelector('input[name=ac-resp]:checked'); if (!r) return aviso('Escolha a resposta do construtor.', true); if (r.value !== 'aceita' && !confirm(r.value === 'recusada' ? 'Registrar a recusa? O processo é encerrado.' : 'Abrir nova versão da proposta?')) return; const corpo = {acao: 'aceite', resposta: r.value, obs: document.getElementById('ac-obs').value}; t.disabled = true;
@@ -533,6 +581,8 @@
       await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return;
     }
     if (t.id === 'pedir') return acao({acao: 'pedir_contrato'}, null, 'Contrato marcado como pedido');
+    if (t.id === 'jur-enviar') { if (!confirm('Enviar agora o pedido de contrato ao jurídico, com os anexos?')) return; t.disabled = true; t.textContent = 'Enviando… pode levar um minuto'; return acao({acao: 'enviar_juridico'}, null, 'Pedido enviado ao jurídico'); }
+    if (t.id === 'ct-conferir') { t.disabled = true; return acao({acao: 'contrato_conferir'}, null, 'Conferência refeita'); }
     if (t.id === 'cancelar') { if (confirm('Cancelar este processo?')) acao({acao: 'cancelar', motivo: document.getElementById('canc-motivo').value}); return; }
     if (t.id === 'reabrir') return acao({acao: 'reabrir'}, null, 'Processo reaberto');
     if (t.id === 'excluir') {
@@ -572,6 +622,7 @@
       if (t === 'doc') el.value = fmtDoc(el.value);
       if (t === 'cep') { el.value = fmtCep(el.value); await salvar(patchDe(el.dataset.k, el.value)); return enderecoPeloCep(el); }
       if (t === 'fone') el.value = fmtFone(el.value);
+      if (/^R\.vend_/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
       return salvar(patchDe(el.dataset.k, el.value));
     }
     if (el.dataset.col) return salvar({[el.dataset.col]: el.value});

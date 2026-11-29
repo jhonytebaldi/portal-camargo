@@ -414,6 +414,7 @@ final class Pdfs
             $l[] = implode(', ', $obs); $linhas[] = $l;
         }
         foreach (Roteiro::documentosProcesso($proc, $d) as $doc) {
+            if ($doc['tipo'] === 'contrato_minuta') continue;         // rascunho de trabalho, não entra na capa
             $tem = !empty($docs[0][$doc['tipo']]);
             $l = [mb_strtoupper($doc['nome'])]; foreach ($comps as $i => $c) $l[] = $i === 0 ? ($tem ? 'X' : '') : '';
             $l[] = $tem ? '' : (!$doc['obrig'] ? 'quando houver' : (!empty($doc['depois']) ? 'depois do aceite' : '')); $linhas[] = $l;

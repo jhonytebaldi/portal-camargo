@@ -16,6 +16,7 @@ require_once __DIR__ . '/../admin/comum.php';     // csrf_token() / csrf_check()
 require_once __DIR__ . '/lib/Roteiro.php';
 require_once __DIR__ . '/lib/DriveCopia.php';
 require_once __DIR__ . '/lib/OmieCadastro.php';
+require_once __DIR__ . '/lib/Contrato.php';
 
 const PV_TOKEN_DIAS = 30;                          // validade do link do cliente
 const PV_MAX_ARQUIVO = 15 * 1024 * 1024;           // 15 MB por arquivo
@@ -324,7 +325,7 @@ function pv_docs_sem_conferir(array $docs): int
 }
 
 /* --------------------------------------------------------- configurações */
-const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2', 'drive_pasta'];
+const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2', 'drive_pasta', 'email_remetente', 'imob_assina_nome', 'imob_assina_email'];
 
 function pv_config(string $k, string $padrao = ''): string
 {
