@@ -239,7 +239,6 @@ final class Pdfs
         foreach ($comps as $c) $ass[] = ['Comprador(a): ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($c['resp']['C1'] ?? ''))];
         $ass[] = ['Vendedor: ' . (string)($v['nome'] ?? ''), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($v['cnpj'] ?? ''))];
         $ass[] = ['Corretor: ' . (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? ''), 'CRECI'];
-        foreach ([0, 1] as $i) { $t = $d['testemunhas'][$i] ?? []; $ass[] = ['Testemunha ' . ($i + 1) . ': ' . (string)($t['nome'] ?? ''), 'CPF ' . Roteiro::fmtDoc((string)($t['cpf'] ?? ''))]; }
         self::assinaturas($p, $ass);
         return $p->bytes();
     }
@@ -292,7 +291,6 @@ final class Pdfs
         if (!empty($c['concluido_em'])) $p->linha('Preenchida ' . (!empty($c['digitado_por']) ? 'pelo corretor, com o cliente, ' : 'pelo próprio cliente ') . 'em ' . date('d/m/Y \à\s H:i', strtotime((string)$c['concluido_em'])) . '.', self::N, 7.5);
         $p->espaco(4); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 9, 'D');
         $ass = [['Comprador(a): ' . $nome, 'CPF ' . Roteiro::fmtDoc((string)($r['C1'] ?? ''))], ['Corretor: ' . (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? ''), 'CRECI']];
-        foreach ([0, 1] as $i) { $t = $d['testemunhas'][$i] ?? []; $ass[] = ['Testemunha ' . ($i + 1) . ': ' . (string)($t['nome'] ?? ''), 'CPF ' . Roteiro::fmtDoc((string)($t['cpf'] ?? ''))]; }
         self::assinaturas($p, $ass);
         return $p->bytes();
     }
@@ -339,7 +337,7 @@ final class Pdfs
     }
 
     /* -------------------------------------------------------------- termos */
-    private static function termo(string $titulo, array $paragrafos, string $nome, string $cpf, array $testemunhas): string
+    private static function termo(string $titulo, array $paragrafos, string $nome, string $cpf): string
     {
         $p = self::novo(); $p->margemEsq = 62; $p->margemDir = 62;
         self::cabecalho($p, $titulo);
@@ -347,8 +345,6 @@ final class Pdfs
         foreach ($paragrafos as $par) { $p->paragrafo($par, 11.5, 1.6); $p->espaco(12); }
         $p->espaco(6); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 11.5); $p->espaco(8); $p->linha('Sem mais,', self::N, 11.5);
         self::assinaturas($p, [['NOME: ' . $nome, 'CPF: ' . $cpf]], 1);
-        $p->espaco(10); $p->linha('TESTEMUNHAS:', self::B, 10);
-        self::assinaturas($p, [['NOME: ' . ($testemunhas[0]['nome'] ?? ''), 'CPF: ' . Roteiro::fmtDoc((string)($testemunhas[0]['cpf'] ?? ''))], ['NOME: ' . ($testemunhas[1]['nome'] ?? ''), 'CPF: ' . Roteiro::fmtDoc((string)($testemunhas[1]['cpf'] ?? ''))]]);
         return $p->bytes();
     }
 
@@ -359,7 +355,7 @@ final class Pdfs
         return self::termo('TERMO DE QUITAÇÃO DE RESTRIÇÃO', [[
             ['Eu, ', false], [$nome, true], [', devidamente inscrito(a) no CPF sob nº ', false], [$cpf, true], [', ' . (($r['C4'] ?? '') === 'cnh' ? 'CNH' : 'RG') . ' nº ', false], [(string)($r['C4_num'] ?? '____________'), true],
             [', declaro para os devidos fins que me comprometo a quitar todas as restrições atuais constantes em meu nome, nos órgãos SPC e SERASA, em até 30 dias da assinatura do Contrato de Compra e Venda, para estar de acordo com o financiamento habitacional referente ao contrato de compra e venda de imóvel.', false],
-        ]], $nome, $cpf, (array)($proc['dados']['testemunhas'] ?? []));
+        ]], $nome, $cpf);
     }
 
     public static function termoIr(array $proc, array $c): string
@@ -376,7 +372,7 @@ final class Pdfs
             [['Fico ciente que:', false]],
             [['a) Deverei movimentar os valores pertinentes a essa renda em minha CONTA CORRENTE, preferencialmente no banco em que irei fazer o financiamento habitacional, sendo indicado que seja feito pelo período de 1 ano antes do financiamento;', false]],
             [['b) Os valores gerados pela declaração de Imposto de Renda (DARFs e contador) são de responsabilidade individual e deverão ser quitados pelo CLIENTE.', false]],
-        ], $nome, $cpf, (array)($proc['dados']['testemunhas'] ?? []));
+        ], $nome, $cpf);
     }
 
     /* ------------------------------------------------------------ capa CPV */

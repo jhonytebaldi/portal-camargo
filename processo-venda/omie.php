@@ -14,10 +14,7 @@ try {
         if (mb_strlen($termo) < 3) pv_json(['ok' => true, 'lista' => []]);
         $fonte = (string)($in['fonte'] ?? ''); $lista = []; $chave = fn(string $s) => mb_strtoupper(trim($s));
         $tem = fn(string $n) => mb_stripos($n, $termo) !== false;
-        if ($fonte === 'pessoa') {                // testemunhas: primeiro o cadastro de Pessoas do portal
-            try { foreach (db()->query('SELECT nome, cpf FROM cf_pessoas WHERE ativo = 1 ORDER BY nome') as $r) if ($tem((string)$r['nome'])) $lista[$chave((string)$r['nome'])] = ['codigo' => 0, 'nome' => trim((string)$r['nome']), 'doc' => Roteiro::digitos((string)$r['cpf']), 'origem' => 'Pessoas']; } catch (Throwable $e) {}
-        }
-        try { foreach (pv_omie_buscar($termo, $fonte === 'pessoa' ? 'pf' : '') as $c) $lista[$chave($c['nome'])] ??= $c + ['origem' => 'Omie']; }
+        try { foreach (pv_omie_buscar($termo, '') as $c) $lista[$chave($c['nome'])] ??= $c + ['origem' => 'Omie']; }
         catch (Throwable $e) { error_log('processo-venda/omie buscar: ' . $e->getMessage()); }
         if ($fonte === 'construtora') foreach (pv_construtoras() as $n) if ($tem($n)) $lista[$chave($n)] ??= ['codigo' => 0, 'nome' => $n, 'doc' => '', 'origem' => 'já usada no portal'];
         pv_json(['ok' => true, 'lista' => array_slice(array_values($lista), 0, 10)]);

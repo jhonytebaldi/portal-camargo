@@ -31,7 +31,7 @@
   }
 
   /**
-   * Busca de cadastros enquanto digita. o: {fonte:'construtora'|'pessoa'|'' (clientes do Omie), csrf, aoEscolher(cadastro completo), url}
+   * Busca de cadastros enquanto digita. o: {fonte:'construtora'|'' (clientes do Omie), csrf, aoEscolher(cadastro completo), url}
    * Mostra nome + CPF/CNPJ para o corretor não confundir homônimos.
    */
   function omie(input, o) {

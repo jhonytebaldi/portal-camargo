@@ -428,10 +428,6 @@ final class Roteiro
         foreach (self::linhasParcelas($dados) as $l) if ($l['tipo'] !== 'sinal' && $l['total'] <= 0) { $add('linha_zero', 'bloqueia', 'Há linha de parcela sem valor. Preencha ou remova.'); break; }
         $vdoc = (string)($dados['V1']['cnpj'] ?? '');
         if ($vdoc !== '' && !((strlen($vdoc) === 14 && self::cnpjValido($vdoc)) || (strlen($vdoc) === 11 && self::cpfValido($vdoc)))) $add('vendedor_doc', 'bloqueia', 'O CNPJ/CPF do vendedor não confere. Veja se foi digitado certo.');
-        foreach ((array)($dados['testemunhas'] ?? []) as $i => $t) {
-            $tc = (string)($t['cpf'] ?? '');
-            if ($tc !== '' && !self::cpfValido($tc)) $add('testemunha_' . $i, 'bloqueia', 'O CPF da testemunha ' . ($i + 1) . ' não confere.');
-        }
         $emails = [];
         foreach ($compradores as $cp) { $em = (string)($cp['resp']['C14'] ?? ''); if ($em === '') continue; if (isset($emails[$em])) { $add('email_rep', 'avisa', self::nomeComprador($cp['resp'], (string)$cp['nome']) . ' e ' . $emails[$em] . ' informaram o mesmo e-mail (' . $em . '). Cada um recebe o próprio link de assinatura: confirme se os dois têm acesso a essa caixa.'); break; } $emails[$em] = self::nomeComprador($cp['resp'], (string)$cp['nome']); }
         if ($total > 0 && $total < 30000) $add('total_baixo', 'avisa', 'O valor total da proposta está em ' . $brl($total) . '. Confira se não faltou um zero ou se a vírgula está no lugar certo.');

@@ -149,10 +149,6 @@ function pv_limpar_patch(array $p, array $d): array
             $d['A7'][$papel] = ['nome' => $nome, 'user_id' => $nomes[mb_strtoupper($nome)] ?? null];
         }
     }
-    if (isset($p['testemunhas']) && is_array($p['testemunhas'])) {
-        $d['testemunhas'] = [];
-        foreach (array_slice(array_values($p['testemunhas']), 0, 2) as $t) $d['testemunhas'][] = ['nome' => $txt($t['nome'] ?? ''), 'cpf' => Roteiro::digitos((string)($t['cpf'] ?? ''))];
-    }
     if (isset($p['parcelas']) && is_array($p['parcelas'])) {
         $out = [];
         foreach (array_slice(array_values($p['parcelas']), 0, 60) as $l) {

@@ -224,11 +224,8 @@
       + '<h3>Com a renda atual</h3><div class="pv-linha">' + campo('Valor do imóvel (R$)', 'V9.imovel', 'din') + campo('Renda usada (R$)', 'V9.renda', 'din') + campo('Valor financiado (R$)', 'V9.financiado', 'din') + campo('1ª prestação (R$)', 'V9.prestacao', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('Tem simulação com renda futura?', 'V10', {nao: 'Não tem', sim: 'Tem'}) + '</div><div id="v10x"' + (d.V10 === 'sim' ? '' : ' hidden') + '><h3>Com a renda futura</h3><div class="pv-linha">'
       + campo('Valor do imóvel (R$)', 'V10d.imovel', 'din') + campo('Renda usada (R$)', 'V10d.renda', 'din') + campo('Valor financiado (R$)', 'V10d.financiado', 'din') + campo('1ª prestação (R$)', 'V10d.prestacao', 'din') + '</div></div></section>';
-    const t = d.testemunhas || [];
-    h += '<section class="pv-card pv-form"><h2>Equipe e testemunhas</h2><div class="pv-linha">';
+    h += '<section class="pv-card pv-form"><h2>Equipe</h2><div class="pv-linha">';
     for (const [k, r] of Object.entries(L.equipe)) h += '<label>' + esc(r) + '<input data-eq="' + k + '" list="dl-pessoas" value="' + esc((d.A7 && d.A7[k] && d.A7[k].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '></label>';
-    h += '</div><div class="pv-linha">';
-    for (let i = 0; i < 2; i++) h += '<label>Testemunha ' + (i + 1) + '<input data-tes="' + i + '" data-tk="nome" value="' + esc((t[i] && t[i].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '><small class="pv-ex">digite para buscar</small></label><label class="curto">CPF<input data-tes="' + i + '" data-tk="cpf" inputmode="numeric" value="' + esc(fmtDoc((t[i] && t[i].cpf) || '')) + '"' + (encerrado() ? ' disabled' : '') + '></label>';
     h += '</div><div class="pv-linha">' + radios('Tem carro na negociação?', 'A8', {nao: 'Não', sim: 'Sim'}) + '<span id="a8x"' + (d.A8 === 'sim' ? '' : ' hidden') + '>' + campo('Qual revenda?', 'A8_revenda') + '</span></div>'
       + '<div class="pv-linha">' + campo('Observações da proposta', 'obs') + '</div></section>';
     h += '<section class="pv-card"><h2>Conferências automáticas</h2><p class="pv-mini">“Bloqueia” impede o envio para assinatura. “Aviso” deixa seguir com uma justificativa, que fica no histórico.</p><div id="pv-conf">' + listaConf() + '</div>'
@@ -475,10 +472,6 @@
       if (c.email) v.email = c.email; if (c.celular) v.celular = c.celular;
       preencher('V1', v).then(() => aviso(c.rua ? 'Dados do vendedor preenchidos pelo Omie. Confira.' : 'Vendedor preenchido' + (c.doc ? '' : ': complete CNPJ e endereço') + '.'));
     }});
-    app.querySelectorAll('[data-tes][data-tk=nome]').forEach(inp => { if (!inp.disabled) PVU.omie(inp, {fonte: 'pessoa', csrf: C.csrf, aoEscolher: c => {
-      const cpf = app.querySelector('[data-tes="' + inp.dataset.tes + '"][data-tk=cpf]'); if (c.doc && dig(c.doc).length === 11) cpf.value = fmtDoc(c.doc);
-      inp.dispatchEvent(new Event('change', {bubbles: true}));
-    }}); });
     const nc = document.getElementById('nc-nome');
     if (nc) { nc.addEventListener('input', () => { ncOmie = null; }); PVU.omie(nc, {csrf: C.csrf, aoEscolher: c => { ncOmie = c; const cel = document.getElementById('nc-cel'); if (!cel.value && c.celular) cel.value = fmtFone(c.celular); aviso('Cadastro do Omie: ' + PVU.fmtDoc(c.doc) + '. CPF e endereço entram preenchidos no roteiro.'); }}); }
   }
@@ -588,11 +581,6 @@
       return;
     }
     if (el.dataset.eq) return salvar({A7: {[el.dataset.eq]: el.value}});
-    if (el.dataset.tes !== undefined) {
-      if (el.dataset.tk === 'cpf') el.value = fmtDoc(el.value);
-      const t = [0, 1].map(i => ({nome: app.querySelector('[data-tes="' + i + '"][data-tk=nome]').value, cpf: app.querySelector('[data-tes="' + i + '"][data-tk=cpf]').value}));
-      return salvar({testemunhas: t});
-    }
     if (el.dataset.just) return salvar({justificativas: {[el.dataset.just]: el.value}});
     if (el.dataset.termoir) return salvar({termo_ir: {[el.dataset.termoir]: el.value}});
   });

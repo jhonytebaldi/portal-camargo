@@ -62,10 +62,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $R = array_filter(['m2' => Roteiro::dinheiro($_POST['m2'] ?? '') ?? '', 'vagas' => Roteiro::digitos((string)($_POST['vagas'] ?? '')), 'quartos' => Roteiro::digitos((string)($_POST['quartos'] ?? '')),
                            'suite' => (int)($_POST['suites'] ?? 0) > 0 ? 'sim' : '', 'entrega' => preg_match('/^\d{4}-\d{2}$/', (string)($_POST['entrega'] ?? '')) ? (string)$_POST['entrega'] : ''], fn($x) => $x !== '' && $x !== null);
         $d['R'] = (pv_obra($obra) ?? []) + $R;
-        if ($origem) {                                   // equipe e testemunhas acompanham os compradores
+        if ($origem) {                                   // a equipe acompanha os compradores
             $d['origem'] = (int)$origem['id'];
             if (!empty($origem['dados']['A7'])) $d['A7'] = (array)$origem['dados']['A7'];
-            if (!empty($origem['dados']['testemunhas'])) $d['testemunhas'] = (array)$origem['dados']['testemunhas'];
         }
         $pdo->beginTransaction();
         try {
