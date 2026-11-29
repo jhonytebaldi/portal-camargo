@@ -250,7 +250,7 @@ final class Pdfs
         self::$doc = 'pre_analise';
         $d = $proc['dados']; $r = $c['resp']; $p = self::novo();
         $nome = Roteiro::nomeComprador($r, (string)$c['nome']);
-        self::cabecalho($p, 'FICHA DE PRÉ-ANÁLISE DE CRÉDITO', 'Proposta nº ' . $proc['id'] . ' — ' . $proc['obra'] . ($proc['unidade'] !== '' ? ', unidade ' . $proc['unidade'] : ''), empty($c['concluido_em']));
+        self::cabecalho($p, 'FICHA DE PRÉ-ANÁLISE DE CRÉDITO', '', empty($c['concluido_em']));   // não cita a obra: vale para qualquer imóvel (acompanha o cliente na troca de imóvel)
         $x = $p->margemEsq; $w = $p->larguraUtil();
         self::linhaForm($p, [['Comprador:', mb_strtoupper($nome), 1.8], ['CPF:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1]], $x, $w);
         self::linhaForm($p, [['Estado civil:', self::rot('C6', $r['C6'] ?? ''), 1], ['Regime de casamento:', ($r['C6'] ?? '') === 'casado' ? self::rot('C7', $r['C7'] ?? '') : '—', 1.4]], $x, $w);

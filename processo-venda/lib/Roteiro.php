@@ -410,6 +410,11 @@ final class Roteiro
             if ((int)($dados['V7_cartao_x'] ?? 0) < 1 || (float)($dados['V7_cartao_original'] ?? 0) <= 0 || (float)($dados['V7_cartao_juros'] ?? 0) <= 0) $add('cartao', 'bloqueia', 'Sinal no cartão: informe em quantas vezes, o valor original e o valor com juros.');
             elseif ((float)$dados['V7_cartao_juros'] < (float)$dados['V7_cartao_original']) $add('cartao', 'bloqueia', 'Sinal no cartão: o valor com juros está menor que o valor original.');
         }
+        if (!empty($dados['pre_origem']) && $proc['pagamento'] === 'financiamento' && (float)($dados['V5_valor'] ?? 0) > 0) {
+            $po = (array)$dados['pre_origem'];
+            if (abs((float)$po['valor'] - (float)$dados['V5_valor']) >= 0.01 || (string)$po['quem'] !== (string)($dados['V6'] ?? ''))
+                $add('pre_custas', 'avisa', 'A pré-análise assinada veio do processo #' . (int)$po['processo'] . ' e cita custas de documentação de ' . $brl((float)$po['valor']) . ((string)$po['quem'] === 'construtor' ? ' pagas pelo construtor' : ' pagas pelo cliente') . '; nesta proposta são ' . $brl((float)$dados['V5_valor']) . (($dados['V6'] ?? '') === 'construtor' ? ' pagas pelo construtor' : ' pagas pelo cliente') . '. Gere e assine a pré-análise de novo, ou justifique.');
+        }
         $sinal = (float)($dados['V7'] ?? 0);
         if ($total > 0 && $sinal > $total) $add('sinal_maior', 'bloqueia', 'O sinal (' . $brl($sinal) . ') está maior que o valor total da proposta (' . $brl($total) . ').');
         if (($dados['V5'] ?? '') === 'sim') {

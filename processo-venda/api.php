@@ -264,6 +264,7 @@ try {
             if ($motivo === '') pv_json(['ok' => false, 'erro' => 'Escreva o motivo.'], 400);
             pv_gravar($proc, (int)($in['rev'] ?? 0), ['cancelado' => ['motivo' => $motivo, 'antes' => $proc['status']]] + $proc['dados'], $u, ['status' => 'cancelado']);
             pv_hist($id, 'cancelou', $motivo, $u);
+            pv_drive_marcar_cancelada($id, true);
             pv_json(pv_estado($id, $u));
 
         case 'excluir':                            // só admin: apaga de vez um processo aberto por engano ou de teste
@@ -280,7 +281,7 @@ try {
             }
             $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), pv_compradores($id)));
             $dr = pv_drive_estado($id);
-            if (!empty($dr['pasta'])) $avisos[] = 'A pasta deste processo no Google Drive não foi apagada: remova por lá, se quiser.';
+            if (!empty($dr['dados']['pasta'])) $avisos[] = 'A pasta deste processo no Google Drive não foi apagada: remova por lá, se quiser.';
             $detalhe = 'Processo #' . $id . ' — ' . ($nomes ?: 'sem comprador') . ' · ' . $proc['obra'] . ' (' . pv_status_rotulo($proc['status']) . ')' . (trim((string)($in['motivo'] ?? '')) !== '' ? ' · motivo: ' . mb_substr(trim((string)$in['motivo']), 0, 200) : '');
             pv_excluidos_registrar($detalhe, $u);                     // registra antes de apagar: se o registro falhar, nada é apagado
             foreach (pv_documentos($id) as $porTipo) foreach ($porTipo as $ls) foreach ($ls as $dc) pv_apagar_documento($dc);
@@ -297,6 +298,7 @@ try {
             if (!in_array($proc['status'], ['cancelado', 'recusado'], true)) pv_json(['ok' => false, 'erro' => 'Este processo não está encerrado.'], 400);
             pv_gravar($proc, (int)($in['rev'] ?? 0), $proc['dados'], $u, ['status' => 'aberto']);
             pv_hist($id, 'reabriu', null, $u);
+            pv_drive_marcar_cancelada($id, false);
             pv_json(pv_estado($id, $u));
     }
     pv_json(['ok' => false, 'erro' => 'Ação desconhecida.'], 400);

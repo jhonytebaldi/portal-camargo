@@ -89,7 +89,8 @@
     const nomes = E.compradores.map(c => c.nome).join(' e ') || 'Sem comprador';
     let h = '<div class="pv-top"><div><nav class="pv-trilha"><a href="/">Portal</a> › <a href="/processo-venda/">Processo de Venda</a> › <b>#' + E.id + '</b></nav>'
       + '<h1 class="home-titulo">' + esc(nomes) + '</h1><p class="home-sub">' + esc(E.obra) + (E.unidade ? ' · unidade ' + esc(E.unidade) : '') + ' · ' + esc(L.pagamentos[E.pagamento] || '')
-      + ' · aberto por ' + esc(E.criado_por) + ' em ' + esc(E.criado_em) + '</p></div>'
+      + ' · aberto por ' + esc(E.criado_por) + ' em ' + esc(E.criado_em)
+      + (E.origem ? ' · troca de imóvel: veio do <a href="processo.php?id=' + E.origem + '">processo #' + E.origem + '</a>' : '') + (E.trocado_por ? ' · o cliente seguiu no <a href="processo.php?id=' + E.trocado_por + '">processo #' + E.trocado_por + '</a>' : '') + '</p></div>'
       + '<div class="pv-status"><span class="pv-tag s-' + esc(E.status) + '" id="pv-st">' + esc(E.status_rotulo) + '</span>' + (E.versao > 1 ? '<span class="pv-mini">proposta v' + E.versao + '</span>' : '') + '</div></div>';
     h += '<div class="pv-abas" role="tablist">';
     for (const [k, r] of Object.entries(ABAS)) h += '<button role="tab" aria-selected="' + (k === aba) + '" class="' + (k === aba ? 'on' : '') + '" data-aba="' + k + '">' + r + contador(k) + '</button>';
@@ -358,6 +359,8 @@
         + '<p class="pv-mini">É o horário em que o contrato será enviado por e-mail. Programe uns 30 minutos antes da assinatura.</p>'
         + '<div id="pv-pend">' + pendProtocolo() + '</div></section>';
     }
+    if (E.status !== 'concluido' && !E.trocado_por) h += '<section class="pv-card pv-form"><h2>Trocar o imóvel</h2><p class="pv-mini">Quando a proposta não foi aceita ou o cliente vai para outro imóvel. Abre um processo novo com os mesmos compradores, respostas e documentos pessoais; só o imóvel, o vendedor e os valores são preenchidos de novo. Este processo fica guardado no histórico.</p>'
+      + '<a class="btn" href="/processo-venda/?novo=1&de=' + E.id + '">Trocar o imóvel</a></section>';
     if (!['concluido'].includes(E.status)) h += '<section class="pv-card pv-form"><h2>' + (encerrado() ? 'Reabrir' : 'Cancelar o processo') + '</h2>' + (encerrado()
         ? '<p class="pv-mini">' + esc((d.cancelado && d.cancelado.motivo) || '') + '</p><button class="btn sec" id="reabrir" type="button">Reabrir processo</button>'
         : '<p class="pv-mini">Para processo aberto por engano ou venda que não vai seguir. Ele sai da lista principal, fica guardado e pode ser reaberto.</p><div class="pv-linha"><label>Motivo<input id="canc-motivo"></label><button class="btn sec perigo" id="cancelar" type="button">Cancelar processo</button></div>') + '</section>';

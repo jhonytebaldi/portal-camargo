@@ -8,6 +8,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 $u = require_tool('processo-venda');
 $erro = ''; $duplicado = 0;
+// troca de imóvel: abre um processo novo com os compradores, as respostas e os documentos de outro (?de=<id>)
+$origem = null; $origComps = [];
+if (($deId = (int)($_POST['de'] ?? $_GET['de'] ?? 0)) > 0) {
+    $o = pv_carregar($deId);
+    if ($o && pv_pode($u, $o) && $o['status'] !== 'concluido') { $origem = $o; $origComps = pv_compradores($deId); }
+    if ($origem && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') $_POST += ['pagamento' => $origem['pagamento'], 'A8' => (string)($origem['dados']['A8'] ?? 'nao'), 'A8_revenda' => (string)($origem['dados']['A8_revenda'] ?? '')];
+}
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_check();
@@ -15,7 +22,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $unidade = mb_substr(trim((string)($_POST['unidade'] ?? '')), 0, 80);
     $pag = (string)($_POST['pagamento'] ?? '');
     $comps = [];
-    foreach ((array)($_POST['c_nome'] ?? []) as $i => $nome) {
+    if ($origem) foreach ($origComps as $oc) $comps[] = [(string)$oc['nome'], (string)$oc['celular'], null];
+    else foreach ((array)($_POST['c_nome'] ?? []) as $i => $nome) {
         $cel = Roteiro::digitos((string)($_POST['c_cel'][$i] ?? ''));
         if (trim((string)$nome) === '' && $cel === '') continue;
         [$nome, $en] = pv_nome_comprador((string)$nome);
@@ -54,16 +62,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $R = array_filter(['m2' => Roteiro::dinheiro($_POST['m2'] ?? '') ?? '', 'vagas' => Roteiro::digitos((string)($_POST['vagas'] ?? '')), 'quartos' => Roteiro::digitos((string)($_POST['quartos'] ?? '')),
                            'suite' => (int)($_POST['suites'] ?? 0) > 0 ? 'sim' : '', 'entrega' => preg_match('/^\d{4}-\d{2}$/', (string)($_POST['entrega'] ?? '')) ? (string)$_POST['entrega'] : ''], fn($x) => $x !== '' && $x !== null);
         $d['R'] = (pv_obra($obra) ?? []) + $R;
+        if ($origem) {                                   // equipe e testemunhas acompanham os compradores
+            $d['origem'] = (int)$origem['id'];
+            if (!empty($origem['dados']['A7'])) $d['A7'] = (array)$origem['dados']['A7'];
+            if (!empty($origem['dados']['testemunhas'])) $d['testemunhas'] = (array)$origem['dados']['testemunhas'];
+        }
         $pdo->beginTransaction();
         try {
             $agora = pv_agora();
             $pdo->prepare('INSERT INTO pv_processos (status, versao, obra, unidade, construtora, pagamento, dados, rev, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute(['aberto', 1, $obra, $unidade, $d['V1']['nome'], $pag, json_encode($d, JSON_UNESCAPED_UNICODE), 1, (int)$u['id'], $agora, (int)$u['id'], $agora]);
             $id = (int)$pdo->lastInsertId();
-            foreach ($comps as $i => [$nome, $cel, $om]) pv_add_comprador($id, $nome, $cel, $i + 1, pv_pre_respostas($om, $nome));
-            pv_hist($id, 'abriu', 'Abriu o processo: ' . $obra . ($unidade !== '' ? ', unidade ' . $unidade : '') . ' — ' . Roteiro::PAGAMENTOS[$pag], $u);
+            if ($origem) pv_trocar_imovel_copiar($origem, $origComps, $id, $u);
+            else foreach ($comps as $i => [$nome, $cel, $om]) pv_add_comprador($id, $nome, $cel, $i + 1, pv_pre_respostas($om, $nome));
+            pv_hist($id, 'abriu', ($origem ? 'Troca de imóvel (veio do processo #' . (int)$origem['id'] . ', ' . $origem['obra'] . '): ' : 'Abriu o processo: ') . $obra . ($unidade !== '' ? ', unidade ' . $unidade : '') . ' — ' . Roteiro::PAGAMENTOS[$pag], $u);
             $pdo->commit();
         } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+        if ($origem) pv_trocar_imovel_encerrar($origem, $id, $u);
         header('Location: /processo-venda/processo.php?id=' . $id);
         exit;
     }
@@ -77,7 +92,7 @@ $ids = array_map(fn($p) => (int)$p['id'], $lista); $compPor = [];
 if ($ids) {
     foreach (db()->query('SELECT processo_id, nome, respostas, concluido_em FROM pv_compradores WHERE processo_id IN (' . implode(',', $ids) . ') ORDER BY ordem, id') as $c) $compPor[(int)$c['processo_id']][] = $c;
 }
-$novo = isset($_GET['novo']) || $erro !== '';
+$novo = isset($_GET['novo']) || $erro !== '' || $origem;
 $p = fn(string $k, string $pad = '') => h((string)($_POST[$k] ?? $pad));
 
 portal_header('Processo de Venda', $u);
@@ -100,7 +115,13 @@ echo pv_css();
 <?php if ($novo): ?>
 <form method="post" class="pv-card pv-form" id="abertura" autocomplete="off">
   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+  <?php if ($origem): ?>
+  <input type="hidden" name="de" value="<?= (int)$origem['id'] ?>">
+  <h2>Trocar o imóvel</h2>
+  <p class="pv-mini">Abre um processo novo para <b><?= h(implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $origComps))) ?></b> com outro imóvel. As respostas e os documentos pessoais já enviados vêm junto; proposta, pré-análise, termos e protocolo são gerados de novo. O processo #<?= (int)$origem['id'] ?> (<?= h($origem['obra']) ?>) fica guardado no histórico, como <?= $origem['status'] === 'recusado' ? 'recusado' : 'cancelado' ?>.</p>
+  <?php else: ?>
   <h2>Novo processo</h2>
+  <?php endif; ?>
   <?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?><?php if ($duplicado): ?> <a href="processo.php?id=<?= $duplicado ?>">Abrir o processo #<?= $duplicado ?></a> ou <button class="pv-link" name="mesmo_assim" value="1">criar outro mesmo assim</button>.<?php endif; ?></div><?php endif; ?>
 
   <fieldset><legend>Imóvel</legend>
@@ -145,6 +166,7 @@ echo pv_css();
     </div>
   </fieldset>
 
+  <?php if (!$origem): ?>
   <fieldset><legend>Compradores</legend>
     <p class="pv-mini">Nome completo e celular de cada um. Quem já é cliente aparece enquanto você digita: escolha para trazer CPF e endereço do Omie já preenchidos. Cada comprador recebe o próprio QR code.</p>
     <div id="comps">
@@ -155,8 +177,9 @@ echo pv_css();
     </div>
     <button type="button" class="btn sec" id="mais">Adicionar comprador</button>
   </fieldset>
+  <?php endif; ?>
 
-  <div class="pv-acoes"><a href="/processo-venda/" class="btn sec">Cancelar</a><button class="btn">Abrir processo e gerar os QR codes</button></div>
+  <div class="pv-acoes"><a href="<?= $origem ? 'processo.php?id=' . (int)$origem['id'] : '/processo-venda/' ?>" class="btn sec">Cancelar</a><button class="btn"><?= $origem ? 'Abrir o processo com o novo imóvel' : 'Abrir processo e gerar os QR codes' ?></button></div>
 </form>
 <script src="/processo-venda/pv-util.js?v=<?= @filemtime(__DIR__ . '/pv-util.js') ?: 1 ?>"></script>
 <script>
@@ -164,7 +187,7 @@ echo pv_css();
   const $ = id => document.getElementById(id), csrf = <?= json_encode(csrf_token()) ?>;
   const fone = d => { d = d.replace(/\D+/g, '').slice(0, 11); if (d.length < 3) return d; if (d.length < 7) return '(' + d.slice(0, 2) + ') ' + d.slice(2); if (d.length < 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6); return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7); };
   document.addEventListener('input', e => { if (e.target.name === 'c_cel[]') e.target.value = fone(e.target.value); });
-  $('mais').onclick = () => {
+  if ($('mais')) $('mais').onclick = () => {
     if (document.querySelectorAll('#comps .comp').length >= 6) return;
     const d = document.createElement('div'); d.className = 'pv-linha comp';
     d.innerHTML = '<input type="hidden" name="c_omie[]"><label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel"><small class="pv-ex">ex.: (47) 99999-0000</small></label>';

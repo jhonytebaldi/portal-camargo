@@ -157,3 +157,20 @@ function pv_drive_resumo(array $proc): array
     return ['ligado' => true, 'ativo' => $ativo, 'pendente' => (int)$e['pendente'] === 1, 'erro' => (string)($e['erro'] ?? ''), 'copiado_em' => (string)($e['copiado_em'] ?? ''),
             'pasta' => (string)($e['dados']['pasta'] ?? ''), 'arquivos' => count((array)($e['dados']['arquivos'] ?? []))];
 }
+
+/**
+ * Processo cancelado que já tinha pasta no Drive: a pasta ganha "(CANCELADA) " na frente do nome (e perde ao reabrir).
+ * Não apaga nada. Se o Drive não responder, o processo segue normalmente.
+ */
+function pv_drive_marcar_cancelada(int $procId, bool $cancelada): void
+{
+    try {
+        $id = (string)(pv_drive_estado($procId)['dados']['pasta'] ?? '');
+        if ($id === '' || pv_config('drive_pasta') === '') return;
+        require_once dirname(__DIR__, 2) . '/capa-financeira/_comum.php';
+        $nome = (string)(CfDrive::meta($id)['name'] ?? ''); if ($nome === '') return;
+        $limpo = trim((string)preg_replace('/^\s*\(CANCELADA\)\s*/iu', '', $nome));
+        $novo = $cancelada ? '(CANCELADA) ' . $limpo : $limpo;
+        if ($novo !== $nome) CfDrive::renomear($id, $novo);
+    } catch (Throwable $e) { error_log('processo-venda/drive renomear: ' . $e->getMessage()); }
+}

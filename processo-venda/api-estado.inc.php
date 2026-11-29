@@ -82,7 +82,7 @@ function pv_estado(int $id, array $u): array
     $hist = array_map(fn($h) => ['acao' => $h['acao'], 'detalhe' => $h['detalhe'], 'quem' => $h['user_nome'], 'quando' => date('d/m/Y H:i', strtotime((string)$h['quando']))], pv_historico($id, 80));
     return [
         'ok' => true, 'id' => $id, 'rev' => (int)$proc['rev'], 'status' => $proc['status'], 'status_rotulo' => pv_status_rotulo($proc['status']), 'versao' => (int)$proc['versao'],
-        'obra' => $proc['obra'], 'unidade' => $proc['unidade'], 'pagamento' => $proc['pagamento'], 'dados' => (object)$d,
+        'origem' => (int)($d['origem'] ?? 0), 'trocado_por' => (int)($d['trocado_por'] ?? 0), 'obra' => $proc['obra'], 'unidade' => $proc['unidade'], 'pagamento' => $proc['pagamento'], 'dados' => (object)$d,
         'criado_por' => (string)($proc['criado_nome'] ?? ''), 'criado_em' => date('d/m/Y H:i', strtotime((string)$proc['criado_em'])),
         'compradores' => $compOut, 'docs' => $docsProc, 'conferencias' => $conf, 'liberado' => Roteiro::liberado($conf),
         'soma' => Roteiro::somaParcelas($d), 'linhas' => Roteiro::linhasParcelas($d), 'pend_protocolo' => Roteiro::pendenciasProtocolo($d),

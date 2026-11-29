@@ -405,6 +405,56 @@ function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $
     return ['id' => (int)db()->lastInsertId(), 'tipo' => $tipo, 'nome_original' => $orig, 'mime' => $mime, 'tamanho' => (int)$f['size']];
 }
 
+/**
+ * Troca de imóvel: leva para o processo novo os compradores (respostas, conclusão e conferência) e todos os documentos
+ * deles, inclusive pré-análise e termos assinados, que valem para qualquer imóvel. Proposta, protocolo e contrato NÃO vão.
+ * Arquivo recusado ("pedido de novo") fica para trás.
+ */
+function pv_trocar_imovel_copiar(array $origem, array $origComps, int $novoId, array $u): void
+{
+    $pdo = db(); $mapa = []; $docs = pv_documentos((int)$origem['id']);
+    $dirDe = pv_data_dir() . '/' . (int)$origem['id']; $dirPara = pv_data_dir() . '/' . $novoId;
+    foreach ($origComps as $c) {
+        $pdo->prepare('INSERT INTO pv_compradores (processo_id, ordem, nome, celular, token, token_expira, respostas, concluido_em, aceite_em, digitado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$novoId, (int)$c['ordem'], (string)$c['nome'], (string)$c['celular'], pv_novo_token(), date('Y-m-d H:i:s', time() + PV_TOKEN_DIAS * 86400),
+                       json_encode($c['resp'], JSON_UNESCAPED_UNICODE), $c['concluido_em'] ?? null, $c['aceite_em'] ?? null, $c['digitado_por'] ?? null, pv_agora()]);
+        $nid = (int)$pdo->lastInsertId(); $mapa[(int)$c['id']] = $nid;
+        foreach ($docs[(int)$c['id']] ?? [] as $tipo => $ls) foreach ($ls as $dc) {
+            if (($dc['conferencia'] ?? null) === 'recusado') continue;
+            $de = $dirDe . '/' . basename((string)$dc['arquivo']); if (!is_file($de)) continue;
+            if (!is_dir($dirPara) && !@mkdir($dirPara, 0750, true)) throw new RuntimeException('Não foi possível guardar os arquivos.');
+            $nome = bin2hex(random_bytes(16)) . '.' . pathinfo((string)$dc['arquivo'], PATHINFO_EXTENSION);
+            if (!@copy($de, "$dirPara/$nome")) throw new RuntimeException('Não foi possível copiar os documentos do comprador.');
+            @chmod("$dirPara/$nome", 0640);
+            $pdo->prepare('INSERT INTO pv_documentos (processo_id, comprador_id, tipo, arquivo, nome_original, mime, tamanho, enviado_por, criado_em, conferencia, conferido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$novoId, $nid, $tipo, $nome, $dc['nome_original'], $dc['mime'], (int)$dc['tamanho'], $dc['enviado_por'], $dc['criado_em'], $dc['conferencia'] ?? null, $dc['conferido_por'] ?? null]);
+        }
+    }
+    // "Está certo" dos dados de cada comprador acompanha (as respostas são as mesmas)
+    $v11 = []; foreach ((array)($origem['dados']['V11'] ?? []) as $old => $val) if (isset($mapa[(int)$old]) && $val) $v11[$mapa[(int)$old]] = $val;
+    $st = $pdo->prepare('SELECT dados FROM pv_processos WHERE id = ?'); $st->execute([$novoId]);
+    $d = json_decode((string)$st->fetchColumn(), true) ?: [];
+    if ($v11) $d['V11'] = $v11;
+    // a pré-análise assinada cita as custas de documentação da proposta antiga: guarda para avisar se a nova for diferente
+    $temPre = false; foreach ($docs as $cidO => $porTipo) if ($cidO && !empty($porTipo['pre_analise'])) $temPre = true;
+    if ($temPre) $d['pre_origem'] = ['valor' => (float)($origem['dados']['V5_valor'] ?? 0), 'quem' => (string)($origem['dados']['V6'] ?? ''), 'processo' => (int)$origem['id']];
+    $pdo->prepare('UPDATE pv_processos SET dados = ? WHERE id = ?')->execute([json_encode($d, JSON_UNESCAPED_UNICODE), $novoId]);
+}
+
+/** O processo antigo fica no histórico: cancelado (ou recusado, se já estava), apontando para o novo; envios pendentes na ZapSign caem. */
+function pv_trocar_imovel_encerrar(array $origem, int $novoId, array $u): void
+{
+    $d = $origem['dados']; $d['trocado_por'] = $novoId; $avisos = [];
+    foreach ((array)($d['zapsign'] ?? []) as $ch => $z) if (!empty($z['token']) && ($z['status'] ?? '') !== 'signed') {
+        try { ZapSign::doConfig()->excluir((string)$z['token']); $d['zapsign'][$ch]['status'] = 'cancelado'; } catch (Throwable $e) { $avisos[] = $ch; }
+    }
+    $col = [];
+    if (!in_array($origem['status'], ['recusado', 'cancelado'], true)) { $d['cancelado'] = ['motivo' => 'Troca de imóvel: segue no processo #' . $novoId, 'antes' => $origem['status']]; $col['status'] = 'cancelado'; }
+    try { pv_gravar($origem, (int)$origem['rev'], $d, $u, $col); } catch (Throwable $e) { error_log('processo-venda/troca: ' . $e->getMessage()); }
+    if ($col) pv_drive_marcar_cancelada((int)$origem['id'], true);
+    pv_hist((int)$origem['id'], 'trocou_imovel', 'Troca de imóvel: o cliente segue no processo #' . $novoId . ($avisos ? ' (não consegui cancelar na ZapSign: ' . implode(', ', $avisos) . ')' : ''), $u);
+}
+
 /** Processo cancelado ou recusado: os arquivos ficam como estão (só consulta). */
 function pv_docs_fechados(array $proc): bool { return in_array($proc['status'], ['cancelado', 'recusado'], true); }
 
