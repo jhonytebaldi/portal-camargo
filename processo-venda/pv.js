@@ -308,7 +308,7 @@
   function driveHtml() {
     const v = E.drive || {};
     if (!v.ligado) return '<p class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
-    if (!v.ativo) return '<p class="pv-mini">Cópia no Drive: começa sozinha quando o construtor aceitar a proposta.</p>';
+    if (!v.ativo) return '<p class="pv-mini">Cópia no Drive: começa sozinha quando o contrato assinado for conferido.</p>';
     const link = v.pasta ? ' <a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(v.pasta) + '">abrir a pasta</a>' : '';
     if (v.erro === 'SEM_ESPACO') return '<p class="pv-mini">Drive: a pasta do processo já foi criada no lugar certo.' + link + ' O envio automático dos arquivos ainda depende de uma autorização da conta dona do Drive; por enquanto, suba os arquivos na pasta à mão.</p>';
     if (v.erro) return '<div class="pv-soma passa pv-conferir"><span><b>A cópia no Drive falhou:</b> ' + esc(v.erro) + link + '</span><button class="btn sec" id="drive-copiar">Tentar de novo</button></div>';

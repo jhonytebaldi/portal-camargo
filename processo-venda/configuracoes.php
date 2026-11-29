@@ -58,7 +58,7 @@ echo pv_css();
   <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password"><small class="pv-ex"><?= $tok !== '' ? 'deixe em branco para manter a chave atual' : 'cole a chave aqui' ?></small></label>
   <?php if ($tok !== ''): ?><label class="pv-marca-l"><input type="checkbox" name="zapsign_apagar" value="1"> remover a chave</label><?php endif; ?></div>
   <h2>Cópia no Google Drive</h2>
-  <p class="pv-mini">Pasta onde ficam os processos. O portal usa a pasta do ano e a do mês que já existem (cria se faltarem) e, dentro do mês, a pasta “COMPRADORES X CONSTRUTORA”. A cópia é automática a partir do aceite da proposta. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
+  <p class="pv-mini">Pasta onde ficam os processos. O portal usa a pasta do ano e a do mês que já existem (cria se faltarem) e, dentro do mês, a pasta “COMPRADORES X CONSTRUTORA”. A cópia é automática a partir do contrato assinado (depois de conferido). Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
     try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
   <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>"><small class="pv-ex">ex.: https://drive.google.com/drive/folders/…</small></label>
   <?php if (pv_config('drive_pasta') !== ''): ?><button class="btn sec" name="drive_teste" value="1" formnovalidate>Testar gravação no Drive</button><?php endif; ?></div>

@@ -7,7 +7,7 @@
    A pasta do ano e a do mês são APROVEITADAS quando existem (procura pelo ano / pelo número do mês
    no nome); só são criadas se faltarem. O mês é o do aceite da proposta (a venda).
 
-   A cópia é automática, sem clique: começa no aceite e roda de novo a cada marco (documento conferido,
+   A cópia é automática, sem clique: começa quando o contrato assinado é conferido e roda de novo a cada marco (documento conferido,
    assinado que volta da ZapSign, contrato pedido, contrato/termos enviados, processo concluído).
    Roda DEPOIS de responder ao navegador, para não travar a tela; o estado fica em pv_drive.
    Só vão para o Drive os arquivos conferidos como legíveis.
@@ -35,10 +35,17 @@ function pv_drive_gravar(int $procId, array $campos): void
     db()->prepare('UPDATE pv_drive SET ' . implode(', ', $set) . ' WHERE processo_id = ?')->execute($args);
 }
 
-/** A cópia vale para este processo? (pasta cadastrada e proposta já aceita) */
+/**
+ * A cópia vale para este processo? Começa quando o CONTRATO ASSINADO é conferido (Jhony, 29/11/2026): antes disso não
+ * existe pasta no Drive. Processo que já tem pasta (criada pela regra antiga, no aceite) continua copiando.
+ */
 function pv_drive_ativo(array $proc): bool
 {
-    return pv_config('drive_pasta') !== '' && in_array($proc['status'], ['aceito', 'juridico', 'concluido'], true);
+    if (pv_config('drive_pasta') === '' || !in_array($proc['status'], ['aceito', 'juridico', 'concluido'], true)) return false;
+    $st = db()->prepare("SELECT COUNT(*) FROM pv_documentos WHERE processo_id = ? AND comprador_id IS NULL AND tipo = 'contrato' AND conferencia = 'ok'");
+    $st->execute([(int)$proc['id']]);
+    if ((int)$st->fetchColumn() > 0) return true;
+    return (string)(pv_drive_estado((int)$proc['id'])['dados']['pasta'] ?? '') !== '';
 }
 
 /** Nome da pasta do processo: "COMPRADOR 1 E COMPRADOR 2 X CONSTRUTORA" */
@@ -130,7 +137,7 @@ function pv_drive_sincronizar(int $procId): int
 
 /**
  * Marca o processo para copiar e roda a cópia depois que a resposta já foi entregue ao navegador.
- * Chamada nos marcos do processo; não faz nada antes do aceite ou sem pasta cadastrada.
+ * Chamada nos marcos do processo; não faz nada antes do contrato assinado conferido ou sem pasta cadastrada.
  */
 function pv_drive_agendar(int $procId): void
 {
