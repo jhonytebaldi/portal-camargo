@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $pdo = db();
         $d = ['A1' => Roteiro::digitos((string)($_POST['A1'] ?? '')), 'A3' => (string)$_POST['A3'], 'A4' => (string)$_POST['A4'], 'A8' => (string)$_POST['A8'],
               'A8_revenda' => mb_substr(trim((string)($_POST['A8_revenda'] ?? '')), 0, 160),
-              'A7' => ['corretor1' => ['nome' => (string)$u['nome'], 'user_id' => (int)$u['id']]],
+              'A7' => ['corretor1' => ['nome' => (string)$u['nome'], 'user_id' => (int)$u['id']], 'diretor1' => ['nome' => pv_diretores()[0], 'user_id' => null], 'diretor2' => ['nome' => pv_diretores()[1], 'user_id' => null]],
               'V2' => ['rua' => mb_substr(trim((string)($_POST['rua'] ?? '')), 0, 160), 'numero' => mb_substr(trim((string)($_POST['numero'] ?? '')), 0, 20), 'bairro' => mb_substr(trim((string)($_POST['bairro'] ?? '')), 0, 160),
                        'cidade' => in_array($_POST['cidade'] ?? '', Roteiro::CIDADES, true) ? (string)$_POST['cidade'] : '', 'cep' => Roteiro::digitos((string)($_POST['cep'] ?? ''))]];
         if (($v = Roteiro::dinheiro($_POST['valor'] ?? '')) !== null && $v > 0) $d['V4'] = $v;
@@ -73,7 +73,7 @@ echo pv_css();
   <div><nav class="pv-trilha"><a href="/">Portal</a> › <b>Processo de Venda</b></nav>
   <h1 class="home-titulo">Processo de Venda</h1>
   <p class="home-sub">Proposta, pré-análise, documentos e protocolo de contrato num lugar só.</p></div>
-  <?php if (!$novo): ?><a class="btn" href="?novo=1">Novo processo</a><?php endif; ?>
+  <div class="pv-acoes"><?php if (is_admin($u)): ?><a class="btn sec" href="config.php">Configurações</a><?php endif; ?><?php if (!$novo): ?><a class="btn" href="?novo=1">Novo processo</a><?php endif; ?></div>
 </div>
 
 <?php if ($novo): ?>

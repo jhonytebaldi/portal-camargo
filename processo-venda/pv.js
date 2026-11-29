@@ -91,7 +91,7 @@
     let n = 0;
     if (k === 'compradores') n = E.compradores.filter(c => !c.concluido || !c.conferido).length;
     if (k === 'proposta') n = E.conferencias.filter(c => c.nivel === 'bloqueia' || !c.justificativa).length;
-    if (k === 'documentos') n = E.compradores.reduce((s, c) => s + c.faltam, 0) + E.docs.filter(d => d.obrig && !d.depois && !d.enviados.length).length;
+    if (k === 'documentos') n = E.compradores.reduce((s, c) => s + c.faltam, 0) + E.docs.filter(d => d.obrig && !d.depois && !validos(d).length).length + pendentes().length;
     return n ? ' <span class="pv-cont">' + n + '</span>' : '';
   }
 
@@ -184,6 +184,7 @@
       + '<div class="pv-linha">' + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + campo('CEP', 'V2.cep', 'cep', {cls: 'curto'}) + '</div>'
       + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
       + '<h3>Parcelas</h3><div id="pv-parc">' + tabelaParcelas() + '</div><div id="pv-soma">' + bannerSoma() + '</div></section>';
     if (fin) h += '<section class="pv-card pv-form"><h2>Simulação</h2><p class="pv-mini">Copie os números da simulação da Caixa. Eles servem para a conferência com a proposta; o arquivo assinado sobe na aba Documentos.</p>'
@@ -205,22 +206,81 @@
     const ok = E.liberado;
     let h = '<a class="btn' + (ok ? '' : ' sec') + '" target="_blank" href="pdf.php?id=' + E.id + '&doc=proposta">' + (ok ? 'Proposta para assinatura (PDF)' : 'Ver rascunho da proposta (PDF)') + '</a>';
     if (!ok) h += '<span class="pv-mini">Enquanto houver pendências, o PDF sai marcado como rascunho.</span>';
+    else h += zapHtml({gerado: 'proposta'}, 0);
     return h;
   }
 
   /* ---------------- aba: documentos ---------------- */
+  const validos = d => d.enviados.filter(e => e.conf !== 'recusado');
+  /** todos os arquivos do processo, com o nome do item e de quem é */
+  function todosArquivos() {
+    const out = [];
+    for (const c of E.compradores) for (const d of c.docs) for (const e of d.enviados) out.push(Object.assign({item: d.nome, dono: c.nome}, e));
+    for (const d of E.docs) for (const e of d.enviados) out.push(Object.assign({item: d.nome, dono: 'Processo'}, e));
+    return out;
+  }
+  const pendentes = () => todosArquivos().filter(a => a.conf === null);
+  function zapHtml(d, compId) {
+    if (!d.gerado || encerrado()) return '';
+    const chave = d.gerado === 'proposta' ? 'proposta_v' + E.versao : d.gerado + '_' + compId, z = (E.zapsign || {})[chave];
+    if (d.gerado === 'protocolo') return '';
+    if (!z) return E.zapsign_ok ? '<button class="btn" data-zap="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Enviar para assinatura</button>' : '';
+    const st = {pending: 'aguardando assinatura', signed: 'assinado', refused: 'recusado pelo signatário'}[z.status] || z.status;
+    let h = '<span class="pv-tag ' + (z.status === 'signed' ? 's-ok' : 's-meio') + '">ZapSign: ' + esc(st) + '</span>';
+    if (z.status !== 'signed' || !z.guardado) h += '<button class="btn sec" data-zapat="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Atualizar</button>';
+    for (const s of (z.signers || [])) if (s.link && s.status !== 'signed') h += '<button class="btn sec" data-copiar="' + esc(s.link) + '">Copiar link de ' + esc(s.nome.split(' ')[0]) + '</button>';
+    return h;
+  }
+
+  /* visualizador: o corretor olha cada arquivo grande na tela e diz se está legível */
+  let visor = null;
+  function abrirVisor(lista, i) {
+    fecharVisor();
+    if (!lista.length) return;
+    i = Math.max(0, Math.min(i, lista.length - 1));
+    const a = lista[i], url = 'arquivo.php?id=' + E.id + '&doc=' + a.id;
+    visor = document.createElement('div'); visor.className = 'pv-visor'; visor.setAttribute('role', 'dialog'); visor.setAttribute('aria-modal', 'true'); visor.setAttribute('aria-label', 'Conferir documento');
+    const motivos = ['Foto borrada', 'Foto cortada', 'Muito escura ou com reflexo', 'Documento errado', 'Documento vencido', 'Falta o verso'];
+    visor.innerHTML = '<div class="pv-visor-top"><div><b>' + esc(a.item) + '</b> · ' + esc(a.dono) + '<br><span class="pv-mini">' + esc(a.nome) + ' · enviado por ' + esc(a.por) + ' · ' + (i + 1) + ' de ' + lista.length + '</span></div><button class="btn sec" data-v="fechar">Fechar</button></div>'
+      + '<div class="pv-visor-corpo">' + (a.mime === 'application/pdf' ? '<iframe src="' + url + '" title="' + esc(a.nome) + '"></iframe>' : '<img src="' + url + '" alt="' + esc(a.item) + ' de ' + esc(a.dono) + '">') + '</div>'
+      + '<div class="pv-visor-pe"><button class="btn sec" data-v="ant"' + (i === 0 ? ' disabled' : '') + '>Anterior</button>'
+      + (encerrado() ? '' : '<select id="pv-motivo" aria-label="Motivo para pedir de novo"><option value="">Pedir de novo porque…</option>' + motivos.map(m => '<option>' + m + '</option>').join('') + '</select><button class="btn sec perigo" data-v="nao">Pedir de novo</button><button class="btn" data-v="ok">' + (a.conf === 'ok' ? 'Continua legível' : 'Está legível') + '</button>')
+      + '<button class="btn sec" data-v="prox"' + (i >= lista.length - 1 ? ' disabled' : '') + '>Próximo</button></div>';
+    document.body.appendChild(visor);
+    const img = visor.querySelector('img'); if (img) img.onclick = () => img.classList.toggle('zoom');
+    visor.onclick = async e => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      const v = b.dataset.v;
+      if (v === 'fechar') return fecharVisor();
+      if (v === 'ant') return abrirVisor(lista, i - 1);
+      if (v === 'prox') return abrirVisor(lista, i + 1);
+      const motivo = (document.getElementById('pv-motivo') || {}).value || '';
+      if (v === 'nao' && !motivo) return aviso('Escolha o motivo: o cliente vai ler.', true);
+      try { await api({acao: 'revisar_doc', doc: a.id, ok: v === 'ok', motivo}); } catch (x) { return aviso(x.message, true); }
+      desenhar();
+      if (i < lista.length - 1) abrirVisor(lista, i + 1); else { fecharVisor(); aviso('Conferência concluída'); }
+    };
+    visor.querySelector('[data-v=ok], [data-v=fechar]').focus();
+  }
+  function fecharVisor() { if (visor) { visor.remove(); visor = null; } }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharVisor(); });
   function itemDoc(d, compId) {
-    const n = d.enviados.length, alvo = ' data-tipo="' + esc(d.tipo) + '"' + (compId ? ' data-comp="' + compId + '"' : '');
+    const n = validos(d).length, alvo = ' data-tipo="' + esc(d.tipo) + '"' + (compId ? ' data-comp="' + compId + '"' : '');
     let h = '<li class="' + (n ? 'tem' : d.obrig ? 'falta' : 'opc') + (d.depois && !n ? ' depois' : '') + '"><div class="pv-doc-nome"><span class="pv-marca" aria-hidden="true">' + (n ? '✓' : '') + '</span><div><b>' + esc(d.nome) + '</b>'
       + (n ? '' : '<span class="pv-mini"> ' + (d.depois ? 'depois do aceite' : d.obrig ? 'falta' : 'opcional') + '</span>');
-    if (d.enviados.length) { h += '<ul class="pv-arqs">'; for (const e of d.enviados) h += '<li><a target="_blank" href="arquivo.php?id=' + E.id + '&doc=' + e.id + '">' + esc(e.nome) + '</a> <span class="pv-mini">' + esc(e.por) + ', ' + esc(dataBr(e.em)) + '</span>' + (encerrado() ? '' : ' <button class="pv-link" data-deldoc="' + e.id + '">apagar</button>') + '</li>'; h += '</ul>'; }
+    if (d.enviados.length) { h += '<ul class="pv-arqs">'; for (const e of d.enviados) h += '<li><button class="pv-link" data-ver="' + e.id + '">' + esc(e.nome) + '</button> <span class="pv-mini">' + esc(e.por) + ', ' + esc(dataBr(e.em)) + '</span> '
+      + (e.conf === 'ok' ? '<span class="pv-tag s-ok">conferido</span>' : e.conf === 'recusado' ? '<span class="pv-tag s-recusado">pedido de novo: ' + esc(e.motivo) + '</span>' : '<span class="pv-tag s-meio">aguardando conferência</span>')
+      + (encerrado() ? '' : ' <button class="pv-link" data-deldoc="' + e.id + '">apagar</button>') + '</li>'; h += '</ul>'; }
     h += '</div></div><div class="pv-doc-acoes">';
-    if (d.gerado) h += '<a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=' + esc(d.gerado) + (compId ? '&c=' + compId : '') + '">Gerar PDF</a>';
+    if (d.gerado) h += '<a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=' + esc(d.gerado) + (compId ? '&c=' + compId : '') + '">Ver PDF</a>' + zapHtml(d, compId);
     if (!encerrado()) h += '<label class="btn sec pv-up">' + (d.gerado ? 'Subir assinado' : n ? 'Enviar outro' : 'Enviar') + '<input type="file" accept="image/*,application/pdf"' + alvo + '></label>';
     return h + '</div></li>';
   }
   function abaDocumentos() {
     let h = '<p class="pv-mini">Esta é a capa do processo (CPV): cada item fica marcado quando o arquivo chega. O cliente envia os dele pelo link; aqui você completa o que faltar.</p>';
+    const pend = pendentes();
+    if (pend.length) h += '<div class="pv-soma falta pv-conferir"><span><b>' + pend.length + (pend.length > 1 ? ' arquivos aguardam' : ' arquivo aguarda') + ' a sua conferência.</b> Veja cada um grande na tela e confirme se está legível antes de liberar a proposta.</span><button class="btn" id="conferir-docs">Conferir agora</button></div>';
+    if (!E.zapsign_ok) h += '<p class="pv-mini">Assinatura pela ZapSign desligada: falta cadastrar a chave' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
     for (const c of E.compradores) {
       h += '<section class="pv-card"><h2>' + esc(c.nome) + '</h2>';
       if (c.p12 === 'futuro') h += '<div class="pv-linha pv-form"><label class="curto">Termo de IR: mês em que vai declarar<input type="month" data-termoir="' + c.id + '" value="' + esc((D().termo_ir || {})[c.id] || '') + '"></label><span class="pv-mini">Entra no termo de ciência da declaração de Imposto de Renda.</span></div>';
@@ -274,6 +334,15 @@
     if (E.status === 'juridico') {
       const pc = D().pedido_contrato || {};
       h += '<p class="ok-box">Contrato pedido por ' + esc(pc.por || '') + ' em ' + esc(dataBr(pc.em || '')) + '. Quando o jurídico devolver, suba o contrato e os termos na aba Documentos.</p>';
+      const ct = E.contatos || {}, nomes = E.compradores.map(c => c.nome).join(' e ');
+      const txt = 'Pedido de contrato — ' + nomes + ' — ' + E.obra + (E.unidade ? ', unidade ' + E.unidade : '') + '. Seguem em anexo o protocolo, a proposta assinada e os documentos dos compradores.';
+      if (ct.juridico_email || ct.juridico_whatsapp) {
+        h += '<div class="pv-acoes esq">';
+        if (ct.juridico_email) h += '<a class="btn" href="mailto:' + encodeURIComponent(ct.juridico_email) + '?' + (ct.interno_email ? 'cc=' + encodeURIComponent(ct.interno_email) + '&' : '') + 'subject=' + encodeURIComponent('Pedido de contrato — ' + nomes) + '&body=' + encodeURIComponent(txt) + '">Abrir e-mail para o jurídico</a>';
+        if (ct.juridico_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.juridico_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp do jurídico</a>';
+        if (ct.interno_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.interno_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp interno</a>';
+        h += '</div><p class="pv-mini">O e-mail abre pronto, com cópia para o setor interno; anexe os PDFs antes de enviar.</p>';
+      } else h += '<p class="pv-mini">Os contatos do jurídico ainda não foram cadastrados' + (E.admin ? ': <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
     }
     return h;
   }
@@ -300,7 +369,7 @@
     const pp = document.getElementById('pv-pend'); if (pp) pp.innerHTML = pendProtocolo();
     (E.linhas || []).filter(l => l.tipo !== 'sinal').forEach((l, i) => { const td = app.querySelector('.pv-parc tr[data-i="' + i + '"] .tot'); if (td) td.textContent = rs(l.total); });
     const x = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
-    x('v5x', D().V5 === 'sim'); x('v10x', D().V10 === 'sim'); x('a8x', D().A8 === 'sim');
+    x('cartx', D().V7_forma === 'cartao'); x('v5x', D().V5 === 'sim'); x('v10x', D().V10 === 'sim'); x('a8x', D().A8 === 'sim');
   }
   function lerParcelas() {
     return [...app.querySelectorAll('.pv-parc tr[data-i]')].map(tr => { const o = {}; tr.querySelectorAll('[data-p]').forEach(i => { o[i.dataset.p] = i.value; }); return o; });
@@ -316,6 +385,10 @@
     if (t.dataset.remover) { if (confirm('Remover este comprador do processo? As respostas e os documentos dele são apagados.')) acao({acao: 'remover_comprador', comprador: Number(t.dataset.remover)}); return; }
     if (t.dataset.addp) { const p = lerParcelas(); p.push({tipo: t.dataset.addp, qtd: 1, valor: '', venc: '', desc: ''}); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); const ult = app.querySelector('.pv-parc tbody tr:last-child [data-p=valor]'); if (ult) ult.focus(); return; }
     if (t.dataset.delp !== undefined) { const p = lerParcelas(); p.splice(Number(t.dataset.delp), 1); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return; }
+    if (t.dataset.ver) { const l = todosArquivos(); return abrirVisor(l, l.findIndex(a => a.id === Number(t.dataset.ver))); }
+    if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
+    if (t.dataset.zap) { if (confirm('Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) { t.disabled = true; t.textContent = 'Enviando…'; acao({acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)}, null, 'Enviado para assinatura'); } return; }
+    if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }
     if (t.dataset.deldoc) { if (confirm('Apagar este arquivo?')) acao({acao: 'apagar_doc', doc: Number(t.dataset.deldoc)}); return; }
     if (t.id === 'ac-ok') { const r = app.querySelector('input[name=ac-resp]:checked'); if (!r) return aviso('Escolha a resposta do construtor.', true); if (r.value !== 'aceita' && !confirm(r.value === 'recusada' ? 'Registrar a recusa? O processo é encerrado.' : 'Abrir nova versão da proposta?')) return; return acao({acao: 'aceite', resposta: r.value, obs: document.getElementById('ac-obs').value}, null, 'Resposta registrada'); }
     if (t.id === 'pedir') return acao({acao: 'pedir_contrato'}, null, 'Contrato marcado como pedido');

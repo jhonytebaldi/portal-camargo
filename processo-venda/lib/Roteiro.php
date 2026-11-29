@@ -19,14 +19,14 @@ final class Roteiro
     public const PAGAMENTOS = ['financiamento' => 'Financiamento', 'avista' => 'À vista', 'direto' => 'Parcelamento direto'];
     public const TIPOS_IMOVEL = ['apartamento' => 'Apartamento', 'geminado' => 'Geminado', 'casa' => 'Casa', 'terreno' => 'Terreno'];
     public const SITUACOES = ['planta' => 'Planta', 'pronto' => 'Novo pronto', 'usado' => 'Usado'];
-    public const EQUIPE = ['corretor1' => 'Corretor 1', 'corretor2' => 'Corretor 2', 'captador' => 'Captador', 'coordenador' => 'Coordenador', 'prevenda' => 'Pré-venda', 'diretor' => 'Diretor'];
+    public const EQUIPE = ['corretor1' => 'Corretor 1', 'corretor2' => 'Corretor 2', 'captador' => 'Captador', 'coordenador' => 'Coordenador', 'prevenda' => 'Pré-venda', 'diretor1' => 'Diretor 1', 'diretor2' => 'Diretor 2'];
     public const CIDADES = ['Joinville', 'Araquari'];
     public const ESTADO_CIVIL = ['solteiro' => 'Solteiro(a)', 'casado' => 'Casado(a)', 'uniao' => 'União estável', 'divorciado' => 'Divorciado(a)', 'viuvo' => 'Viúvo(a)'];
     public const REGIMES = ['parcial' => 'Comunhão parcial', 'universal' => 'Comunhão universal', 'separacao' => 'Separação total', 'obrigatoria' => 'Separação obrigatória', 'naosei' => 'Não sei'];
     public const TRABALHO = ['clt' => 'Registrado(a) em carteira', 'servidor' => 'Servidor(a) público(a)', 'autonomo' => 'Autônomo(a)', 'empresario' => 'Empresário(a) ou MEI', 'aposentado' => 'Aposentado(a) ou pensionista', 'semrenda' => 'Sem renda'];
     public const COMPROVA = ['holerite' => 'Holerite', 'ir' => 'Imposto de Renda', 'holerite_ir' => 'Holerite e Imposto de Renda', 'semrenda' => 'Não tenho renda (dependente)'];
     public const ESCOLARIDADE = ['basico' => 'Básico', 'fundamental' => 'Fundamental', 'medio' => 'Médio', 'tecnico' => 'Técnico', 'graduacao' => 'Graduação', 'pos' => 'Pós-graduação'];
-    public const FORMAS_ARRAS = ['pix' => 'PIX', 'dinheiro' => 'Dinheiro', 'boleto' => 'Boleto'];
+    public const FORMAS_ARRAS = ['pix' => 'PIX', 'dinheiro' => 'Dinheiro', 'boleto' => 'Boleto', 'cartao' => 'Cartão'];
     public const TIPOS_PARCELA = ['sinal' => 'Sinal / assinatura do contrato', 'fgts' => 'FGTS', 'parcelamento' => 'Parcelamento', 'reforco' => 'Reforço', 'financiamento' => 'Financiamento', 'bem' => 'Carro ou outro bem', 'outro' => 'Outro'];
     public const CONTRATOS = ['pre' => 'Pré-contrato', 'planta' => 'Contrato padrão planta', 'pronto' => 'Contrato padrão pronto', 'minuta' => 'Minuta do construtor'];
     public const PAREDES = ['massa' => 'Massa corrida', 'reboco' => 'Reboco', 'gesso' => 'Gesso', 'cal' => 'Cal fino'];
@@ -354,7 +354,7 @@ final class Roteiro
      * 'avisa' deixa seguir se houver justificativa em $dados['justificativas'][chave].
      * $compradores: lista de ['id','nome','resp'=>[...]] ; $docs: tipos enviados por comprador [id => [tipo,…]] e 0 => processo.
      */
-    public static function conferencias(array $proc, array $dados, array $compradores, array $docs = []): array
+    public static function conferencias(array $proc, array $dados, array $compradores, array $docs = [], int $docsSemConferir = 0): array
     {
         $c = []; $fin = ($proc['pagamento'] ?? '') === 'financiamento';
         $add = function (string $chave, string $nivel, string $msg) use (&$c) { $c[] = ['chave' => $chave, 'nivel' => $nivel, 'msg' => $msg]; };
@@ -370,6 +370,11 @@ final class Roteiro
         foreach (['rua' => 'a rua', 'bairro' => 'o bairro', 'cidade' => 'a cidade'] as $k => $rot)
             if (trim((string)($dados['V2'][$k] ?? '')) === '') { $add('imovel', 'bloqueia', 'Falta ' . $rot . ' do imóvel.'); break; }
         if ((float)($dados['V7'] ?? 0) <= 0) $add('arras', 'bloqueia', 'Falta o valor do sinal (arras).');
+        if (($dados['V7_forma'] ?? '') === 'cartao') {
+            if ((int)($dados['V7_cartao_x'] ?? 0) < 1 || (float)($dados['V7_cartao_original'] ?? 0) <= 0 || (float)($dados['V7_cartao_juros'] ?? 0) <= 0) $add('cartao', 'bloqueia', 'Sinal no cartão: informe em quantas vezes, o valor original e o valor com juros.');
+            elseif ((float)$dados['V7_cartao_juros'] < (float)$dados['V7_cartao_original']) $add('cartao', 'bloqueia', 'Sinal no cartão: o valor com juros está menor que o valor original.');
+        }
+        if ($docsSemConferir > 0) $add('docs_conferir', 'bloqueia', $docsSemConferir === 1 ? 'Há 1 documento enviado aguardando a sua conferência (aba Documentos).' : "Há $docsSemConferir documentos enviados aguardando a sua conferência (aba Documentos).");
         $hoje = date('Y-m-d');
         foreach (self::linhasParcelas($dados) as $l)
             if ($l['venc'] !== '' && $l['venc'] < $hoje) { $add('venc', 'bloqueia', 'Há parcela com vencimento em data passada (' . self::dataBr($l['venc']) . ').'); break; }

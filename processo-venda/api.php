@@ -5,8 +5,9 @@
    completo do processo, já com conferências e checklist recalculados.
 
    Ações: estado | salvar | robust | add_comprador | remover_comprador |
-          novo_link | conferir | upload | apagar_doc | aceite |
-          pedir_contrato | cancelar | reabrir
+          novo_link | conferir | upload | apagar_doc | revisar_doc |
+          zapsign_enviar | zapsign_atualizar | aceite | pedir_contrato |
+          cancelar | reabrir
    ===================================================================== */
 declare(strict_types=1);
 require_once __DIR__ . '/api-estado.inc.php';
@@ -90,7 +91,7 @@ try {
             } else $validos = array_column(Roteiro::documentosProcesso($proc, ['V10' => 'sim'] + $proc['dados']), 'tipo');
             if (!in_array($tp, $validos, true)) pv_json(['ok' => false, 'erro' => 'Documento inesperado.'], 400);
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
-            pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome']);
+            pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome'], 'ok');
             pv_json(pv_estado($id, $u));
 
         case 'apagar_doc':
@@ -99,6 +100,71 @@ try {
             if (!$doc) pv_json(['ok' => false, 'erro' => 'Arquivo não encontrado.'], 404);
             pv_apagar_documento($doc);
             pv_hist($id, 'documento', 'Apagou o arquivo ' . $doc['nome_original'] . ' (' . $doc['tipo'] . ')', $u);
+            pv_json(pv_estado($id, $u));
+
+        case 'revisar_doc':
+            $st = db()->prepare('SELECT * FROM pv_documentos WHERE id = ? AND processo_id = ?'); $st->execute([(int)($in['doc'] ?? 0), $id]);
+            $doc = $st->fetch();
+            if (!$doc) pv_json(['ok' => false, 'erro' => 'Arquivo não encontrado.'], 404);
+            $ok = !empty($in['ok']); $motivo = mb_substr(trim((string)($in['motivo'] ?? '')), 0, 200);
+            if (!$ok && $motivo === '') pv_json(['ok' => false, 'erro' => 'Diga ao cliente o que há de errado (por exemplo: foto borrada).'], 400);
+            db()->prepare('UPDATE pv_documentos SET conferencia = ?, conferido_por = ?, motivo = ? WHERE id = ?')->execute([$ok ? 'ok' : 'recusado', (string)$u['nome'], $ok ? null : $motivo, (int)$doc['id']]);
+            if (!$ok) pv_hist($id, 'documento', 'Recusou ' . $doc['nome_original'] . ' (' . $doc['tipo'] . '): ' . $motivo, $u);
+            pv_json(pv_estado($id, $u));
+
+        case 'zapsign_enviar':
+        case 'zapsign_atualizar':
+            require_once __DIR__ . '/lib/ZapSign.php'; require_once __DIR__ . '/lib/Pdfs.php';
+            $qual = (string)($in['doc'] ?? ''); $cid = (int)($in['comprador'] ?? 0);
+            if (!in_array($qual, ['proposta', 'pre_analise', 'termo_quitacao', 'termo_ir'], true)) pv_json(['ok' => false, 'erro' => 'Documento desconhecido.'], 400);
+            $comps = pv_compradores($id); $comp = null;
+            foreach ($comps as $x) if ((int)$x['id'] === $cid) $comp = $x;
+            if ($qual !== 'proposta' && !$comp) pv_json(['ok' => false, 'erro' => 'Comprador não encontrado.'], 404);
+            $chave = $qual . ($qual === 'proposta' ? '_v' . (int)$proc['versao'] : '_' . $cid);
+            $d = $proc['dados']; $d['zapsign'] = is_array($d['zapsign'] ?? null) ? $d['zapsign'] : [];
+            $z = ZapSign::doConfig();
+            if ($acao === 'zapsign_enviar') {
+                if (!empty($d['zapsign'][$chave]) && ($d['zapsign'][$chave]['status'] ?? '') !== 'refused') pv_json(['ok' => false, 'erro' => 'Este documento já foi enviado para assinatura.'], 400);
+                $quem = $qual === 'proposta' ? $comps : [$comp];
+                if ($qual === 'proposta') {
+                    $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos(pv_documentos($id)), pv_docs_sem_conferir(pv_documentos($id)));
+                    if (!Roteiro::liberado($conf)) pv_json(['ok' => false, 'erro' => 'A proposta ainda tem pendências na conferência.'], 400);
+                }
+                $sig = [];
+                foreach ($quem as $c) {
+                    $r = $c['resp']; $nomeC = Roteiro::nomeComprador($r, (string)$c['nome']);
+                    if (empty($c['concluido_em'])) pv_json(['ok' => false, 'erro' => "$nomeC ainda não concluiu o roteiro."], 400);
+                    if (empty($r['C14'])) pv_json(['ok' => false, 'erro' => "Falta o e-mail de $nomeC."], 400);
+                    $pj = strlen((string)($r['C1'] ?? '')) === 14;
+                    $sig[] = ['nome' => $pj ? (string)($r['J3'] ?? $nomeC) : $nomeC, 'email' => (string)$r['C14'], 'celular' => (string)($r['C13'] ?? ''), 'cpf' => $pj ? (string)($r['J4'] ?? '') : (string)($r['C1'] ?? '')];
+                }
+                $pdf = match ($qual) { 'proposta' => Pdfs::proposta($proc, $comps, false), 'pre_analise' => Pdfs::preAnalise($proc, $comp), 'termo_quitacao' => Pdfs::termoQuitacao($proc, $comp), default => Pdfs::termoIr($proc, $comp) };
+                $rot = ['proposta' => 'Proposta', 'pre_analise' => 'Pré-análise', 'termo_quitacao' => 'Termo de quitação de restrição', 'termo_ir' => 'Termo de ciência de IR'][$qual];
+                $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $quem));
+                $res = $z->criar("$rot - $nomes - " . $proc['obra'], $pdf, $sig, 'pv' . $id . '-' . $chave);
+                if (empty($res['token'])) throw new RuntimeException('A ZapSign não devolveu o identificador do documento.');
+                $d['zapsign'][$chave] = ['token' => (string)$res['token'], 'status' => (string)($res['status'] ?? 'pending'), 'doc' => $qual, 'comprador' => $cid ?: null, 'por' => (string)$u['nome'], 'em' => pv_agora(),
+                    'signers' => array_map(fn($s) => ['nome' => (string)($s['name'] ?? ''), 'status' => (string)($s['status'] ?? ''), 'link' => (string)($s['sign_url'] ?? '')], (array)($res['signers'] ?? []))];
+                pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+                pv_hist($id, 'assinatura', "Enviou para assinatura na ZapSign: $rot ($nomes)", $u);
+            } else {
+                $reg = $d['zapsign'][$chave] ?? null;
+                if (!$reg) pv_json(['ok' => false, 'erro' => 'Este documento ainda não foi enviado para assinatura.'], 400);
+                $res = $z->detalhar((string)$reg['token']);
+                $reg['status'] = (string)($res['status'] ?? $reg['status']);
+                $reg['signers'] = array_map(fn($s) => ['nome' => (string)($s['name'] ?? ''), 'status' => (string)($s['status'] ?? ''), 'link' => (string)($s['sign_url'] ?? '')], (array)($res['signers'] ?? []));
+                if ($reg['status'] === 'signed' && empty($reg['guardado']) && !empty($res['signed_file'])) {
+                    $bytes = ZapSign::baixar((string)$res['signed_file']);
+                    $tmp = tempnam(sys_get_temp_dir(), 'pvz'); file_put_contents($tmp, $bytes);
+                    $GLOBALS['PV_TESTE'] = true;                 // o arquivo vem da ZapSign, não de um upload do navegador
+                    try { pv_guardar_upload($id, $qual === 'proposta' ? null : $cid, $qual, ['error' => UPLOAD_ERR_OK, 'size' => strlen($bytes), 'tmp_name' => $tmp, 'name' => $qual . '-assinado.pdf'], 'ZapSign', 'ok'); }
+                    finally { unset($GLOBALS['PV_TESTE']); @unlink($tmp); }
+                    $reg['guardado'] = pv_agora();
+                    pv_hist($id, 'assinatura', 'Documento assinado recebido da ZapSign: ' . $qual, $u);
+                }
+                $d['zapsign'][$chave] = $reg;
+                pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+            }
             pv_json(pv_estado($id, $u));
 
         case 'aceite':

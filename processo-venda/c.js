@@ -258,18 +258,44 @@
     let h = '';
     for (const d of S.docs) {
       if (d.gerado) continue;
-      const n = d.enviados.length;
+      const n = d.enviados.filter(e => !e.recusado).length;
       if (soPendentes && n) continue;
       h += '<div class="doc"><b>' + esc(d.nome) + '</b>' + (d.dica ? '<p class="dica">' + esc(d.dica) + '</p>' : '<p class="dica"></p>')
         + (n ? '<span class="ok">Recebido (' + n + (n > 1 ? ' arquivos' : ' arquivo') + ')</span>' : '<span class="pend">' + (d.obrig ? 'Falta enviar' : 'Opcional') + '</span>');
-      if (n) { h += '<ul>'; for (const e of d.enviados) h += '<li><span>' + esc(e.nome) + '</span>' + (e.meu || PV.corretor ? '<button class="link" data-apagar="' + e.id + '">remover</button>' : '') + '</li>'; h += '</ul>'; }
+      if (d.enviados.some(e => !e.recusado)) { h += '<ul>'; for (const e of d.enviados) if (!e.recusado) h += '<li><span>' + esc(e.nome) + '</span>' + (e.meu || PV.corretor ? '<button class="link" data-apagar="' + e.id + '">remover</button>' : '') + '</li>'; h += '</ul>'; }
+      const rec = d.enviados.filter(e => e.recusado);
+      if (rec.length && !n) h += '<p class="erro">Precisamos que você envie de novo: ' + esc(rec[rec.length - 1].motivo || 'o arquivo não ficou legível') + '.</p>';
       h += '<div><label class="enviar">' + (n ? 'Enviar mais um' : 'Enviar foto ou arquivo') + '<input type="file" accept="image/*,application/pdf" data-tipo="' + esc(d.tipo) + '"></label></div></div>';
     }
     return h;
   }
+  /** Olha a foto antes de enviar: pequena demais ou borrada? Devolve o aviso, ou '' se parece boa. Só avisa, não impede. */
+  async function fotoRuim(f) {
+    if (!/^image\//.test(f.type) || !window.createImageBitmap) return '';
+    try {
+      const bmp = await createImageBitmap(f);
+      if (Math.max(bmp.width, bmp.height) < 900) return 'Esta foto está pequena e pode ficar ilegível.';
+      const esc = 480 / Math.max(bmp.width, bmp.height), w = Math.round(bmp.width * esc), h = Math.round(bmp.height * esc);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d', {willReadFrequently: true}); cx.drawImage(bmp, 0, 0, w, h);
+      const px = cx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+      for (let i = 0; i < w * h; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      let soma = 0, soma2 = 0, n = 0, luz = 0;
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
+        soma += l; soma2 += l * l; n++; luz += g[i];
+      }
+      const nitidez = soma2 / n - (soma / n) * (soma / n);
+      if (luz / n < 45) return 'Esta foto está muito escura.';
+      if (nitidez < 35) return 'Esta foto parece borrada.';
+    } catch (e) { /* formato que o navegador não abre (HEIC, por exemplo): segue sem a checagem */ }
+    return '';
+  }
   function ligarDocs(redesenhar) {
     tela.querySelectorAll('input[type=file]').forEach(inp => inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
+      const prob = await fotoRuim(f);
+      if (prob && !confirm(prob + '\n\nToque em OK para enviar assim mesmo, ou em Cancelar para tirar outra foto.')) { inp.value = ''; return; }
       const rot = inp.parentElement; rot.classList.add('ocupado'); rot.firstChild.textContent = 'Enviando…';
       const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', inp.dataset.tipo); fd.append('arquivo', f);
       try { S = await api(null, fd); redesenhar(); } catch (e) { redesenhar(); erroGeral(e.message); }
@@ -344,7 +370,7 @@
   }
 
   function telaFim() {
-    const faltam = S.docs.filter(d => !d.gerado && d.obrig && !d.enviados.length);
+    const faltam = S.docs.filter(d => !d.gerado && d.obrig && !d.enviados.filter(e => !e.recusado).length);
     let h = '<div class="cartao"><div class="centro"><div class="selo" aria-hidden="true">✓</div><h1>Tudo certo, obrigado!</h1>'
       + '<p>Suas respostas foram enviadas' + (S.corretor ? ' para ' + esc(S.corretor) : '') + '. O próximo passo é assinar os documentos: o link chega no seu e-mail.</p></div>';
     if (faltam.length) h += '<h2>Ainda falta enviar</h2><p class="ajuda">Guarde este link: você pode enviar por aqui quando tiver os documentos em mãos.</p>' + docsHtml(true);

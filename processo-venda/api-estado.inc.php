@@ -40,7 +40,7 @@ function pv_estado(int $id, array $u): array
     $docs = pv_documentos($id); $temFgts = pv_tem_fgts($d);
     $comps = pv_compradores($id); $defs = [];
     foreach (Roteiro::perguntas() as $q) $defs[$q['id']] = $q;
-    $view = function (array $x): array { return ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'por' => $x['enviado_por'], 'em' => $x['criado_em']]; };
+    $view = function (array $x): array { return ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'por' => $x['enviado_por'], 'em' => $x['criado_em'], 'mime' => $x['mime'], 'conf' => $x['conferencia'] ?? null, 'motivo' => (string)($x['motivo'] ?? ''), 'conf_por' => (string)($x['conferido_por'] ?? '')]; };
     $compOut = [];
     foreach ($comps as $c) {
         $r = pv_resumo_comprador($proc, $c, $docs[(int)$c['id']] ?? [], $temFgts);
@@ -66,7 +66,7 @@ function pv_estado(int $id, array $u): array
         ];
     }
     $docsProc = array_map(function ($i) use ($docs, $view) { $i['enviados'] = array_map($view, $docs[0][$i['tipo']] ?? []); return $i; }, Roteiro::documentosProcesso($proc, $d));
-    $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos($docs));
+    $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos($docs), pv_docs_sem_conferir($docs));
     $hist = array_map(fn($h) => ['acao' => $h['acao'], 'detalhe' => $h['detalhe'], 'quem' => $h['user_nome'], 'quando' => date('d/m/Y H:i', strtotime((string)$h['quando']))], pv_historico($id, 80));
     return [
         'ok' => true, 'id' => $id, 'rev' => (int)$proc['rev'], 'status' => $proc['status'], 'status_rotulo' => pv_status_rotulo($proc['status']), 'versao' => (int)$proc['versao'],
@@ -75,6 +75,9 @@ function pv_estado(int $id, array $u): array
         'compradores' => $compOut, 'docs' => $docsProc, 'conferencias' => $conf, 'liberado' => Roteiro::liberado($conf),
         'soma' => Roteiro::somaParcelas($d), 'linhas' => Roteiro::linhasParcelas($d), 'pend_protocolo' => Roteiro::pendenciasProtocolo($d),
         'obra_salva' => pv_obra($proc['obra']), 'historico' => $hist,
+        'zapsign' => (object)($d['zapsign'] ?? []), 'zapsign_ok' => pv_config('zapsign_token') !== '',
+        'contatos' => ['juridico_email' => pv_config('juridico_email'), 'juridico_whatsapp' => Roteiro::digitos(pv_config('juridico_whatsapp')), 'interno_email' => pv_config('interno_email'), 'interno_whatsapp' => Roteiro::digitos(pv_config('interno_whatsapp'))],
+        'admin' => is_admin($u),
     ];
 }
 
@@ -88,7 +91,7 @@ function pv_limpar_patch(array $p, array $d): array
 
     foreach (['A1' => fn($v) => Roteiro::digitos((string)$v), 'A3' => fn($v) => $em($v, array_keys(Roteiro::TIPOS_IMOVEL)), 'A4' => fn($v) => $em($v, array_keys(Roteiro::SITUACOES)),
               'A8' => fn($v) => $em($v, ['sim', 'nao']), 'A8_revenda' => $txt, 'V4' => $din, 'V5' => fn($v) => $em($v, ['sim', 'nao']), 'V5_valor' => $din,
-              'V6' => fn($v) => $em($v, ['construtor', 'cliente']), 'V7' => $din, 'V7_forma' => fn($v) => $em($v, array_keys(Roteiro::FORMAS_ARRAS)),
+              'V6' => fn($v) => $em($v, ['construtor', 'cliente']), 'V7' => $din, 'V7_forma' => fn($v) => $em($v, array_keys(Roteiro::FORMAS_ARRAS)), 'V7_cartao_x' => fn($v) => ($x = (int)Roteiro::digitos((string)$v)) >= 1 && $x <= 24 ? $x : '', 'V7_cartao_original' => $din, 'V7_cartao_juros' => $din,
               'V10' => fn($v) => $em($v, ['sim', 'nao']), 'obs' => fn($v) => $txt($v, 1000)] as $k => $f)
         if (array_key_exists($k, $p)) $d[$k] = $f($p[$k]);
 

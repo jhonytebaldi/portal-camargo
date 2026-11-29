@@ -52,7 +52,7 @@ $estado = function () use (&$c, $proc) {
     $docs = pv_documentos((int)$proc['id'])[(int)$c['id']] ?? [];
     $lista = Roteiro::documentosComprador($proc, $resp, pv_tem_fgts($d));
     foreach ($lista as &$i) {
-        $i['enviados'] = array_map(fn($x) => ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'meu' => $x['enviado_por'] === 'cliente'], $docs[$i['tipo']] ?? []);
+        $i['enviados'] = array_map(fn($x) => ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'meu' => $x['enviado_por'] === 'cliente', 'recusado' => ($x['conferencia'] ?? null) === 'recusado', 'motivo' => (string)($x['motivo'] ?? '')], $docs[$i['tipo']] ?? []);
     }
     unset($i);
     [$ok, $tot] = Roteiro::progresso($proc, $resp);

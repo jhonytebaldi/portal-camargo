@@ -17,5 +17,5 @@ Documentos dos clientes ficam **fora da web** (`PV_DATA_DIR`, padrão `~/process
 e só saem por `arquivo.php`. O link do cliente vale 30 dias e pode ser trocado em "gerar novo link".
 
 ## Ainda não feito
-ZapSign (envio e retorno automático das assinaturas), e-mail/WhatsApp ao jurídico, PDF único do processo,
+Webhook da ZapSign (hoje o retorno é pelo botão Atualizar), envio automático do e-mail ao jurídico com anexos, PDF único do processo,
 passagem dos dados para o formulário da capa de venda, ficha de visita digital, lembretes pelo GHL.

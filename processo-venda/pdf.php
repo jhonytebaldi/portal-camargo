@@ -15,7 +15,7 @@ $docs = pv_documentos((int)$proc['id']);
 try {
     switch ($doc) {
         case 'proposta':
-            $conf = Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos($docs));
+            $conf = Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos($docs), pv_docs_sem_conferir($docs));
             $bytes = Pdfs::proposta($proc, $comps, !Roteiro::liberado($conf)); $nome = 'Proposta'; break;
         case 'protocolo':
             $bytes = Pdfs::protocolo($proc, $comps, (bool)Roteiro::pendenciasProtocolo($proc['dados'])); $nome = 'Protocolo de contrato'; break;

@@ -213,14 +213,52 @@ function pv_documentos(int $procId): array
 /** [comprador_id|0 => [tipos enviados]] */
 function pv_docs_tipos(array $docs): array
 {
-    return array_map(fn($t) => array_keys($t), $docs);
+    return array_map(fn($t) => array_keys(pv_docs_validos($t)), $docs);
+}
+
+/** de [tipo => [linhas]] deixa só os tipos que têm ao menos um arquivo NÃO recusado */
+function pv_docs_validos(array $porTipo): array
+{
+    return array_filter(array_map(fn($ls) => array_values(array_filter($ls, fn($d) => ($d['conferencia'] ?? null) !== 'recusado')), $porTipo));
+}
+
+/** quantos arquivos ainda não foram olhados pelo corretor (os gerados/assinados pela ZapSign já entram conferidos) */
+function pv_docs_sem_conferir(array $docs): int
+{
+    $n = 0;
+    foreach ($docs as $porTipo) foreach ($porTipo as $ls) foreach ($ls as $d) if (($d['conferencia'] ?? null) === null) $n++;
+    return $n;
+}
+
+/* --------------------------------------------------------- configurações */
+const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2'];
+
+function pv_config(string $k, string $padrao = ''): string
+{
+    static $cache = null;
+    if ($cache === null) { $cache = []; try { foreach (db()->query('SELECT k, v FROM pv_config') as $r) $cache[$r['k']] = (string)$r['v']; } catch (Throwable $e) {} }
+    return ($cache[$k] ?? '') !== '' ? $cache[$k] : $padrao;
+}
+
+function pv_config_set(string $k, string $v): void
+{
+    if (!in_array($k, PV_CONFIG_CHAVES, true)) return;
+    $st = db()->prepare('SELECT COUNT(*) FROM pv_config WHERE k = ?'); $st->execute([$k]);
+    if ((int)$st->fetchColumn()) db()->prepare('UPDATE pv_config SET v = ?, atualizado_em = ? WHERE k = ?')->execute([$v, pv_agora(), $k]);
+    else db()->prepare('INSERT INTO pv_config (k, v, atualizado_em) VALUES (?,?,?)')->execute([$k, $v, pv_agora()]);
+}
+
+/** Diretores que entram preenchidos em todo processo novo (o admin troca em Configurações). */
+function pv_diretores(): array
+{
+    return [pv_config('diretor1', 'Jhony Tebaldi'), pv_config('diretor2', 'Guilherme Rodrigues Souza')];
 }
 
 /**
  * Guarda um arquivo enviado ($_FILES[...]) fora da web e registra em pv_documentos.
  * Confere o tipo real do arquivo (não a extensão). Devolve a linha gravada.
  */
-function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $f, string $por): array
+function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $f, string $por, ?string $conferencia = null): array
 {
     if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         throw new RuntimeException(in_array($f['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 'Arquivo grande demais (máximo de 15 MB).' : 'O envio do arquivo falhou. Tente de novo.');
@@ -236,8 +274,8 @@ function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $
     if (!$ok) throw new RuntimeException('Não foi possível guardar o arquivo.');
     @chmod("$dir/$nome", 0640);
     $orig = mb_substr(preg_replace('/[^\p{L}\p{N} ._()-]+/u', '_', (string)($f['name'] ?? 'arquivo')) ?? 'arquivo', 0, 180);
-    db()->prepare('INSERT INTO pv_documentos (processo_id, comprador_id, tipo, arquivo, nome_original, mime, tamanho, enviado_por, criado_em) VALUES (?,?,?,?,?,?,?,?,?)')
-        ->execute([$procId, $compradorId, $tipo, $nome, $orig, $mime, (int)$f['size'], mb_substr($por, 0, 60), pv_agora()]);
+    db()->prepare('INSERT INTO pv_documentos (processo_id, comprador_id, tipo, arquivo, nome_original, mime, tamanho, enviado_por, criado_em, conferencia, conferido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$procId, $compradorId, $tipo, $nome, $orig, $mime, (int)$f['size'], mb_substr($por, 0, 60), pv_agora(), $conferencia, $conferencia ? mb_substr($por, 0, 120) : null]);
     return ['id' => (int)db()->lastInsertId(), 'tipo' => $tipo, 'nome_original' => $orig, 'mime' => $mime, 'tamanho' => (int)$f['size']];
 }
 
@@ -280,7 +318,8 @@ function pv_resumo_comprador(array $proc, array $c, array $docsDoComprador, bool
 {
     [$ok, $tot] = Roteiro::progresso($proc, $c['resp']);
     $lista = Roteiro::documentosComprador($proc, $c['resp'], $temFgts);
-    $faltam = array_values(array_filter($lista, fn($d) => $d['obrig'] && empty($docsDoComprador[$d['tipo']])));
+    $validos = pv_docs_validos($docsDoComprador);
+    $faltam = array_values(array_filter($lista, fn($d) => $d['obrig'] && empty($validos[$d['tipo']])));
     return ['nome' => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'ok' => $ok, 'total' => $tot, 'docs' => $lista, 'faltam' => $faltam];
 }
 

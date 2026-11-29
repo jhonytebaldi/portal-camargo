@@ -63,6 +63,9 @@ function pv_migrar(PDO $pdo): array
             mime VARCHAR(80) NOT NULL DEFAULT '',
             tamanho INT UNSIGNED NOT NULL DEFAULT 0,
             enviado_por VARCHAR(60) NOT NULL DEFAULT '',        -- 'cliente' ou nome do usuário
+            conferencia VARCHAR(10) NULL,                       -- NULL = aguardando | ok | recusado (o corretor olha o arquivo)
+            conferido_por VARCHAR(120) NULL,
+            motivo VARCHAR(200) NULL,                           -- por que foi recusado (o cliente lê)
             criado_em DATETIME NOT NULL,
             PRIMARY KEY (id),
             KEY ix_pvd_proc (processo_id, comprador_id, tipo),
@@ -95,6 +98,24 @@ function pv_migrar(PDO $pdo): array
             PRIMARY KEY (chave)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $feitos[] = 'tabela pv_obras';
+    }
+    $col = function (string $tb, string $c) use ($pdo): bool {
+        $st = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
+        $st->execute([$tb, $c]); return (int)$st->fetchColumn() > 0;
+    };
+    if (!$col('pv_documentos', 'conferencia')) {
+        $pdo->exec("ALTER TABLE pv_documentos ADD COLUMN conferencia VARCHAR(10) NULL, ADD COLUMN conferido_por VARCHAR(120) NULL, ADD COLUMN motivo VARCHAR(200) NULL");
+        $feitos[] = 'pv_documentos.conferencia';
+    }
+    if (!$tem('pv_config')) {
+        // configurações do módulo (contatos do jurídico/interno, token da ZapSign, diretores padrão) — só admin edita
+        $pdo->exec("CREATE TABLE pv_config (
+            k VARCHAR(60) NOT NULL,
+            v TEXT NULL,
+            atualizado_em DATETIME NOT NULL,
+            PRIMARY KEY (k)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $feitos[] = 'tabela pv_config';
     }
     $existe = (int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='processo-venda'")->fetchColumn();
     if (!$existe) {

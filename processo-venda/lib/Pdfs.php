@@ -190,7 +190,8 @@ final class Pdfs
         $total = (float)($d['V4'] ?? 0); $doc = ($d['V5'] ?? '') === 'sim' ? (float)($d['V5_valor'] ?? 0) : 0;
         self::linhaForm($p, [['TOTAL: ' . Roteiro::brl($total) . ($doc > 0 ? ' (SENDO ' . Roteiro::brl($doc) . ' PARA DOCUMENTAÇÃO)' : ''), '', 1]], $p->margemEsq, $p->larguraUtil());
         $forma = Roteiro::FORMAS_ARRAS[$d['V7_forma'] ?? ''] ?? '';
-        self::linhaForm($p, [['CORRETOR:', mb_strtoupper((string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '')), 1.6], ['Sinal pago por:', $forma, 0.9], ['CRECI:', '', 0.7]], $p->margemEsq, $p->larguraUtil());
+        if (($d['V7_forma'] ?? '') === 'cartao' && (int)($d['V7_cartao_x'] ?? 0) > 0) $forma .= ' em ' . (int)$d['V7_cartao_x'] . 'x (' . Roteiro::brl($d['V7_cartao_juros'] ?? '') . ' com juros)';
+        self::linhaForm($p, [['CORRETOR:', mb_strtoupper((string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '')), 1.6], ['Sinal pago por:', $forma, 1.5], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
         if (trim((string)($d['obs'] ?? '')) !== '') { $p->espaco(4); self::par($p, 'Observações: ' . $d['obs']); }
         $p->espaco(8);
 
@@ -369,7 +370,7 @@ final class Pdfs
         self::linhaForm($p, [['OBRA/BAIRRO:', mb_strtoupper(trim($proc['obra'] . ' / ' . ($d['V2']['bairro'] ?? ''), ' /')), 1]], $x, $w, $a, $t);
         self::linhaForm($p, [['CORRETOR (01):', (string)($eq['corretor1']['nome'] ?? ''), 1], ['CORRETOR (02):', (string)($eq['corretor2']['nome'] ?? ''), 1]], $x, $w, $a, $t);
         self::linhaForm($p, [['CAPTADOR:', (string)($eq['captador']['nome'] ?? ''), 1], ['COORDENADOR:', (string)($eq['coordenador']['nome'] ?? ''), 1]], $x, $w, $a, $t);
-        self::linhaForm($p, [['PRÉ-VENDA:', (string)($eq['prevenda']['nome'] ?? ''), 1], ['DIRETOR:', (string)($eq['diretor']['nome'] ?? ''), 1]], $x, $w, $a, $t);
+        self::linhaForm($p, [['PRÉ-VENDA:', (string)($eq['prevenda']['nome'] ?? ''), 1], ['DIRETORES:', implode(' / ', array_filter([(string)($eq['diretor1']['nome'] ?? ''), (string)($eq['diretor2']['nome'] ?? '')])), 1.6]], $x, $w, $a, $t);
         self::linhaForm($p, [[$marca(Roteiro::TIPOS_IMOVEL, (string)($d['A3'] ?? '')), '', 1.4], [$marca(Roteiro::SITUACOES, (string)($d['A4'] ?? '')), '', 1]], $x, $w, $a, 7.6);
         self::linhaForm($p, [['CARRO EM NEGOCIAÇÃO:', ($d['A8'] ?? '') === 'sim' ? 'SIM — revenda: ' . ($d['A8_revenda'] ?? '') : 'NÃO', 1.4], ['DATA:', date('d/m/Y', strtotime((string)$proc['criado_em'])), 0.6]], $x, $w, $a, $t);
         $p->espaco(10);
