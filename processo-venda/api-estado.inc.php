@@ -44,6 +44,20 @@ function pv_robust(string $codigo): array
     ]];
 }
 
+/** Resumo da proposta do processo de origem (troca de imóvel), para o corretor ter a referência ao montar a nova. */
+function pv_proposta_anterior(int $origemId): ?array
+{
+    $o = $origemId > 0 ? pv_carregar($origemId) : null; if (!$o) return null;
+    $d = $o['dados']; $porTipo = [];
+    foreach (Roteiro::linhasParcelas($d) as $l) $porTipo[$l['tipo']] = ($porTipo[$l['tipo']] ?? 0) + $l['total'];
+    $ult = null; foreach ((array)($d['aceites'] ?? []) as $a) $ult = $a;
+    return ['id' => (int)$o['id'], 'obra' => $o['obra'], 'unidade' => $o['unidade'], 'vendedor' => (string)($d['V1']['nome'] ?? ''), 'pagamento' => $o['pagamento'],
+            'total' => (float)($d['V4'] ?? 0), 'sinal' => (float)($d['V7'] ?? 0), 'financiamento' => (float)($porTipo['financiamento'] ?? 0), 'fgts' => (float)($porTipo['fgts'] ?? 0),
+            'parcelado' => (float)(($porTipo['parcelamento'] ?? 0) + ($porTipo['reforco'] ?? 0)), 'documentacao' => (float)($d['V5_valor'] ?? 0),
+            'situacao' => pv_status_rotulo($o['status']), 'resposta' => $ult ? (Roteiro::ACEITE[$ult['resposta']] ?? '') : '', 'obs' => (string)($ult['obs'] ?? ''),
+            'quando' => date('d/m/Y', strtotime((string)$o['criado_em']))];
+}
+
 /** Estado completo para a tela. */
 function pv_estado(int $id, array $u): array
 {
@@ -82,7 +96,7 @@ function pv_estado(int $id, array $u): array
     $hist = array_map(fn($h) => ['acao' => $h['acao'], 'detalhe' => $h['detalhe'], 'quem' => $h['user_nome'], 'quando' => date('d/m/Y H:i', strtotime((string)$h['quando']))], pv_historico($id, 80));
     return [
         'ok' => true, 'id' => $id, 'rev' => (int)$proc['rev'], 'status' => $proc['status'], 'status_rotulo' => pv_status_rotulo($proc['status']), 'versao' => (int)$proc['versao'],
-        'origem' => (int)($d['origem'] ?? 0), 'trocado_por' => (int)($d['trocado_por'] ?? 0), 'obra' => $proc['obra'], 'unidade' => $proc['unidade'], 'pagamento' => $proc['pagamento'], 'dados' => (object)$d,
+        'origem' => (int)($d['origem'] ?? 0), 'anterior' => pv_proposta_anterior((int)($d['origem'] ?? 0)), 'trocado_por' => (int)($d['trocado_por'] ?? 0), 'obra' => $proc['obra'], 'unidade' => $proc['unidade'], 'pagamento' => $proc['pagamento'], 'dados' => (object)$d,
         'criado_por' => (string)($proc['criado_nome'] ?? ''), 'criado_em' => date('d/m/Y H:i', strtotime((string)$proc['criado_em'])),
         'compradores' => $compOut, 'docs' => $docsProc, 'conferencias' => $conf, 'liberado' => Roteiro::liberado($conf),
         'soma' => Roteiro::somaParcelas($d), 'linhas' => Roteiro::linhasParcelas($d), 'pend_protocolo' => Roteiro::pendenciasProtocolo($d),

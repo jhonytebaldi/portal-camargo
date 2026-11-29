@@ -199,6 +199,14 @@
     const d = D(), fin = E.pagamento === 'financiamento';
     let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-obras">' + (C.obras || []).map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
     if (E.travada) h += '<div class="pv-soma falta pv-conferir"><span><b>Proposta enviada para assinatura.</b> Vendedor, imóvel, valores e compradores ficam travados para o documento assinado não ficar diferente do portal.</span><button class="btn sec" id="zap-cancelar" type="button">Cancelar o envio para alterar</button></div>';
+    if (E.anterior) {
+      const a = E.anterior, it = (r, v) => v ? '<div><span>' + r + '</span><b>' + rs(v) + '</b></div>' : '';
+      let aberto = false; try { aberto = localStorage.getItem('pv-anterior') === '1'; } catch (x) { /* sem armazenamento: começa fechado */ }
+      h += '<details class="pv-card pv-anterior" id="pv-anterior"' + (aberto ? ' open' : '') + '><summary><b>Proposta anterior</b> · processo #' + a.id + ' · ' + esc(a.obra) + (a.unidade ? ', unidade ' + esc(a.unidade) : '') + (a.total ? ' · ' + rs(a.total) : '') + ' · <span class="pv-tag">' + esc(a.resposta || a.situacao) + '</span></summary>'
+        + '<p class="pv-mini">Só para referência ao montar a nova proposta. Nada daqui é copiado.' + (a.vendedor ? ' Vendedor: ' + esc(a.vendedor) + '.' : '') + (a.obs ? ' Observação do construtor: “' + esc(a.obs) + '”.' : '') + '</p>'
+        + '<div class="pv-ant-nums">' + it('Valor total', a.total) + it('Sinal', a.sinal) + it('FGTS', a.fgts) + it('Parcelado e reforços', a.parcelado) + it('Financiamento', a.financiamento) + it('Documentação', a.documentacao) + '</div>'
+        + '<a class="pv-link" href="processo.php?id=' + a.id + '#proposta">abrir o processo #' + a.id + '</a></details>';
+    }
     h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {dica: 'digite o nome: quem já tem cadastro no Omie aparece para escolher'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V1.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V1.endereco') + campo('Número', 'V1.numero', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
@@ -408,6 +416,8 @@
       sec.querySelectorAll('input, select, button').forEach(el => { if (!livre(el)) el.disabled = true; });
     });
     ligarBuscas();
+    const ant = document.getElementById('pv-anterior');      // lembra se o corretor deixou a proposta anterior aberta ou fechada
+    if (ant) ant.addEventListener('toggle', () => { try { localStorage.setItem('pv-anterior', ant.open ? '1' : '0'); } catch (x) { /* sem armazenamento */ } });
     if (E.travada && aba === 'compradores') { const f = document.getElementById('novo-comp'); if (f) f.hidden = true; app.querySelectorAll('[data-remover]').forEach(b => b.hidden = true); }
   }
   /* ---------------- preenchimento automático: Omie, Pessoas e CEP ---------------- */
