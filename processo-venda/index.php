@@ -103,9 +103,9 @@ echo pv_css();
       <span class="pv-mini" id="puxar-msg" role="status">Comece por aqui: o código traz endereço, tipo e construtora. Não vira o COD da venda.</span>
     </div>
     <div class="pv-linha">
-      <label>Nome do empreendimento<input name="obra" id="obra" required list="dl-obras" autocomplete="off" value="<?= $p('obra') ?>" placeholder="CONSTRUTOR Rua - Bairro (ex.: ROCHA Rua Xaxim - Iririú)"></label>
+      <label>Nome do empreendimento<input name="obra" id="obra" required list="dl-obras" autocomplete="off" value="<?= $p('obra') ?>"><small class="pv-ex">ex.: ROCHA Rua Xaxim - Iririú (construtor em maiúsculas + rua - bairro)</small></label>
       <datalist id="dl-obras"><?php foreach (pv_obras_nomes() as $o): ?><option value="<?= h($o) ?>"><?php endforeach; ?></datalist>
-      <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>" placeholder="02"></label>
+      <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>"><small class="pv-ex">ex.: 02</small></label>
     </div>
     <div class="pv-linha">
       <label class="curto">CEP do imóvel<input name="cep" id="cep" inputmode="numeric" value="<?= $p('cep') ?>" placeholder="00000-000"></label>

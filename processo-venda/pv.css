@@ -102,3 +102,4 @@ table.grid th{background:var(--soft)}
 .pv-sug button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:10px 12px;border:0;border-top:1px solid var(--line);background:#fff;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;min-height:44px;align-items:center}
 .pv-sug button:hover,.pv-sug button.on{background:#e8eefb}.pv-sug button span{color:var(--mute);font-size:13px;white-space:nowrap;font-weight:400}
 .pv-omie{font-size:12.5px;margin:6px 0 0}.pv-omie.ok{color:#14633f}.pv-omie.ruim{color:var(--clay)}
+.pv-ex{display:block;margin-top:4px;font-size:12px;font-style:italic;font-weight:400;color:var(--mute);text-transform:none;letter-spacing:0}
