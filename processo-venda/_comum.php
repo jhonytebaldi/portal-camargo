@@ -121,7 +121,7 @@ function pv_compradores(int $procId): array
 {
     $st = db()->prepare('SELECT * FROM pv_compradores WHERE processo_id = ? ORDER BY ordem, id');
     $st->execute([$procId]);
-    return array_map(function ($c) { $c['resp'] = json_decode((string)($c['respostas'] ?? ''), true) ?: []; return $c; }, $st->fetchAll());
+    return array_map(function ($c) { $c['resp'] = Roteiro::migrar(json_decode((string)($c['respostas'] ?? ''), true) ?: []); return $c; }, $st->fetchAll());
 }
 
 /** Comprador pelo token do link (null se inválido ou vencido). */
@@ -131,7 +131,7 @@ function pv_comprador_por_token(string $t): ?array
     $st = db()->prepare('SELECT * FROM pv_compradores WHERE token = ?'); $st->execute([$t]);
     $c = $st->fetch();
     if (!$c || strtotime((string)$c['token_expira']) < time()) return null;
-    $c['resp'] = json_decode((string)($c['respostas'] ?? ''), true) ?: [];
+    $c['resp'] = Roteiro::migrar(json_decode((string)($c['respostas'] ?? ''), true) ?: []);
     return $c;
 }
 
@@ -161,8 +161,8 @@ function pv_pre_respostas(mixed $o, string $nome): array
     if (strlen($cep) === 8 && trim((string)($o['rua'] ?? '')) !== '') {
         $r['C15'] = $cep;
         foreach (['rua' => 'C15_rua', 'bairro' => 'C15_bairro', 'cidade' => 'C15_cidade', 'uf' => 'C15_uf'] as $k => $c) if (trim((string)($o[$k] ?? '')) !== '') $r[$c] = mb_substr(trim((string)$o[$k]), 0, 160);
-        if (trim((string)($o['numero'] ?? '')) !== '') $r['C16'] = mb_substr(trim((string)$o['numero']), 0, 20);
-        if (trim((string)($o['complemento'] ?? '')) !== '') $r['C16_compl'] = mb_substr(trim((string)$o['complemento']), 0, 60);
+        if (trim((string)($o['numero'] ?? '')) !== '') $r['C15_numero'] = mb_substr(trim((string)$o['numero']), 0, 20);
+        if (trim((string)($o['complemento'] ?? '')) !== '') $r['C15_compl'] = mb_substr(trim((string)$o['complemento']), 0, 60);
     }
     if ($r && (int)($o['codigo'] ?? 0) > 0) { $r['X_omie_codigo'] = (int)$o['codigo']; $r['X_omie_doc'] = $doc; $r['X_omie_msg'] = 'já era cadastrado no Omie'; }
     return $r;

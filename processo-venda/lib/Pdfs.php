@@ -145,7 +145,7 @@ final class Pdfs
 
     private static function endereco(array $r): string
     {
-        return trim(($r['C15_rua'] ?? '') . ' ' . ($r['C16'] ?? '') . (!empty($r['C16_compl']) ? ' - ' . $r['C16_compl'] : ''));
+        return trim(($r['C15_rua'] ?? '') . ' ' . ($r['C15_numero'] ?? '') . (!empty($r['C15_compl']) ? ' - ' . $r['C15_compl'] : ''));
     }
 
     private static function rot(string $id, mixed $v): string

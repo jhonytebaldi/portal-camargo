@@ -43,7 +43,7 @@
     const v = S.resp[q.id];
     if (v === undefined || v === null || v === '') return false;
     for (const s of subcampos(q, v)) { if (s.opc) continue; const sv = S.resp[q.id + '_' + s.id]; if (sv === undefined || sv === null || sv === '') return false; }
-    if (q.tipo === 'cep') for (const k of ['rua', 'bairro', 'cidade', 'uf']) if (!String(S.resp[q.id + '_' + k] ?? '').trim()) return false;
+    if (q.tipo === 'cep') for (const k of ['rua', 'numero', 'bairro', 'cidade', 'uf']) if (!String(S.resp[q.id + '_' + k] ?? '').trim()) return false;
     return true;
   }
 
@@ -185,6 +185,8 @@
       if (q.tipo === 'cep') {
         const tem = k => esc(S.resp[q.id + '_' + k] ?? '');
         s += '<label class="campo">Rua<input type="text" id="s_rua" autocomplete="address-line1" value="' + tem('rua') + '"></label>'
+           + '<div class="dupla"><label class="campo">Número<input type="text" id="s_numero" inputmode="numeric" maxlength="20" value="' + tem('numero') + '"><small class="ex">sem número? escreva S/N</small></label>'
+           + '<label class="campo">Complemento<input type="text" id="s_compl" maxlength="60" autocomplete="address-line2" value="' + tem('compl') + '"><small class="ex">se tiver · ex.: apto 302, bloco B</small></label></div>'
            + '<label class="campo">Bairro<input type="text" id="s_bairro" value="' + tem('bairro') + '"></label>'
            + '<label class="campo">Cidade<input type="text" id="s_cidade" autocomplete="address-level2" value="' + tem('cidade') + '"></label>'
            + '<label class="campo">Estado (sigla)<input type="text" id="s_uf" maxlength="2" autocomplete="address-level1" value="' + tem('uf') + '"></label>';
@@ -219,6 +221,7 @@
           if (j.erro) return;
           const p = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
           p('s_rua', j.logradouro); p('s_bairro', j.bairro); p('s_cidade', j.localidade); p('s_uf', j.uf);
+          const n = document.getElementById('s_numero'); if (n && !n.value) n.focus();
         } catch (e) { /* sem busca automática: a pessoa digita */ }
       });
     }
@@ -245,10 +248,14 @@
         if (!String(val).trim() && !sc.opc) { err.textContent = 'Falta preencher: ' + sc.rotulo.replace(/\?$/, '') + '.'; err.hidden = false; return; }
         campos[q.id + '_' + sc.id] = val;
       }
-      if (q.tipo === 'cep') for (const k of ['rua', 'bairro', 'cidade', 'uf']) {
-        const val = document.getElementById('s_' + k).value.trim();
-        if (!val) { err.textContent = 'Preencha o endereço completo.'; err.hidden = false; return; }
-        campos[q.id + '_' + k] = val;
+      if (q.tipo === 'cep') {
+        const nomes = {rua: 'a rua', numero: 'o número (ou S/N)', bairro: 'o bairro', cidade: 'a cidade', uf: 'o estado'};
+        for (const k of ['rua', 'numero', 'bairro', 'cidade', 'uf']) {
+          const val = document.getElementById('s_' + k).value.trim();
+          if (!val) { err.textContent = 'Falta preencher ' + nomes[k] + '.'; err.hidden = false; document.getElementById('s_' + k).focus(); return; }
+          campos[q.id + '_' + k] = val;
+        }
+        campos[q.id + '_compl'] = document.getElementById('s_compl').value.trim();
       }
       if (q.id === 'C12') {   // vírgula no lugar do ponto vira R$ 6,00: confirma valores improváveis
         const n = parseFloat(String(main.value).replace(/\./g, '').replace(',', '.'));
@@ -346,7 +353,7 @@
     let h = '<div class="cartao"><p class="passo">Revisão</p><h1>Confira as suas respostas</h1><p class="ajuda">Se algo estiver errado, toque em alterar.</p><ul class="resumo">';
     for (const q of visiveis()) {
       const v = S.resp[q.id]; let txt = rotulo(q, v);
-      if (q.tipo === 'cep') txt = [S.resp[q.id + '_rua'], S.resp[q.id + '_bairro'], S.resp[q.id + '_cidade'] + '/' + S.resp[q.id + '_uf'], 'CEP ' + txt].filter(Boolean).join(', ');
+      if (q.tipo === 'cep') txt = [[S.resp[q.id + '_rua'], S.resp[q.id + '_numero']].filter(Boolean).join(' '), S.resp[q.id + '_compl'], S.resp[q.id + '_bairro'], S.resp[q.id + '_cidade'] + '/' + S.resp[q.id + '_uf'], 'CEP ' + txt].filter(Boolean).join(', ');
       const extras = subcampos(q, v).map(sc => { const sv = S.resp[q.id + '_' + sc.id]; return (sv === undefined || sv === '') ? '' : rotulo(sc, sv); }).filter(Boolean);
       if (extras.length) txt += ' — ' + extras.join(' · ');
       h += '<li><small>' + esc(q.titulo) + '</small><div class="v"><span>' + esc(txt) + '</span><button class="link" data-ir="' + q.id + '">alterar</button></div></li>';

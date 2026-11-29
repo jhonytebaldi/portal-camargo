@@ -59,7 +59,7 @@ function pv_estado(int $id, array $u): array
         $respostas = [];
         foreach (Roteiro::visiveis($proc, $c['resp']) as $q) {
             $v = $c['resp'][$q['id']] ?? null; $txt = Roteiro::rotulo($q, $v);
-            if ($q['tipo'] === 'cep' && $txt !== '') $txt = implode(', ', array_filter([$c['resp'][$q['id'] . '_rua'] ?? '', $c['resp'][$q['id'] . '_bairro'] ?? '', trim(($c['resp'][$q['id'] . '_cidade'] ?? '') . '/' . ($c['resp'][$q['id'] . '_uf'] ?? ''), '/'), 'CEP ' . $txt]));
+            if ($q['tipo'] === 'cep' && $txt !== '') $txt = implode(', ', array_filter([trim(($c['resp'][$q['id'] . '_rua'] ?? '') . ' ' . ($c['resp'][$q['id'] . '_numero'] ?? '')), $c['resp'][$q['id'] . '_compl'] ?? '', $c['resp'][$q['id'] . '_bairro'] ?? '', trim(($c['resp'][$q['id'] . '_cidade'] ?? '') . '/' . ($c['resp'][$q['id'] . '_uf'] ?? ''), '/'), 'CEP ' . $txt]));
             $ex = [];
             foreach (Roteiro::subcampos($q, $v) as $s) { $sv = $c['resp'][$q['id'] . '_' . $s['id']] ?? ''; if ($sv !== '') $ex[] = Roteiro::rotulo($s, $sv); }
             if ($ex) $txt .= ' — ' . implode(' · ', $ex);

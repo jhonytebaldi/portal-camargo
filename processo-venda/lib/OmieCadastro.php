@@ -95,7 +95,7 @@ function pv_omie_cadastrar_compradores(int $procId): array
         $nome = Roteiro::nomeComprador($r, (string)$c['nome']);
         $grava = function (array $x) use ($c) {
             $st = db()->prepare('SELECT respostas FROM pv_compradores WHERE id = ?'); $st->execute([(int)$c['id']]);
-            $atual = json_decode((string)$st->fetchColumn(), true) ?: [];
+            $atual = Roteiro::migrar(json_decode((string)$st->fetchColumn(), true) ?: []);
             unset($atual['X_omie_erro']); $x += ['X_omie_doc' => (string)($atual['C1'] ?? '')];
             db()->prepare('UPDATE pv_compradores SET respostas = ? WHERE id = ?')->execute([json_encode($x + $atual, JSON_UNESCAPED_UNICODE), (int)$c['id']]);
         };
@@ -104,7 +104,7 @@ function pv_omie_cadastrar_compradores(int $procId): array
             if ($l['status'] === 'ok' && $l['codigo']) { $grava(['X_omie_codigo' => (int)$l['codigo'], 'X_omie_msg' => 'já era cadastrado no Omie']); $ja++; continue; }
             if ($l['status'] === 'erro') throw new RuntimeException($l['msg']);
             $res = OmieCompradores::cadastrar(['documento' => $doc, 'nome' => mb_strtoupper($nome), 'email' => (string)($r['C14'] ?? ''),
-                'endereco' => ['cep' => (string)($r['C15'] ?? ''), 'logradouro' => (string)($r['C15_rua'] ?? ''), 'numero' => (string)($r['C16'] ?? ''), 'complemento' => (string)($r['C16_compl'] ?? ''),
+                'endereco' => ['cep' => (string)($r['C15'] ?? ''), 'logradouro' => (string)($r['C15_rua'] ?? ''), 'numero' => (string)($r['C15_numero'] ?? ''), 'complemento' => (string)($r['C15_compl'] ?? ''),
                                'bairro' => (string)($r['C15_bairro'] ?? ''), 'cidade' => (string)($r['C15_cidade'] ?? ''), 'uf' => (string)($r['C15_uf'] ?? '')]]);
             if (!$res['ok']) throw new RuntimeException($res['msg']);
             $grava(['X_omie_codigo' => (int)$res['codigo'], 'X_omie_msg' => 'cadastrado no Omie pelo portal em ' . date('d/m/Y')]);

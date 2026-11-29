@@ -72,9 +72,8 @@ final class Roteiro
             ['id' => 'C12', 'bloco' => 'pessoal', 'tipo' => 'dinheiro', 'titulo' => 'Qual é a sua renda bruta por mês?', 'ajuda' => 'Renda bruta é o valor antes dos descontos. No holerite, é o total de vencimentos.', 'obrig' => true, 'se' => $pf + ['C11!' => ['semrenda']]],
             ['id' => 'C13', 'bloco' => 'pessoal', 'tipo' => 'fone', 'titulo' => 'Qual é o seu celular?', 'obrig' => true],
             ['id' => 'C14', 'bloco' => 'pessoal', 'tipo' => 'email', 'titulo' => 'Qual é o seu e-mail?', 'ajuda' => 'Você vai receber aqui o link para assinar os documentos, assim como avisos e boletos.', 'obrig' => true],
-            ['id' => 'C15', 'bloco' => 'pessoal', 'tipo' => 'cep', 'titulo' => 'Qual é o CEP de onde você mora?', 'ajuda' => 'Não sabe o CEP? Preencha o endereço à mão logo abaixo.', 'obrig' => true],
-            ['id' => 'C16', 'bloco' => 'pessoal', 'tipo' => 'texto', 'titulo' => 'Qual é o número da casa ou do prédio?', 'obrig' => true,
-                'sempre' => [['id' => 'compl', 'rotulo' => 'Complemento (apto, bloco) — se tiver', 'tipo' => 'texto', 'opc' => true]]],
+            // endereço inteiro numa pergunta só: CEP primeiro, depois rua, número, complemento, bairro, cidade e UF (C15_rua, C15_numero…)
+            ['id' => 'C15', 'bloco' => 'pessoal', 'tipo' => 'cep', 'titulo' => 'Qual é o seu endereço?', 'ajuda' => 'Comece pelo CEP: a rua, o bairro e a cidade vêm preenchidos. Depois complete o número. Não sabe o CEP? Preencha tudo à mão.', 'obrig' => true],
             ['id' => 'C17', 'bloco' => 'pessoal', 'tipo' => 'simnao', 'titulo' => 'Você tem filhos ou outros dependentes?', 'ajuda' => 'Dependente é quem você sustenta: filhos menores, por exemplo.', 'obrig' => true, 'se' => $pf,
                 'sub' => [['id' => 'qtd', 'rotulo' => 'Quantos?', 'tipo' => 'numero']]],
 
@@ -150,7 +149,7 @@ final class Roteiro
             $sv = $resp[$q['id'] . '_' . $s['id']] ?? null;
             if ($sv === null || $sv === '') return false;
         }
-        if ($q['tipo'] === 'cep') foreach (['rua', 'bairro', 'cidade', 'uf'] as $k) if (trim((string)($resp[$q['id'] . '_' . $k] ?? '')) === '') return false;
+        if ($q['tipo'] === 'cep') foreach (['rua', 'numero', 'bairro', 'cidade', 'uf'] as $k) if (trim((string)($resp[$q['id'] . '_' . $k] ?? '')) === '') return false;
         return true;
     }
 
@@ -235,6 +234,15 @@ final class Roteiro
         return [mb_substr(implode(' ', $out), 0, 160), null];
     }
 
+    /** Respostas antigas tinham o número e o complemento numa pergunta à parte (C16): passam para o endereço (C15). */
+    public static function migrar(array $r): array
+    {
+        if (isset($r['C16']) && !isset($r['C15_numero'])) $r['C15_numero'] = $r['C16'];
+        if (isset($r['C16_compl']) && !isset($r['C15_compl'])) $r['C15_compl'] = $r['C16_compl'];
+        unset($r['C16'], $r['C16_compl']);
+        return $r;
+    }
+
     /** Aplica um lote {campo: valor} nas respostas, validando contra o roteiro. Devolve [respostas, erros]. */
     public static function aplicar(array $resp, array $lote): array
     {
@@ -242,7 +250,7 @@ final class Roteiro
         foreach (self::perguntas() as $q) {
             $defs[$q['id']] = $q;
             foreach (array_merge($q['sempre'] ?? [], $q['sub'] ?? [], ...array_values($q['quando'] ?? [])) as $s) $defs[$q['id'] . '_' . $s['id']] = $s;
-            if ($q['tipo'] === 'cep') foreach (['rua', 'bairro', 'cidade', 'uf'] as $k) $defs[$q['id'] . '_' . $k] = ['tipo' => 'texto'];
+            if ($q['tipo'] === 'cep') foreach (['rua', 'numero', 'compl', 'bairro', 'cidade', 'uf'] as $k) $defs[$q['id'] . '_' . $k] = ['tipo' => 'texto'];
         }
         foreach ($lote as $campo => $bruto) {
             if (!isset($defs[$campo])) continue;                      // campo desconhecido: ignora

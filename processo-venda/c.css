@@ -57,3 +57,4 @@ input.ruim{border-color:var(--erro)}
 @media(min-width:600px){.tela{padding-top:36px}h1{font-size:26px}}
 @media(prefers-reduced-motion:reduce){.barra i{transition:none}}
 .ex{display:block;margin-top:5px;font-size:13px;font-style:italic;font-weight:400;color:var(--cinza)}
+.dupla{display:flex;gap:10px}.dupla>.campo{flex:1 1 0;min-width:0}.dupla>.campo:first-child{flex:0 0 34%}
