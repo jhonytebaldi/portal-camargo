@@ -14,7 +14,7 @@ $cfg = [
     'listas' => ['pagamentos' => Roteiro::PAGAMENTOS, 'tipos' => Roteiro::TIPOS_IMOVEL, 'situacoes' => Roteiro::SITUACOES, 'equipe' => Roteiro::EQUIPE, 'cidades' => Roteiro::CIDADES,
                  'formas' => Roteiro::FORMAS_ARRAS, 'parcelas' => Roteiro::TIPOS_PARCELA, 'contratos' => Roteiro::CONTRATOS, 'paredes' => Roteiro::PAREDES, 'pisos' => Roteiro::PISOS,
                  'rebaixo' => Roteiro::REBAIXO, 'recebimento' => Roteiro::RECEBIMENTO, 'aceite' => Roteiro::ACEITE],
-    'pessoas' => pv_pessoas(), 'construtoras' => pv_construtoras(),
+    'pessoas' => pv_pessoas(), 'construtoras' => pv_construtoras(), 'obras' => pv_obras_nomes(),
 ];
 portal_header('Processo de Venda', $u);
 echo pv_css();

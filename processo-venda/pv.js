@@ -185,14 +185,14 @@
   }
   function abaProposta() {
     const d = D(), fin = E.pagamento === 'financiamento';
-    let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
+    let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-obras">' + (C.obras || []).map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
     if (E.travada) h += '<div class="pv-soma falta pv-conferir"><span><b>Proposta enviada para assinatura.</b> Vendedor, imóvel, valores e compradores ficam travados para o documento assinado não ficar diferente do portal.</span><button class="btn sec" id="zap-cancelar" type="button">Cancelar o envio para alterar</button></div>';
     h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {ph: 'Digite para buscar no Omie'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V1.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V1.endereco') + campo('Número', 'V1.numero', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('E-mail', 'V1.email') + campo('Celular', 'V1.celular', 'fone', {cls: 'curto'}) + '</div></section>';
     h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha">' + campo('Código no Robust', 'A1', 'num', {cls: 'curto', ph: '1138'}) + (encerrado() ? '' : '<button type="button" class="btn sec" id="robust-puxar">Puxar do Robust</button>') + '<span class="pv-mini">Comece pelo código: ele traz endereço, tipo e construtora. Não vira o COD da venda.</span></div>'
-      + '<div class="pv-linha"><label>Obra<input data-col="obra" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
+      + '<div class="pv-linha"><label>Nome do empreendimento<input data-col="obra" list="dl-obras" autocomplete="off" placeholder="CONSTRUTOR Rua - Bairro" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
       + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
@@ -421,7 +421,7 @@
     for (const k of ['cep', 'rua', 'numero', 'bairro']) if (i[k]) v2[k] = i[k];
     if (L.cidades.includes(i.cidade)) v2.cidade = i.cidade;
     const patch = {A1: cod}; if (Object.keys(v2).length) patch.V2 = v2; if (i.tipo) patch.A3 = i.tipo;
-    if (!E.obra && i.titulo) patch.obra = i.titulo;
+    if (!E.obra && (i.obra || i.titulo)) patch.obra = i.obra || i.titulo;
     let omie = null; const semVend = !(D().V1 && D().V1.nome);
     if (i.vendedor && semVend) {
       patch.V1 = {nome: i.vendedor};

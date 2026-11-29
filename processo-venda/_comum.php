@@ -231,6 +231,41 @@ function pv_construtoras(): array
     return $out;
 }
 
+/** Nomes de obra já usados (os mais recentes primeiro), para o autocompletar seguir o mesmo padrão. */
+function pv_obras_nomes(): array
+{
+    $out = [];
+    try { foreach (db()->query("SELECT obra FROM pv_processos WHERE obra <> '' AND status <> 'cancelado' ORDER BY id DESC LIMIT 600") as $r) $out[mb_strtoupper(trim((string)$r['obra']))] ??= trim((string)$r['obra']); } catch (Throwable $e) {}
+    return array_slice(array_values($out), 0, 300);
+}
+
+/**
+ * Nome padrão da obra: CONSTRUTOR (nome curto, em maiúsculas) + rua + bairro. Ex.: "ROCHA Rua Xaxim - Iririú".
+ * O nome curto é a razão social sem "Construtora", "Incorporadora", "Ltda" etc. e sem o que vem entre parênteses.
+ */
+function pv_nome_obra(string $vendedor, string $rua, string $bairro): string
+{
+    $v = trim((string)preg_replace('/\([^)]*\)/u', ' ', $vendedor));
+    $v = (string)preg_replace('/\b(CONSTRUTORA|CONSTRU[CÇ][OÕ]ES|INCORPORADORA|INCORPORA[CÇ][OÕ]ES|EMPREENDIMENTOS?|IMOBILI[AÁ]RI[AO]S?|IMOBILIARIA|IM[OÓ]VEIS|PARTICIPA[CÇ][OÕ]ES|ADMINISTRADORA|ENGENHARIA|EIRELI|LTDA|S\/?A|ME|EPP|SPE|E|DE|DA|DO)\b\.?/iu', ' ', $v);
+    $v = mb_strtoupper(trim((string)preg_replace('/[\s.,&-]+/u', ' ', $v)));
+    if ($v === '') $v = mb_strtoupper(trim((string)preg_replace('/\([^)]*\)/u', '', $vendedor)));
+    $tit = function (string $s): string {
+        $s = trim((string)preg_replace('/\s+/u', ' ', $s));
+        if ($s === '' || ($s !== mb_strtoupper($s) && $s !== mb_strtolower($s))) return $s;      // já veio com maiúsculas e minúsculas: respeita
+        $out = [];
+        foreach (explode(' ', mb_strtolower($s)) as $i => $w) {
+            if ($i > 0 && in_array($w, ['de', 'da', 'do', 'dos', 'das', 'e'], true)) $out[] = $w;
+            elseif (preg_match('/^(?=[ivxlc]{2,})x{0,3}(ix|iv|v?i{0,3})$/', $w)) $out[] = strtoupper($w);   // XV de Novembro
+            else $out[] = mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1);
+        }
+        return implode(' ', $out);
+    };
+    $rua = $tit($rua); $bairro = $tit($bairro);
+    if ($rua !== '' && !preg_match('/^(rua|r\.|avenida|av\.?|estrada|rodovia|travessa|servid[aã]o|alameda|pra[cç]a)\b/iu', $rua)) $rua = 'Rua ' . $rua;
+    $local = implode(' - ', array_filter([$rua, $bairro], fn($x) => $x !== ''));
+    return mb_substr(trim($v . ' ' . $local), 0, 160);
+}
+
 function pv_chave_obra(string $nome): string
 {
     $s = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', mb_strtoupper($nome)) ?: '';

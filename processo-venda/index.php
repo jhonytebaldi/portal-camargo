@@ -103,7 +103,8 @@ echo pv_css();
       <span class="pv-mini" id="puxar-msg" role="status">Comece por aqui: o código traz endereço, tipo e construtora. Não vira o COD da venda.</span>
     </div>
     <div class="pv-linha">
-      <label>Obra<input name="obra" id="obra" required value="<?= $p('obra') ?>" placeholder="Nome do empreendimento"></label>
+      <label>Nome do empreendimento<input name="obra" id="obra" required list="dl-obras" autocomplete="off" value="<?= $p('obra') ?>" placeholder="CONSTRUTOR Rua - Bairro (ex.: ROCHA Rua Xaxim - Iririú)"></label>
+      <datalist id="dl-obras"><?php foreach (pv_obras_nomes() as $o): ?><option value="<?= h($o) ?>"><?php endforeach; ?></datalist>
       <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>" placeholder="02"></label>
     </div>
     <div class="pv-linha">
@@ -180,6 +181,7 @@ echo pv_css();
   });
   document.getElementById('abertura').addEventListener('submit', function () { setTimeout(() => this.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0); });
   document.querySelectorAll('input[name=A8]').forEach(r => r.onchange = () => { $('revenda-l').hidden = !(r.value === 'sim' && r.checked); });
+  let obraAuto = '';
   $('A1').addEventListener('change', () => { if ($('A1').value.trim()) $('puxar').click(); });
   $('A1').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('puxar').click(); } });
   $('puxar').onclick = async () => {
@@ -191,7 +193,8 @@ echo pv_css();
       const j = await r.json();
       if (!j.ok) { msg.textContent = j.erro; return; }
       const i = j.imovel, set = (id, v) => { if (v !== null && v !== undefined && v !== '' && $(id)) $(id).value = v; };
-      if (!$('obra').value) set('obra', i.titulo);
+      // padrão do nome: CONSTRUTOR + rua + bairro. Só troca se o campo está vazio ou ainda com o nome que veio do último código
+      if (!$('obra').value || $('obra').value === obraAuto) { obraAuto = i.obra || i.titulo || ''; set('obra', obraAuto); }
       set('rua', i.rua); set('numero', i.numero); set('bairro', i.bairro); set('cep', (i.cep || '').replace(/^(\d{5})(\d{3})$/, '$1-$2')); set('valor', i.valor);
       set('m2', i.m2); set('vagas', i.vagas); set('quartos', i.quartos); set('suites', i.suites); set('entrega', i.entrega);
       if (['Joinville', 'Araquari'].includes(i.cidade)) $('cidade').value = i.cidade;
