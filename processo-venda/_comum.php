@@ -1,0 +1,341 @@
+<?php
+/* =====================================================================
+   processo-venda/_comum.php — acesso, dados e arquivos do Processo de Venda.
+
+   Nível 1: ferramenta 'processo-venda'.
+   Nível 2: cada usuário vê os processos que abriu, os em que participa
+            (equipe da venda) e os dos corretores das equipes que enxerga;
+            admin vê todos.
+   O cliente NÃO tem login: entra pelo link com token (c.php), que só dá
+   acesso ao próprio roteiro e aos próprios documentos.
+   Documentos ficam FORA da web (pv_data_dir) e só saem por arquivo.php.
+   ===================================================================== */
+declare(strict_types=1);
+require_once __DIR__ . '/../lib/layout.php';
+require_once __DIR__ . '/../admin/comum.php';     // csrf_token() / csrf_check()
+require_once __DIR__ . '/lib/Roteiro.php';
+
+const PV_TOKEN_DIAS = 30;                          // validade do link do cliente
+const PV_MAX_ARQUIVO = 15 * 1024 * 1024;           // 15 MB por arquivo
+const PV_MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic' => 'heic', 'image/heif' => 'heic', 'application/pdf' => 'pdf'];
+
+/** Pasta de dados do módulo (fora da web). */
+function pv_data_dir(): string
+{
+    portal_load_config();
+    $dir = defined('PV_DATA_DIR') ? PV_DATA_DIR : dirname(__DIR__, 2) . '/processo-dados';
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    if (!is_dir($dir) || !is_writable($dir)) {
+        // último recurso: dentro do módulo, protegido por .htaccess
+        $dir = __DIR__ . '/dados';
+        if (!is_dir($dir)) { @mkdir($dir, 0750, true); @file_put_contents($dir . '/.htaccess', "Require all denied\n"); }
+    }
+    return $dir;
+}
+
+function pv_agora(): string { return date('Y-m-d H:i:s'); }
+
+function pv_json(array $d, int $http = 200): never
+{
+    http_response_code($http);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/** Endereço público do portal (para montar o link do cliente). */
+function pv_base_url(): string
+{
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'portal.imobcamargo.com.br');
+}
+
+function pv_link_cliente(string $token): string { return pv_base_url() . '/processo-venda/c.php?t=' . $token; }
+
+/* ---------------------------------------------------------------- acesso */
+
+/** O usuário pode ver/editar este processo? */
+function pv_pode(array $u, array $proc): bool
+{
+    if (is_admin($u)) return true;
+    if ((int)$proc['criado_por'] === (int)$u['id']) return true;
+    foreach ((array)($proc['dados']['A7'] ?? []) as $p) if ((int)($p['user_id'] ?? 0) === (int)$u['id']) return true;
+    // gestor: processos abertos por corretores das equipes que ele enxerga
+    $ids = allowed_broker_ids($u);
+    if (!$ids) return false;
+    $st = db()->prepare('SELECT broker_id FROM users WHERE id = ?'); $st->execute([(int)$proc['criado_por']]);
+    $b = $st->fetchColumn();
+    return $b && in_array($b, $ids, false);
+}
+
+/** Carrega o processo (com 'dados' decodificado) ou null. */
+function pv_carregar(int $id): ?array
+{
+    $st = db()->prepare('SELECT p.*, u.nome AS criado_nome FROM pv_processos p LEFT JOIN users u ON u.id = p.criado_por WHERE p.id = ?');
+    $st->execute([$id]);
+    $p = $st->fetch();
+    if (!$p) return null;
+    $p['dados'] = json_decode((string)($p['dados'] ?? ''), true) ?: [];
+    return $p;
+}
+
+/** Guarda das telas logadas: ferramenta + permissão no processo. Devolve [usuário, processo]. */
+function pv_guard(int $id): array
+{
+    $u = require_tool('processo-venda');
+    $p = pv_carregar($id);
+    if (!$p) { http_response_code(404); exit('Processo não encontrado.'); }
+    if (!pv_pode($u, $p)) { http_response_code(403); exit('Você não tem acesso a este processo.'); }
+    return [$u, $p];
+}
+
+function pv_compradores(int $procId): array
+{
+    $st = db()->prepare('SELECT * FROM pv_compradores WHERE processo_id = ? ORDER BY ordem, id');
+    $st->execute([$procId]);
+    return array_map(function ($c) { $c['resp'] = json_decode((string)($c['respostas'] ?? ''), true) ?: []; return $c; }, $st->fetchAll());
+}
+
+/** Comprador pelo token do link (null se inválido ou vencido). */
+function pv_comprador_por_token(string $t): ?array
+{
+    if (!preg_match('/^[a-f0-9]{40}$/', $t)) return null;
+    $st = db()->prepare('SELECT * FROM pv_compradores WHERE token = ?'); $st->execute([$t]);
+    $c = $st->fetch();
+    if (!$c || strtotime((string)$c['token_expira']) < time()) return null;
+    $c['resp'] = json_decode((string)($c['respostas'] ?? ''), true) ?: [];
+    return $c;
+}
+
+function pv_novo_token(): string { return bin2hex(random_bytes(20)); }
+
+function pv_add_comprador(int $procId, string $nome, string $celular, int $ordem): int
+{
+    $resp = ['C13' => Roteiro::digitos($celular)];
+    db()->prepare('INSERT INTO pv_compradores (processo_id, ordem, nome, celular, token, token_expira, respostas, atualizado_em) VALUES (?,?,?,?,?,?,?,?)')
+        ->execute([$procId, $ordem, $nome, Roteiro::digitos($celular), pv_novo_token(), date('Y-m-d H:i:s', time() + PV_TOKEN_DIAS * 86400), json_encode($resp), pv_agora()]);
+    return (int)db()->lastInsertId();
+}
+
+/* ----------------------------------------------------------------- dados */
+
+function pv_hist(int $procId, string $acao, ?string $detalhe, ?array $u, string $nome = ''): void
+{
+    db()->prepare('INSERT INTO pv_historico (processo_id, acao, detalhe, user_id, user_nome, quando) VALUES (?,?,?,?,?,?)')
+        ->execute([$procId, $acao, $detalhe, $u ? (int)$u['id'] : null, $u ? (string)$u['nome'] : $nome, pv_agora()]);
+}
+
+function pv_historico(int $procId, int $limite = 200): array
+{
+    $st = db()->prepare('SELECT * FROM pv_historico WHERE processo_id = ? ORDER BY id DESC LIMIT ' . $limite);
+    $st->execute([$procId]);
+    return $st->fetchAll();
+}
+
+/**
+ * Grava 'dados' do processo com trava otimista. $mudar recebe os dados atuais e devolve os novos.
+ * Devolve a nova rev. Lança RuntimeException('rev') se outra pessoa gravou antes.
+ */
+function pv_gravar(array $proc, int $rev, array $dados, array $u, array $colunas = []): int
+{
+    $set = 'dados = ?, rev = rev + 1, atualizado_por = ?, atualizado_em = ?'; $args = [json_encode($dados, JSON_UNESCAPED_UNICODE), (int)$u['id'], pv_agora()];
+    foreach ($colunas as $k => $v) {
+        if (!in_array($k, ['status', 'versao', 'obra', 'unidade', 'construtora', 'pagamento'], true)) continue;
+        $set .= ", $k = ?"; $args[] = $v;
+    }
+    $args[] = (int)$proc['id']; $args[] = $rev;
+    $st = db()->prepare("UPDATE pv_processos SET $set WHERE id = ? AND rev = ?");
+    $st->execute($args);
+    if ($st->rowCount() !== 1) throw new RuntimeException('rev');
+    return $rev + 1;
+}
+
+/** Pessoas da equipe para a abertura: cadastro de Pessoas da Capa Financeira (quando existir) + usuários do portal. */
+function pv_pessoas(): array
+{
+    $out = [];
+    try { foreach (db()->query('SELECT nome FROM cf_pessoas WHERE ativo = 1 ORDER BY nome') as $r) $out[mb_strtoupper(trim((string)$r['nome']))] = trim((string)$r['nome']); }
+    catch (Throwable $e) { /* módulo da capa ainda não migrado */ }
+    try { foreach (db()->query('SELECT nome FROM users WHERE ativo = 1 ORDER BY nome') as $r) $out[mb_strtoupper(trim((string)$r['nome']))] ??= trim((string)$r['nome']); }
+    catch (Throwable $e) {}
+    ksort($out);
+    return array_values($out);
+}
+
+/** Construtoras já conhecidas pelo formulário da capa (para o autocompletar do vendedor). */
+function pv_construtoras(): array
+{
+    $out = [];
+    try { foreach (db()->query("SELECT nome FROM cv_construtoras WHERE nome <> '' ORDER BY nome") as $r) $out[] = (string)$r['nome']; } catch (Throwable $e) {}
+    try { foreach (db()->query("SELECT DISTINCT construtora FROM pv_processos WHERE construtora <> ''") as $r) $out[] = (string)$r['construtora']; } catch (Throwable $e) {}
+    $out = array_values(array_unique(array_map('trim', $out))); sort($out);
+    return $out;
+}
+
+function pv_chave_obra(string $nome): string
+{
+    $s = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', mb_strtoupper($nome)) ?: '';
+    return trim(preg_replace('/[^A-Z0-9]+/', ' ', $s) ?? '');
+}
+
+/** Características salvas da obra (R2–R7), para sugerir na próxima venda. */
+function pv_obra(string $nome): ?array
+{
+    $k = pv_chave_obra($nome); if ($k === '') return null;
+    $st = db()->prepare('SELECT dados FROM pv_obras WHERE chave = ?'); $st->execute([$k]);
+    $d = $st->fetchColumn();
+    return $d ? (json_decode((string)$d, true) ?: null) : null;
+}
+
+function pv_obra_salvar(string $nome, array $R): void
+{
+    $k = pv_chave_obra($nome); if ($k === '') return;
+    $guardar = array_intersect_key($R, array_flip(['m2', 'vagas', 'cozinha', 'lavabo', 'sala', 'quartos', 'suite', 'banheiro', 'outros', 'paredes', 'piso1', 'piso2', 'rebaixo', 'entrega']));
+    if (!array_filter($guardar, fn($v) => $v !== '' && $v !== null)) return;
+    $st = db()->prepare('SELECT COUNT(*) FROM pv_obras WHERE chave = ?'); $st->execute([$k]);
+    if ((int)$st->fetchColumn()) db()->prepare('UPDATE pv_obras SET nome = ?, dados = ?, atualizado_em = ? WHERE chave = ?')->execute([$nome, json_encode($guardar, JSON_UNESCAPED_UNICODE), pv_agora(), $k]);
+    else db()->prepare('INSERT INTO pv_obras (chave, nome, dados, atualizado_em) VALUES (?,?,?,?)')->execute([$k, $nome, json_encode($guardar, JSON_UNESCAPED_UNICODE), pv_agora()]);
+}
+
+/* -------------------------------------------------------------- arquivos */
+
+/** Documentos enviados do processo, agrupados: [comprador_id|0][tipo] => [linhas]. */
+function pv_documentos(int $procId): array
+{
+    $st = db()->prepare('SELECT * FROM pv_documentos WHERE processo_id = ? ORDER BY id');
+    $st->execute([$procId]);
+    $out = [];
+    foreach ($st->fetchAll() as $d) $out[(int)($d['comprador_id'] ?? 0)][$d['tipo']][] = $d;
+    return $out;
+}
+
+/** [comprador_id|0 => [tipos enviados]] */
+function pv_docs_tipos(array $docs): array
+{
+    return array_map(fn($t) => array_keys(pv_docs_validos($t)), $docs);
+}
+
+/** de [tipo => [linhas]] deixa só os tipos que têm ao menos um arquivo NÃO recusado */
+function pv_docs_validos(array $porTipo): array
+{
+    return array_filter(array_map(fn($ls) => array_values(array_filter($ls, fn($d) => ($d['conferencia'] ?? null) !== 'recusado')), $porTipo));
+}
+
+/** quantos arquivos ainda não foram olhados pelo corretor (os gerados/assinados pela ZapSign já entram conferidos) */
+function pv_docs_sem_conferir(array $docs): int
+{
+    $n = 0;
+    foreach ($docs as $porTipo) foreach ($porTipo as $ls) foreach ($ls as $d) if (($d['conferencia'] ?? null) === null) $n++;
+    return $n;
+}
+
+/* --------------------------------------------------------- configurações */
+const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2', 'drive_pasta'];
+
+function pv_config(string $k, string $padrao = ''): string
+{
+    static $cache = null;
+    if ($cache === null) { $cache = []; try { foreach (db()->query('SELECT k, v FROM pv_config') as $r) $cache[$r['k']] = (string)$r['v']; } catch (Throwable $e) {} }
+    return ($cache[$k] ?? '') !== '' ? $cache[$k] : $padrao;
+}
+
+function pv_config_set(string $k, string $v): void
+{
+    if (!in_array($k, PV_CONFIG_CHAVES, true)) return;
+    $st = db()->prepare('SELECT COUNT(*) FROM pv_config WHERE k = ?'); $st->execute([$k]);
+    if ((int)$st->fetchColumn()) db()->prepare('UPDATE pv_config SET v = ?, atualizado_em = ? WHERE k = ?')->execute([$v, pv_agora(), $k]);
+    else db()->prepare('INSERT INTO pv_config (k, v, atualizado_em) VALUES (?,?,?)')->execute([$k, $v, pv_agora()]);
+}
+
+/** Diretores que entram preenchidos em todo processo novo (o admin troca em Configurações). */
+function pv_diretores(): array
+{
+    return [pv_config('diretor1') ?: pv_nome_no_cadastro('Jhony Tebaldi'), pv_config('diretor2') ?: pv_nome_no_cadastro('Guilherme Rodrigues Souza')];
+}
+
+/** Grafia do cadastro de Pessoas para um nome aproximado: a pessoa cujo nome tem todas as palavras pedidas ("de", "da"… não contam). */
+function pv_nome_no_cadastro(string $aprox): string
+{
+    $norm = fn(string $s) => array_values(array_diff(preg_split('/\s+/', pv_chave_obra($s)) ?: [], ['DE', 'DA', 'DO', 'DOS', 'DAS', 'E', '']));
+    $quer = $norm($aprox); $achados = [];
+    foreach (pv_pessoas() as $nome) if (!array_diff($quer, $norm($nome))) $achados[] = $nome;
+    usort($achados, fn($a, $b) => mb_strlen($a) <=> mb_strlen($b));
+    return $achados[0] ?? $aprox;
+}
+
+/**
+ * Guarda um arquivo enviado ($_FILES[...]) fora da web e registra em pv_documentos.
+ * Confere o tipo real do arquivo (não a extensão). Devolve a linha gravada.
+ */
+function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $f, string $por, ?string $conferencia = null): array
+{
+    if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        throw new RuntimeException(in_array($f['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 'Arquivo grande demais (máximo de 15 MB).' : 'O envio do arquivo falhou. Tente de novo.');
+    }
+    if ((int)$f['size'] <= 0 || (int)$f['size'] > PV_MAX_ARQUIVO) throw new RuntimeException('Arquivo grande demais (máximo de 15 MB).');
+    if (!is_uploaded_file((string)$f['tmp_name']) && empty($GLOBALS['PV_TESTE'])) throw new RuntimeException('Envio inválido.');
+    $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->file((string)$f['tmp_name']);
+    if (!isset(PV_MIMES[$mime])) throw new RuntimeException('Envie uma foto (JPG ou PNG) ou um PDF.');
+    $dir = pv_data_dir() . '/' . $procId;
+    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) throw new RuntimeException('Não foi possível guardar o arquivo.');
+    $nome = bin2hex(random_bytes(16)) . '.' . PV_MIMES[$mime];
+    $ok = empty($GLOBALS['PV_TESTE']) ? move_uploaded_file((string)$f['tmp_name'], "$dir/$nome") : copy((string)$f['tmp_name'], "$dir/$nome");
+    if (!$ok) throw new RuntimeException('Não foi possível guardar o arquivo.');
+    @chmod("$dir/$nome", 0640);
+    $orig = mb_substr(preg_replace('/[^\p{L}\p{N} ._()-]+/u', '_', (string)($f['name'] ?? 'arquivo')) ?? 'arquivo', 0, 180);
+    db()->prepare('INSERT INTO pv_documentos (processo_id, comprador_id, tipo, arquivo, nome_original, mime, tamanho, enviado_por, criado_em, conferencia, conferido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$procId, $compradorId, $tipo, $nome, $orig, $mime, (int)$f['size'], mb_substr($por, 0, 60), pv_agora(), $conferencia, $conferencia ? mb_substr($por, 0, 120) : null]);
+    return ['id' => (int)db()->lastInsertId(), 'tipo' => $tipo, 'nome_original' => $orig, 'mime' => $mime, 'tamanho' => (int)$f['size']];
+}
+
+function pv_apagar_documento(array $doc): void
+{
+    $arq = pv_data_dir() . '/' . (int)$doc['processo_id'] . '/' . basename((string)$doc['arquivo']);
+    if (is_file($arq)) @unlink($arq);
+    db()->prepare('DELETE FROM pv_documentos WHERE id = ?')->execute([(int)$doc['id']]);
+}
+
+/** Entrega um documento guardado (já autorizado por quem chamou). */
+function pv_enviar_arquivo(array $doc, bool $baixar = false): never
+{
+    $arq = pv_data_dir() . '/' . (int)$doc['processo_id'] . '/' . basename((string)$doc['arquivo']);
+    if (!is_file($arq)) { http_response_code(404); exit('Arquivo não encontrado.'); }
+    header('Content-Type: ' . (isset(PV_MIMES[$doc['mime']]) ? $doc['mime'] : 'application/octet-stream'));
+    header('Content-Length: ' . filesize($arq));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store');
+    header('Content-Disposition: ' . ($baixar ? 'attachment' : 'inline') . '; filename="' . str_replace(['"', "\r", "\n"], '', (string)$doc['nome_original']) . '"');
+    readfile($arq);
+    exit;
+}
+
+/* ------------------------------------------------------------- aparência */
+
+function pv_css(): string
+{
+    $f = __DIR__ . '/pv.css';
+    return '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">'
+         . '<link rel="stylesheet" href="/processo-venda/pv.css?v=' . (@filemtime($f) ?: 1) . '">';
+}
+
+function pv_status_rotulo(string $s): string
+{
+    return ['aberto' => 'Em preenchimento', 'aceito' => 'Aceita pelo construtor', 'recusado' => 'Recusada', 'juridico' => 'Contrato pedido', 'concluido' => 'Concluído', 'cancelado' => 'Cancelado'][$s] ?? $s;
+}
+
+/** Resumo de um comprador para as telas: nome, progresso e documentos pendentes. */
+function pv_resumo_comprador(array $proc, array $c, array $docsDoComprador, bool $temFgts): array
+{
+    [$ok, $tot] = Roteiro::progresso($proc, $c['resp']);
+    $lista = Roteiro::documentosComprador($proc, $c['resp'], $temFgts);
+    $validos = pv_docs_validos($docsDoComprador);
+    $faltam = array_values(array_filter($lista, fn($d) => $d['obrig'] && empty($validos[$d['tipo']])));
+    return ['nome' => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'ok' => $ok, 'total' => $tot, 'docs' => $lista, 'faltam' => $faltam];
+}
+
+function pv_tem_fgts(array $dados): bool
+{
+    foreach (Roteiro::linhasParcelas($dados) as $l) if ($l['tipo'] === 'fgts' && $l['total'] > 0) return true;
+    return false;
+}

@@ -1,0 +1,58 @@
+/* processo-venda/c.css — roteiro do cliente (celular primeiro). Mesmo padrão da Área do Construtor:
+   azul royal #2A4797 / marinho #1D3270, dourado #F2B705, Barlow Condensed nos títulos de seção e Ubuntu no texto.
+   A pergunta em si fica em Ubuntu, sem caixa alta: é frase longa para ler no celular. */
+:root{--azul:#2a4797;--azul-e:#1d3270;--tinta:#121a3a;--cinza:#5a6385;--linha:#e2e6f2;--fundo:#f3f6fc;--branco:#fff;--ok:#1d7a52;--erro:#b3261e;--destaque:#f2b705}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--fundo);color:var(--tinta);font:17px/1.5 Ubuntu,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100dvh;display:flex;flex-direction:column}
+.topo{background:var(--branco);padding:12px 20px 0;position:sticky;top:0;z-index:5;border-bottom:1px solid var(--linha)}
+.topo img{display:block;height:36px;width:auto}
+.barra{height:5px;background:var(--linha);border-radius:3px;margin:12px 0 0;overflow:hidden}
+.barra i{display:block;height:100%;width:0;background:var(--destaque);border-radius:3px;transition:width .3s}
+.btn:focus-visible,.op:focus-visible,input:focus-visible,.link:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}
+.faixa{background:#fff6d6;border-bottom:1px solid #e9d68a;padding:8px 20px;font-size:14px}
+.tela{flex:1;width:100%;max-width:560px;margin:0 auto;padding:22px 20px calc(28px + env(safe-area-inset-bottom))}
+.cartao{background:var(--branco);border:1px solid var(--linha);border-radius:14px;padding:22px 20px}
+.centro{text-align:center}
+.passo{color:var(--azul);font:700 17px "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;margin:0 0 6px;letter-spacing:.03em}
+h1{font-size:23px;font-weight:500;line-height:1.25;margin:0 0 10px;text-wrap:balance}
+h2{font:700 22px "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;margin:22px 0 8px}
+p{margin:0 0 12px}
+.ajuda{color:var(--cinza);font-size:15px;margin:0 0 16px}
+.campo{display:block;margin:14px 0 0;font-size:14.5px;font-weight:600;color:var(--cinza)}
+input[type=text],input[type=tel],input[type=email]{display:block;width:100%;margin-top:6px;padding:14px;font:inherit;font-size:19px;color:var(--tinta);background:var(--branco);border:2px solid var(--linha);border-radius:10px;appearance:none}
+input:focus{outline:none;border-color:var(--azul)}
+input.ruim{border-color:var(--erro)}
+.erro{color:var(--erro);font-size:14.5px;margin:8px 0 0;font-weight:600}
+.opcoes{display:grid;gap:10px;margin-top:6px}
+.opcoes.duas{grid-template-columns:1fr 1fr}
+.op{display:block;width:100%;text-align:left;padding:15px 16px;font:inherit;font-size:17px;color:var(--tinta);background:var(--branco);border:2px solid var(--linha);border-radius:10px;cursor:pointer}
+.op.on{border-color:var(--azul);background:#e8eefb;font-weight:500}
+.op:active{background:#e3e6f7}
+.acoes{display:flex;gap:10px;margin-top:22px}
+.btn{flex:1;padding:15px 18px;font:inherit;font-size:17px;font-weight:500;color:var(--branco);background:var(--azul);border:0;border-radius:10px;cursor:pointer;min-height:52px}
+.btn:active{background:var(--azul-e)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.sec{flex:0 0 auto;color:var(--azul);background:transparent;border:2px solid var(--linha);font-weight:600}
+.link{background:none;border:0;padding:0;font:inherit;color:var(--azul);text-decoration:underline;cursor:pointer}
+.doc{border:1px solid var(--linha);border-radius:12px;padding:14px;margin:10px 0;background:var(--branco)}
+.doc b{display:block}
+.doc .dica{color:var(--cinza);font-size:14px;margin:2px 0 10px}
+.doc .ok{color:var(--ok);font-weight:700;font-size:14px}
+.doc .pend{color:#9a6a00;font-weight:700;font-size:14px}
+.doc ul{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.doc li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--linha);overflow-wrap:anywhere}
+.enviar{display:inline-block;margin-top:8px;padding:11px 14px;border:2px solid var(--azul);border-radius:10px;color:var(--azul);font-weight:700;font-size:15px;cursor:pointer}
+.enviar input{position:absolute;width:1px;height:1px;opacity:0}
+.enviar.ocupado{opacity:.6;pointer-events:none}
+.marca{display:flex;gap:12px;align-items:flex-start;margin:14px 0;font-size:16px}
+.marca input{width:24px;height:24px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--azul)}
+.clausula{background:var(--fundo);border-left:4px solid var(--azul);border-radius:6px;padding:12px 14px;font-size:14.5px;margin:10px 0}
+.resumo{margin:0;padding:0;list-style:none}
+.resumo li{padding:11px 0;border-top:1px solid var(--linha)}
+.resumo li:first-child{border-top:0}
+.resumo small{display:block;color:var(--cinza);font-size:13.5px}
+.resumo .v{display:flex;justify-content:space-between;gap:12px;font-weight:600;overflow-wrap:anywhere}
+.selo{display:inline-block;width:64px;height:64px;border-radius:50%;background:#e2f3ea;color:var(--ok);font-size:34px;line-height:64px;margin-bottom:10px}
+@media(min-width:600px){.tela{padding-top:36px}h1{font-size:26px}}
+@media(prefers-reduced-motion:reduce){.barra i{transition:none}}

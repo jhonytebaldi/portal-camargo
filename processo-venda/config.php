@@ -1,0 +1,52 @@
+<?php
+/* processo-venda/config.php — configurações do módulo (só admin): contatos do jurídico e do
+   setor interno que recebe cópia, chave da ZapSign e diretores que entram em todo processo novo.
+   A chave da ZapSign fica no banco e nunca é mostrada de volta inteira. */
+declare(strict_types=1);
+require_once __DIR__ . '/_comum.php';
+$u = require_tool('processo-venda');
+if (!is_admin($u)) { http_response_code(403); exit('Apenas administradores.'); }
+$ok = false; $erro = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    csrf_check();
+    $v = fn(string $k) => mb_substr(trim((string)($_POST[$k] ?? '')), 0, 300);
+    foreach (['juridico_email', 'interno_email'] as $k) foreach (array_filter(array_map('trim', explode(',', $v($k)))) as $e) if (!filter_var($e, FILTER_VALIDATE_EMAIL)) $erro = "E-mail inválido: $e";
+    if ($erro === '') {
+        foreach (['juridico_email', 'interno_email', 'diretor1', 'diretor2'] as $k) pv_config_set($k, $v($k));
+        $pasta = $v('drive_pasta'); if (preg_match('#/folders/([A-Za-z0-9_-]{10,})#', $pasta, $m)) $pasta = $m[1];
+        pv_config_set('drive_pasta', preg_match('/^[A-Za-z0-9_-]{10,}$/', $pasta) ? $pasta : '');
+        foreach (['juridico_whatsapp', 'interno_whatsapp'] as $k) pv_config_set($k, Roteiro::digitos($v($k)));
+        if ($v('zapsign_token') !== '') pv_config_set('zapsign_token', $v('zapsign_token'));
+        if (!empty($_POST['zapsign_apagar'])) pv_config_set('zapsign_token', '');
+        header('Location: config.php?ok=1'); exit;
+    }
+}
+$tok = pv_config('zapsign_token');
+$val = fn(string $k, string $pad = '') => h((string)($_POST[$k] ?? pv_config($k, $pad)));
+portal_header('Processo de Venda — Configurações', $u);
+echo pv_css();
+?>
+<div class="pv-top"><div><nav class="pv-trilha"><a href="/">Portal</a> › <a href="/processo-venda/">Processo de Venda</a> › <b>Configurações</b></nav>
+<h1 class="home-titulo">Configurações</h1></div></div>
+<?php if (isset($_GET['ok'])): ?><div class="ok-box" role="status">Configurações salvas.</div><?php endif; ?>
+<?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?></div><?php endif; ?>
+<form method="post" class="pv-card pv-form" autocomplete="off">
+  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+  <h2>Pedido de contrato</h2>
+  <p class="pv-mini">Para onde vai o pedido quando o corretor clica em pedir o contrato. Mais de um e-mail: separe por vírgula.</p>
+  <div class="pv-linha"><label>E-mail do jurídico<input name="juridico_email" value="<?= $val('juridico_email') ?>"></label><label class="curto">WhatsApp do jurídico<input name="juridico_whatsapp" inputmode="tel" value="<?= $val('juridico_whatsapp') ?>" placeholder="47999990000"></label></div>
+  <div class="pv-linha"><label>E-mail em cópia (processos / financeiro)<input name="interno_email" value="<?= $val('interno_email') ?>"></label><label class="curto">WhatsApp interno<input name="interno_whatsapp" inputmode="tel" value="<?= $val('interno_whatsapp') ?>" placeholder="47999990000"></label></div>
+  <h2>Assinatura eletrônica (ZapSign)</h2>
+  <p class="pv-mini"><?= $tok !== '' ? 'Chave cadastrada, terminando em <b>…' . h(substr($tok, -4)) . '</b>. Para trocar, cole a nova.' : 'Nenhuma chave cadastrada: os botões de enviar para assinatura ficam desligados.' ?></p>
+  <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password" placeholder="<?= $tok !== '' ? 'deixe em branco para manter' : 'cole a chave aqui' ?>"></label>
+  <?php if ($tok !== ''): ?><label class="pv-marca-l"><input type="checkbox" name="zapsign_apagar" value="1"> remover a chave</label><?php endif; ?></div>
+  <h2>Cópia no Google Drive</h2>
+  <p class="pv-mini">Pasta onde ficam os processos. O portal cria dentro dela uma pasta por ano e, dentro do ano, uma por cliente. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
+    try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
+  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label></div>
+  <h2>Diretores</h2>
+  <p class="pv-mini">Entram preenchidos em todo processo novo; dá para trocar dentro de cada processo.</p>
+  <div class="pv-linha"><label>Diretor 1<input name="diretor1" value="<?= $val('diretor1', pv_diretores()[0]) ?>"></label><label>Diretor 2<input name="diretor2" value="<?= $val('diretor2', pv_diretores()[1]) ?>"></label></div>
+  <div class="pv-acoes"><a class="btn sec" href="/processo-venda/">Voltar</a><button class="btn">Salvar</button></div>
+</form>
+<?php portal_footer();

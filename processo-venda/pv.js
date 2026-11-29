@@ -1,0 +1,458 @@
+/* processo-venda/pv.js — painel do processo (corretor).
+   Estado (E) vem da api.php. Cada campo grava ao sair dele (evento change);
+   o servidor devolve o estado com conferências e checklist refeitos. */
+(function () {
+  'use strict';
+  const app = document.getElementById('pv'), C = window.PVC, L = C.listas;
+  let E = C.estado, aba = (location.hash || '#compradores').slice(1), fila = Promise.resolve();
+  const ABAS = {compradores: 'Compradores', proposta: 'Proposta', documentos: 'Documentos', aceite: 'Aceite e protocolo', historico: 'Histórico'};
+  if (!ABAS[aba]) aba = 'compradores';
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const dig = s => String(s ?? '').replace(/\D+/g, '');
+  const brl = v => (v === '' || v === null || v === undefined) ? '' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const rs = v => 'R$ ' + brl(v || 0);
+  const fmtDoc = d => { d = dig(d); return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d; };
+  const fmtFone = d => { d = dig(d); return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, '($1) $2-$3') : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, '($1) $2-$3') : d; };
+  const dataBr = iso => /^\d{4}-\d{2}-\d{2}/.test(iso || '') ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '';
+  const D = () => E.dados || {};
+  const pega = caminho => caminho.split('.').reduce((o, k) => (o && o[k] !== undefined) ? o[k] : '', D());
+  const encerrado = () => ['cancelado', 'recusado'].includes(E.status);
+
+  function aviso(msg, ruim) {
+    let t = document.getElementById('pv-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'pv-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = msg; t.className = ruim ? 'ruim on' : 'on';
+    clearTimeout(aviso.t); aviso.t = setTimeout(() => t.classList.remove('on'), ruim ? 6000 : 2200);
+  }
+
+  /** chama a api em fila (uma gravação por vez, sempre com a rev mais nova) */
+  function api(corpo, form) {
+    const p = fila.then(async () => {
+      let op;
+      if (form) { form.append('id', E.id); op = {method: 'POST', headers: {'X-CSRF': C.csrf}, body: form}; }
+      else op = {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify(Object.assign({id: E.id, rev: E.rev}, corpo))};
+      let r, j;
+      try { r = await fetch('api.php', op); j = await r.json(); } catch (e) { throw new Error('Sem resposta do servidor. Confira a internet e tente de novo.'); }
+      if (!j.ok) { const e = new Error(j.erro || 'Algo deu errado.'); e.recarregar = j.recarregar; throw e; }
+      E = j; return j;
+    });
+    fila = p.catch(() => {});
+    return p;
+  }
+  async function acao(corpo, form, msgOk) {
+    try { await api(corpo, form); if (msgOk) aviso(msgOk); desenhar(); return true; }
+    catch (e) { aviso(e.message, true); if (e.recarregar) setTimeout(() => location.reload(), 1800); return false; }
+  }
+  async function salvar(patch) {
+    try { await api({acao: 'salvar', patch}); aviso('Salvo'); atualizarCalculados(); }
+    catch (e) { aviso(e.message, true); if (e.recarregar) setTimeout(() => location.reload(), 1800); }
+  }
+
+  /* ---------------- campos ---------------- */
+  function campo(rot, k, t, o) {
+    o = o || {}; const v = pega(k); let h = '<label class="' + (o.cls || '') + '">' + esc(rot);
+    const at = ' data-k="' + k + '" data-t="' + (t || 'texto') + '"' + (encerrado() ? ' disabled' : '') + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '');
+    if (t === 'sel') {
+      h += '<select' + at + '><option value=""></option>';
+      for (const [val, r] of Object.entries(o.ops)) h += '<option value="' + esc(val) + '"' + (String(v) === val ? ' selected' : '') + '>' + esc(r) + '</option>';
+      h += '</select>';
+    } else {
+      const tipo = {data: 'date', mes: 'month', dh: 'datetime-local'}[t] || 'text';
+      const modo = {din: 'decimal', num: 'numeric', doc: 'numeric', fone: 'tel', cep: 'numeric'}[t];
+      const val = t === 'din' ? brl(v) : t === 'doc' ? fmtDoc(v) : t === 'fone' ? fmtFone(v) : v;
+      h += '<input type="' + tipo + '"' + at + (modo ? ' inputmode="' + modo + '"' : '') + (o.lista ? ' list="' + o.lista + '"' : '') + ' value="' + esc(val) + '">';
+    }
+    return h + '</label>';
+  }
+  function radios(rot, k, ops) {
+    const v = pega(k); let h = '<div class="pv-grupo" role="radiogroup" aria-label="' + esc(rot) + '"><span>' + esc(rot) + '</span>';
+    for (const [val, r] of Object.entries(ops)) h += '<label class="pv-radio"><input type="radio" name="' + k + '" data-k="' + k + '" data-t="radio" value="' + esc(val) + '"' + (String(v) === val ? ' checked' : '') + (encerrado() ? ' disabled' : '') + '><span>' + esc(r) + '</span></label>';
+    return h + '</div>';
+  }
+  function patchDe(caminho, valor) {
+    const partes = caminho.split('.'), raiz = {}; let o = raiz;
+    partes.forEach((p, i) => { if (i === partes.length - 1) o[p] = valor; else o = o[p] = {}; });
+    return raiz;
+  }
+
+  /* ---------------- cabeçalho e abas ---------------- */
+  function cabecalho() {
+    const nomes = E.compradores.map(c => c.nome).join(' e ') || 'Sem comprador';
+    let h = '<div class="pv-top"><div><nav class="pv-trilha"><a href="/">Portal</a> › <a href="/processo-venda/">Processo de Venda</a> › <b>#' + E.id + '</b></nav>'
+      + '<h1 class="home-titulo">' + esc(nomes) + '</h1><p class="home-sub">' + esc(E.obra) + (E.unidade ? ' · unidade ' + esc(E.unidade) : '') + ' · ' + esc(L.pagamentos[E.pagamento] || '')
+      + ' · aberto por ' + esc(E.criado_por) + ' em ' + esc(E.criado_em) + '</p></div>'
+      + '<div class="pv-status"><span class="pv-tag s-' + esc(E.status) + '" id="pv-st">' + esc(E.status_rotulo) + '</span>' + (E.versao > 1 ? '<span class="pv-mini">proposta v' + E.versao + '</span>' : '') + '</div></div>';
+    h += '<div class="pv-abas" role="tablist">';
+    for (const [k, r] of Object.entries(ABAS)) h += '<button role="tab" aria-selected="' + (k === aba) + '" class="' + (k === aba ? 'on' : '') + '" data-aba="' + k + '">' + r + contador(k) + '</button>';
+    return h + '</div>';
+  }
+  function contador(k) {
+    let n = 0;
+    if (k === 'compradores') n = E.compradores.filter(c => !c.concluido || !c.conferido).length;
+    if (k === 'proposta') n = E.conferencias.filter(c => c.nivel === 'bloqueia' || !c.justificativa).length;
+    if (k === 'documentos') n = E.compradores.reduce((s, c) => s + c.faltam, 0) + E.docs.filter(d => d.obrig && !d.depois && !validos(d).length).length + pendentes().length;
+    return n ? ' <span class="pv-cont">' + n + '</span>' : '';
+  }
+
+  /* ---------------- aba: compradores ---------------- */
+  function qrSvg(texto) {
+    try { const q = qrcode(0, 'M'); q.addData(texto); q.make(); return q.createSvgTag({cellSize: 4, margin: 2, scalable: true}); }
+    catch (e) { return ''; }
+  }
+  function abaCompradores() {
+    let h = '<div class="pv-comps">';
+    for (const c of E.compradores) {
+      const pct = c.total ? Math.round(100 * c.ok / c.total) : 0;
+      const sit = c.concluido ? '<span class="pv-tag s-ok">Concluído</span>' : c.comecou ? '<span class="pv-tag s-meio">Respondendo</span>' : '<span class="pv-tag">Não começou</span>';
+      const msg = 'Olá, ' + c.nome.split(' ')[0] + '! Aqui é da Imobiliária Camargo. Este é o link para você preencher seus dados para a proposta: ' + c.link;
+      h += '<section class="pv-card pv-comp" data-c="' + c.id + '"><div class="pv-comp-top"><div><h2>' + esc(c.nome) + '</h2><p class="pv-mini">' + esc(c.celular) + (c.digitado ? ' · digitado pelo corretor' : '') + '</p></div>' + sit + '</div>'
+        + '<div class="pv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="' + c.total + '" aria-valuenow="' + c.ok + '" aria-label="Respostas"><i style="width:' + pct + '%"></i></div>'
+        + '<p class="pv-mini">' + c.ok + ' de ' + c.total + ' respostas · ' + (c.faltam ? c.faltam + ' documento' + (c.faltam > 1 ? 's' : '') + ' faltando' : 'documentos em dia') + '</p>';
+      if (!c.concluido && !encerrado()) {
+        h += '<div class="pv-qr"><div class="pv-qr-img" aria-label="QR code do roteiro de ' + esc(c.nome) + '">' + qrSvg(c.link) + '</div><div class="pv-qr-lado">'
+          + '<p>Peça para o cliente apontar a câmera do celular para o QR code.</p>'
+          + '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/55' + esc(c.celular_dig) + '?text=' + encodeURIComponent(msg) + '">Enviar pelo WhatsApp</a>'
+          + '<button class="btn sec" data-copiar="' + esc(c.link) + '">Copiar link</button>'
+          + '<p class="pv-mini">Link válido até ' + esc(c.expira) + '.</p></div></div>';
+      }
+      if (c.ok > 1 || c.concluido) {
+        h += '<details class="pv-resp"' + (c.concluido && !c.conferido ? ' open' : '') + '><summary>' + (c.conferido ? 'Respostas (conferidas)' : 'Conferir as respostas') + '</summary><dl>';
+        for (const r of c.respostas) h += '<dt>' + esc(r.p) + '</dt><dd>' + (r.r ? esc(r.r) : '<span class="pv-falta">sem resposta</span>') + '</dd>';
+        h += '</dl>';
+        if (c.concluido) h += '<p class="pv-mini">Uso de imagem: ' + (c.imagem === 'sim' ? 'autorizou' : c.imagem === 'nao' ? '<b>não autorizou</b>' : '—') + '</p>';
+        if (c.concluido && !encerrado()) h += c.conferido
+          ? '<p class="ok-box">Dados conferidos. <button class="pv-link" data-conferir="' + c.id + '" data-ok="0">desfazer</button></p>'
+          : '<div class="pv-acoes esq"><button class="btn" data-conferir="' + c.id + '" data-ok="1">Está certo</button><a class="btn sec" href="' + esc(c.link_corretor) + '">Corrigir</a></div>';
+        h += '</details>';
+      }
+      if (!encerrado()) h += '<p class="pv-discreto"><a href="' + esc(c.link_corretor) + '">preencher pelo cliente</a> · <button class="pv-link" data-novolink="' + c.id + '">gerar novo link</button>'
+        + (E.compradores.length > 1 ? ' · <button class="pv-link" data-remover="' + c.id + '">remover</button>' : '') + '</p>';
+      h += '</section>';
+    }
+    h += '</div>';
+    if (!encerrado()) h += '<form class="pv-card pv-form" id="novo-comp"><h2>Adicionar comprador</h2><p class="pv-mini">Cônjuge ou outra pessoa que compra junto. Cada um responde o próprio roteiro.</p>'
+      + '<div class="pv-linha"><label>Nome completo<input id="nc-nome" required></label><label class="curto">Celular<input id="nc-cel" type="tel" inputmode="tel" required placeholder="(47) 90000-0000"></label><button class="btn">Adicionar</button></div></form>';
+    return h;
+  }
+
+  /* ---------------- aba: proposta ---------------- */
+  function linhaParcela(l, i) {
+    const dis = encerrado() ? ' disabled' : '';
+    let ops = ''; for (const [k, r] of Object.entries(L.parcelas)) if (k !== 'sinal') ops += '<option value="' + k + '"' + (l.tipo === k ? ' selected' : '') + '>' + esc(r) + '</option>';
+    const parc = l.tipo === 'parcelamento', desc = l.tipo === 'bem' || l.tipo === 'outro', semData = l.tipo === 'fgts' || l.tipo === 'financiamento';
+    return '<tr data-i="' + i + '"><td><select data-p="tipo" aria-label="Tipo da linha"' + dis + '>' + ops + '</select>' + (desc ? '<input data-p="desc" aria-label="Descrição" placeholder="Descrição" value="' + esc(l.desc || '') + '"' + dis + '>' : '') + '</td>'
+      + '<td>' + (parc ? '<input data-p="qtd" class="n" inputmode="numeric" aria-label="Quantidade de parcelas" value="' + esc(l.qtd || 1) + '"' + dis + '>' : '1') + '</td>'
+      + '<td><input data-p="valor" class="d" inputmode="decimal" aria-label="Valor" value="' + esc(brl(l.valor)) + '"' + dis + '></td>'
+      + '<td>' + (semData ? '<span class="pv-mini">—</span>' : '<input data-p="venc" type="date" aria-label="' + (parc ? 'Primeiro vencimento' : 'Vencimento') + '" value="' + esc(l.venc || '') + '"' + dis + '>') + '</td>'
+      + '<td class="tot">' + rs((parc ? (Number(l.qtd) || 1) : 1) * (Number(l.valor) || 0)) + '</td>'
+      + '<td>' + (encerrado() ? '' : '<button type="button" class="pv-link" data-delp="' + i + '" aria-label="Remover linha">remover</button>') + '</td></tr>';
+  }
+  function tabelaParcelas() {
+    const extra = D().parcelas_extra || [];
+    let h = '<table class="grid pv-parc"><thead><tr><th>Tipo</th><th>Qtd.</th><th>Valor (R$)</th><th>Vencimento</th><th>Total</th><th></th></tr></thead><tbody>'
+      + '<tr class="fixa"><td>Sinal / assinatura do contrato</td><td>1</td><td id="sinal-v">' + rs(D().V7) + '</td><td><input type="date" data-k="sinal_venc" data-t="data" aria-label="Vencimento do sinal" value="' + esc(D().sinal_venc || '') + '"' + (encerrado() ? ' disabled' : '') + '></td><td class="tot" id="sinal-t">' + rs(D().V7) + '</td><td></td></tr>';
+    extra.forEach((l, i) => { h += linhaParcela(l, i); });
+    h += '</tbody></table>';
+    if (!encerrado()) { h += '<div class="pv-acoes esq">'; for (const [k, r] of Object.entries(L.parcelas)) if (k !== 'sinal' && (k !== 'bem' || D().A8 === 'sim')) h += '<button type="button" class="btn sec" data-addp="' + k + '">+ ' + esc(r) + '</button>'; h += '</div>'; }
+    return h;
+  }
+  function bannerSoma() {
+    const total = Number(D().V4) || 0, dif = Math.round((total - E.soma) * 100) / 100;
+    if (!total) return '<div class="pv-soma falta">Informe o valor total da proposta.</div>';
+    if (Math.abs(dif) < 0.01) return '<div class="pv-soma ok">As parcelas fecham o total de ' + rs(total) + '.</div>';
+    return dif > 0 ? '<div class="pv-soma falta">Faltam <b>' + rs(dif) + '</b> para fechar o total de ' + rs(total) + '.</div>' : '<div class="pv-soma passa">As parcelas passam <b>' + rs(-dif) + '</b> do total de ' + rs(total) + '.</div>';
+  }
+  function listaConf() {
+    if (!E.conferencias.length) return '<p class="ok-box">Tudo conferido: a proposta pode ir para assinatura.</p>';
+    let h = '<ul class="pv-conf">';
+    for (const c of E.conferencias) {
+      h += '<li class="' + c.nivel + (c.justificativa ? ' just' : '') + '"><b>' + (c.nivel === 'bloqueia' ? 'Bloqueia' : 'Aviso') + '</b> ' + esc(c.msg);
+      if (c.nivel === 'avisa') h += '<label>Justificativa para seguir assim<input data-just="' + esc(c.chave) + '" value="' + esc(c.justificativa) + '"' + (encerrado() ? ' disabled' : '') + ' placeholder="Explique em uma frase"></label>';
+      h += '</li>';
+    }
+    return h + '</ul>';
+  }
+  function abaProposta() {
+    const d = D(), fin = E.pagamento === 'financiamento';
+    let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
+    h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {lista: 'dl-constr'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha">' + campo('Endereço', 'V1.endereco') + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
+      + '<div class="pv-linha">' + campo('E-mail', 'V1.email') + campo('Celular', 'V1.celular', 'fone', {cls: 'curto'}) + '</div></section>';
+    h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha"><label>Obra<input data-col="obra" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
+      + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha">' + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + campo('CEP', 'V2.cep', 'cep', {cls: 'curto'}) + '</div>'
+      + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
+    h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
+      + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
+      + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
+      + '<h3>Parcelas</h3><div id="pv-parc">' + tabelaParcelas() + '</div><div id="pv-soma">' + bannerSoma() + '</div></section>';
+    if (fin) h += '<section class="pv-card pv-form"><h2>Simulação</h2><p class="pv-mini">Copie os números da simulação da Caixa. Eles servem para a conferência com a proposta; o arquivo assinado sobe na aba Documentos.</p>'
+      + '<h3>Com a renda atual</h3><div class="pv-linha">' + campo('Valor do imóvel (R$)', 'V9.imovel', 'din') + campo('Renda usada (R$)', 'V9.renda', 'din') + campo('Valor financiado (R$)', 'V9.financiado', 'din') + campo('1ª prestação (R$)', 'V9.prestacao', 'din') + '</div>'
+      + '<div class="pv-linha">' + radios('Tem simulação com renda futura?', 'V10', {nao: 'Não tem', sim: 'Tem'}) + '</div><div id="v10x"' + (d.V10 === 'sim' ? '' : ' hidden') + '><h3>Com a renda futura</h3><div class="pv-linha">'
+      + campo('Valor do imóvel (R$)', 'V10d.imovel', 'din') + campo('Renda usada (R$)', 'V10d.renda', 'din') + campo('Valor financiado (R$)', 'V10d.financiado', 'din') + campo('1ª prestação (R$)', 'V10d.prestacao', 'din') + '</div></div></section>';
+    const t = d.testemunhas || [];
+    h += '<section class="pv-card pv-form"><h2>Equipe e testemunhas</h2><div class="pv-linha">';
+    for (const [k, r] of Object.entries(L.equipe)) h += '<label>' + esc(r) + '<input data-eq="' + k + '" list="dl-pessoas" value="' + esc((d.A7 && d.A7[k] && d.A7[k].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '></label>';
+    h += '</div><div class="pv-linha">';
+    for (let i = 0; i < 2; i++) h += '<label>Testemunha ' + (i + 1) + '<input data-tes="' + i + '" data-tk="nome" list="dl-pessoas" value="' + esc((t[i] && t[i].nome) || '') + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">CPF<input data-tes="' + i + '" data-tk="cpf" inputmode="numeric" value="' + esc(fmtDoc((t[i] && t[i].cpf) || '')) + '"' + (encerrado() ? ' disabled' : '') + '></label>';
+    h += '</div><div class="pv-linha">' + radios('Tem carro na negociação?', 'A8', {nao: 'Não', sim: 'Sim'}) + '<span id="a8x"' + (d.A8 === 'sim' ? '' : ' hidden') + '>' + campo('Qual revenda?', 'A8_revenda') + '</span></div>'
+      + '<div class="pv-linha">' + campo('Observações da proposta', 'obs') + '</div></section>';
+    h += '<section class="pv-card"><h2>Conferências automáticas</h2><p class="pv-mini">“Bloqueia” impede o envio para assinatura. “Aviso” deixa seguir com uma justificativa, que fica no histórico.</p><div id="pv-conf">' + listaConf() + '</div>'
+      + '<div class="pv-acoes esq" id="pv-pdfs">' + botoesPdf() + '</div></section>';
+    return h;
+  }
+  function botoesPdf() {
+    const ok = E.liberado;
+    let h = '<a class="btn' + (ok ? '' : ' sec') + '" target="_blank" href="pdf.php?id=' + E.id + '&doc=proposta">' + (ok ? 'Proposta para assinatura (PDF)' : 'Ver rascunho da proposta (PDF)') + '</a>';
+    if (!ok) h += '<span class="pv-mini">Enquanto houver pendências, o PDF sai marcado como rascunho.</span>';
+    else h += zapHtml({gerado: 'proposta'}, 0);
+    return h;
+  }
+
+  /* ---------------- aba: documentos ---------------- */
+  const validos = d => d.enviados.filter(e => e.conf !== 'recusado');
+  /** todos os arquivos do processo, com o nome do item e de quem é */
+  function todosArquivos() {
+    const out = [];
+    for (const c of E.compradores) for (const d of c.docs) for (const e of d.enviados) out.push(Object.assign({item: d.nome, dono: c.nome}, e));
+    for (const d of E.docs) for (const e of d.enviados) out.push(Object.assign({item: d.nome, dono: 'Processo'}, e));
+    return out;
+  }
+  const pendentes = () => todosArquivos().filter(a => a.conf === null);
+  function zapHtml(d, compId) {
+    if (!d.gerado || encerrado()) return '';
+    const chave = d.gerado === 'proposta' ? 'proposta_v' + E.versao : d.gerado + '_' + compId, z = (E.zapsign || {})[chave];
+    if (d.gerado === 'protocolo') return '';
+    if (!z) return E.zapsign_ok ? '<button class="btn" data-zap="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Enviar para assinatura</button>' : '';
+    const st = {pending: 'aguardando assinatura', signed: 'assinado', refused: 'recusado pelo signatário'}[z.status] || z.status;
+    let h = '<span class="pv-tag ' + (z.status === 'signed' ? 's-ok' : 's-meio') + '">ZapSign: ' + esc(st) + '</span>';
+    if (z.status !== 'signed' || !z.guardado) h += '<button class="btn sec" data-zapat="' + esc(d.gerado) + '" data-comp="' + (compId || 0) + '">Atualizar</button>';
+    for (const s of (z.signers || [])) if (s.link && s.status !== 'signed') h += '<button class="btn sec" data-copiar="' + esc(s.link) + '">Copiar link de ' + esc(s.nome.split(' ')[0]) + '</button>';
+    return h;
+  }
+
+  /* visualizador: o corretor olha cada arquivo grande na tela e diz se está legível */
+  let visor = null;
+  function abrirVisor(lista, i) {
+    fecharVisor();
+    if (!lista.length) return;
+    i = Math.max(0, Math.min(i, lista.length - 1));
+    const a = lista[i], url = 'arquivo.php?id=' + E.id + '&doc=' + a.id;
+    visor = document.createElement('div'); visor.className = 'pv-visor'; visor.setAttribute('role', 'dialog'); visor.setAttribute('aria-modal', 'true'); visor.setAttribute('aria-label', 'Conferir documento');
+    const motivos = ['Foto borrada', 'Foto cortada', 'Muito escura ou com reflexo', 'Documento errado', 'Documento vencido', 'Falta o verso'];
+    visor.innerHTML = '<div class="pv-visor-top"><div><b>' + esc(a.item) + '</b> · ' + esc(a.dono) + '<br><span class="pv-mini">' + esc(a.nome) + ' · enviado por ' + esc(a.por) + ' · ' + (i + 1) + ' de ' + lista.length + '</span></div><button class="btn sec" data-v="fechar">Fechar</button></div>'
+      + '<div class="pv-visor-corpo">' + (a.mime === 'application/pdf' ? '<iframe src="' + url + '" title="' + esc(a.nome) + '"></iframe>' : '<img src="' + url + '" alt="' + esc(a.item) + ' de ' + esc(a.dono) + '">') + '</div>'
+      + '<div class="pv-visor-pe"><button class="btn sec" data-v="ant"' + (i === 0 ? ' disabled' : '') + '>Anterior</button>'
+      + (encerrado() ? '' : '<select id="pv-motivo" aria-label="Motivo para pedir de novo"><option value="">Pedir de novo porque…</option>' + motivos.map(m => '<option>' + m + '</option>').join('') + '</select><button class="btn sec perigo" data-v="nao">Pedir de novo</button><button class="btn" data-v="ok">' + (a.conf === 'ok' ? 'Continua legível' : 'Está legível') + '</button>')
+      + '<button class="btn sec" data-v="prox"' + (i >= lista.length - 1 ? ' disabled' : '') + '>Próximo</button></div>';
+    document.body.appendChild(visor);
+    const img = visor.querySelector('img'); if (img) img.onclick = () => img.classList.toggle('zoom');
+    visor.onclick = async e => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      const v = b.dataset.v;
+      if (v === 'fechar') return fecharVisor();
+      if (v === 'ant') return abrirVisor(lista, i - 1);
+      if (v === 'prox') return abrirVisor(lista, i + 1);
+      const motivo = (document.getElementById('pv-motivo') || {}).value || '';
+      if (v === 'nao' && !motivo) return aviso('Escolha o motivo: o cliente vai ler.', true);
+      try { await api({acao: 'revisar_doc', doc: a.id, ok: v === 'ok', motivo}); } catch (x) { return aviso(x.message, true); }
+      desenhar();
+      if (i < lista.length - 1) abrirVisor(lista, i + 1); else { fecharVisor(); aviso('Conferência concluída'); }
+    };
+    visor.querySelector('[data-v=ok], [data-v=fechar]').focus();
+  }
+  function fecharVisor() { if (visor) { visor.remove(); visor = null; } }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharVisor(); });
+  function itemDoc(d, compId) {
+    const n = validos(d).length, alvo = ' data-tipo="' + esc(d.tipo) + '"' + (compId ? ' data-comp="' + compId + '"' : '');
+    let h = '<li class="' + (n ? 'tem' : d.obrig ? 'falta' : 'opc') + (d.depois && !n ? ' depois' : '') + '"><div class="pv-doc-nome"><span class="pv-marca" aria-hidden="true">' + (n ? '✓' : '') + '</span><div><b>' + esc(d.nome) + '</b>'
+      + (n ? '' : '<span class="pv-mini"> ' + (d.depois ? 'depois do aceite' : d.obrig ? 'falta' : 'opcional') + '</span>');
+    if (d.enviados.length) { h += '<ul class="pv-arqs">'; for (const e of d.enviados) h += '<li><button class="pv-link" data-ver="' + e.id + '">' + esc(e.nome) + '</button> <span class="pv-mini">' + esc(e.por) + ', ' + esc(dataBr(e.em)) + '</span> '
+      + (e.conf === 'ok' ? '<span class="pv-tag s-ok">conferido</span>' : e.conf === 'recusado' ? '<span class="pv-tag s-recusado">pedido de novo: ' + esc(e.motivo) + '</span>' : '<span class="pv-tag s-meio">aguardando conferência</span>')
+      + (encerrado() ? '' : ' <button class="pv-link" data-deldoc="' + e.id + '">apagar</button>') + '</li>'; h += '</ul>'; }
+    h += '</div></div><div class="pv-doc-acoes">';
+    if (d.gerado) h += '<a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=' + esc(d.gerado) + (compId ? '&c=' + compId : '') + '">Ver PDF</a>' + zapHtml(d, compId);
+    if (!encerrado()) h += '<label class="btn sec pv-up">' + (d.gerado ? 'Subir assinado' : n ? 'Enviar outro' : 'Enviar') + '<input type="file" accept="image/*,application/pdf"' + alvo + '></label>';
+    return h + '</div></li>';
+  }
+  function abaDocumentos() {
+    let h = '<p class="pv-mini">Esta é a capa do processo (CPV): cada item fica marcado quando o arquivo chega. O cliente envia os dele pelo link; aqui você completa o que faltar.</p>';
+    const pend = pendentes();
+    if (pend.length) h += '<div class="pv-soma falta pv-conferir"><span><b>' + pend.length + (pend.length > 1 ? ' arquivos aguardam' : ' arquivo aguarda') + ' a sua conferência.</b> Veja cada um grande na tela e confirme se está legível antes de liberar a proposta.</span><button class="btn" id="conferir-docs">Conferir agora</button></div>';
+    if (!E.zapsign_ok) h += '<p class="pv-mini">Assinatura pela ZapSign desligada: falta cadastrar a chave' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    for (const c of E.compradores) {
+      h += '<section class="pv-card"><h2>' + esc(c.nome) + '</h2>';
+      if (c.p12 === 'futuro') h += '<div class="pv-linha pv-form"><label class="curto">Termo de IR: mês em que vai declarar<input type="month" data-termoir="' + c.id + '" value="' + esc((D().termo_ir || {})[c.id] || '') + '"></label><span class="pv-mini">Entra no termo de ciência da declaração de Imposto de Renda.</span></div>';
+      h += '<ul class="pv-docs">' + c.docs.map(d => itemDoc(d, c.id)).join('') + '</ul></section>';
+    }
+    h += '<section class="pv-card"><h2>Documentos do processo</h2><ul class="pv-docs">' + E.docs.map(d => itemDoc(d, 0)).join('') + '</ul>'
+      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a>'
+      + (E.drive && E.drive.ok ? '<button class="btn sec" id="drive-copiar">' + (E.drive.copia ? 'Atualizar a cópia no Drive' : 'Copiar o processo para o Drive') + '</button>' : '')
+      + (E.drive && E.drive.copia ? '<a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(E.drive.copia.pasta) + '">abrir a pasta</a><span class="pv-mini">última cópia em ' + esc(dataBr(E.drive.copia.em)) + ' por ' + esc(E.drive.copia.por) + '</span>' : '')
+      + (E.drive && !E.drive.ok ? '<span class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</span>' : '') + '</div></section>';
+    return h;
+  }
+
+  /* ---------------- aba: aceite e protocolo ---------------- */
+  function abaAceite() {
+    const d = D(), ac = d.aceites || [];
+    let h = '<section class="pv-card pv-form"><h2>Resposta do construtor</h2>';
+    if (ac.length) { h += '<ul class="pv-hist">'; for (const a of ac) h += '<li><b>' + esc(L.aceite[a.resposta] || a.resposta) + '</b> (proposta v' + a.versao + ') — ' + esc(a.por) + ', ' + esc(dataBr(a.em)) + (a.obs ? '<br><span class="pv-mini">' + esc(a.obs) + '</span>' : '') + '</li>'; h += '</ul>'; }
+    if (E.status === 'aberto') {
+      h += (E.liberado ? '' : '<p class="aviso">A proposta ainda tem pendências na aba Proposta. Dá para registrar a resposta mesmo assim, mas confira antes.</p>')
+        + '<div class="pv-linha"><div class="pv-grupo" role="radiogroup" aria-label="Resposta do construtor"><span>O construtor…</span>';
+      for (const [k, r] of Object.entries({aceita: 'Aceitou', recusada: 'Recusou', contraproposta: 'Fez contraproposta'})) h += '<label class="pv-radio"><input type="radio" name="ac-resp" value="' + k + '"><span>' + r + '</span></label>';
+      h += '</div></div><div class="pv-linha"><label>Observação (obrigatória na recusa; na contraproposta, o que ele pediu)<input id="ac-obs"></label><button class="btn" id="ac-ok" type="button">Registrar</button></div>'
+        + '<p class="pv-mini">Contraproposta abre a versão seguinte da proposta com os valores copiados; ajuste na aba Proposta e confira de novo com o cliente.</p>';
+    }
+    h += '</section>';
+    if (['aceito', 'juridico', 'concluido'].includes(E.status)) {
+      const sal = E.obra_salva;
+      h += '<section class="pv-card pv-form"><h2>Protocolo de pedido de contrato</h2>'
+        + (sal && !d.R ? '<p class="pv-mini">Esta obra já tem características salvas de outra venda.</p>' : '')
+        + '<div class="pv-linha">' + campo('COD definitivo da unidade no Robust', 'R.cod', 'num', {cls: 'curto'}) + campo('Tipo de contrato', 'R.contrato', 'sel', {ops: L.contratos}) + campo('Minuta do construtor (qual)', 'R.minuta') + '</div>'
+        + '<p class="pv-mini">Ao criar o código da unidade no Robust, suba lá a autorização de vendas assinada.</p>'
+        + '<h3>Imóvel</h3><div class="pv-linha">' + campo('Metragem (m²)', 'R.m2', 'din', {cls: 'curto'}) + campo('Vagas', 'R.vagas', 'num', {cls: 'mini'}) + campo('Prazo de entrega', 'R.entrega', 'mes', {cls: 'curto'}) + '</div>'
+        + '<div class="pv-linha">' + ['cozinha:Cozinha', 'lavabo:Lavabo', 'sala:Sala', 'quartos:Quartos', 'banheiro:Banheiro social'].map(x => { const [k, r] = x.split(':'); return campo(r, 'R.' + k, 'num', {cls: 'mini'}); }).join('')
+        + radios('Algum dos quartos é suíte?', 'R.suite', {nao: 'Não', sim: 'Sim'}) + campo('Outros ambientes', 'R.outros') + '</div>'
+        + '<p class="pv-mini">Quando não tiver o cômodo, preencha zero.</p>'
+        + '<h3>Acabamento</h3><div class="pv-linha">' + campo('Paredes', 'R.paredes', 'sel', {ops: L.paredes}) + campo('Piso do 1º pavimento', 'R.piso1', 'sel', {ops: L.pisos}) + campo('Piso do 2º pavimento', 'R.piso2', 'sel', {ops: Object.assign({nao: 'Não tem 2º pavimento'}, L.pisos)}) + campo('Rebaixo em gesso', 'R.rebaixo', 'sel', {ops: L.rebaixo}) + '</div>'
+        + '<h3>Comissão</h3><div class="pv-linha">' + campo('Percentual (%)', 'R.comissao_pct', 'din', {cls: 'curto'}) + campo('Valor-base (R$)', 'R.comissao_base', 'din') + campo('Forma de recebimento', 'R.recebimento', 'sel', {ops: L.recebimento}) + campo('Se outro, qual', 'R.recebimento_outro') + '</div>'
+        + '<h3>Entrega do contrato</h3><div class="pv-linha">' + campo('Data e hora combinadas', 'R.entrega_contrato', 'dh', {cls: 'curto'}) + campo('Observações para o jurídico', 'R.obs') + '</div>'
+        + '<p class="pv-mini">É o horário em que o contrato será enviado por e-mail. Programe uns 30 minutos antes da assinatura.</p>'
+        + '<div id="pv-pend">' + pendProtocolo() + '</div></section>';
+    }
+    if (!['concluido'].includes(E.status)) h += '<section class="pv-card pv-form"><h2>' + (encerrado() ? 'Reabrir' : 'Cancelar o processo') + '</h2>' + (encerrado()
+        ? '<p class="pv-mini">' + esc((d.cancelado && d.cancelado.motivo) || '') + '</p><button class="btn sec" id="reabrir" type="button">Reabrir processo</button>'
+        : '<div class="pv-linha"><label>Motivo<input id="canc-motivo"></label><button class="btn sec perigo" id="cancelar" type="button">Cancelar processo</button></div>') + '</section>';
+    return h;
+  }
+  function pendProtocolo() {
+    const p = E.pend_protocolo || [];
+    let h = p.length ? '<div class="pv-soma falta">Falta para emitir o protocolo: ' + esc(p.join(', ')) + '.</div>' : '<div class="pv-soma ok">Protocolo completo.</div>';
+    h += '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=protocolo">' + (p.length ? 'Ver rascunho do protocolo (PDF)' : 'Protocolo (PDF)') + '</a>';
+    if (E.status === 'aceito' && !p.length) h += '<button class="btn" id="pedir" type="button">Marcar contrato como pedido ao jurídico</button>';
+    h += '</div>';
+    if (E.status === 'juridico') {
+      const pc = D().pedido_contrato || {};
+      h += '<p class="ok-box">Contrato pedido por ' + esc(pc.por || '') + ' em ' + esc(dataBr(pc.em || '')) + '. Quando o jurídico devolver, suba o contrato e os termos na aba Documentos.</p>';
+      const ct = E.contatos || {}, nomes = E.compradores.map(c => c.nome).join(' e ');
+      const txt = 'Pedido de contrato — ' + nomes + ' — ' + E.obra + (E.unidade ? ', unidade ' + E.unidade : '') + '. Seguem em anexo o protocolo, a proposta assinada e os documentos dos compradores.';
+      if (ct.juridico_email || ct.juridico_whatsapp) {
+        h += '<div class="pv-acoes esq">';
+        if (ct.juridico_email) h += '<a class="btn" href="mailto:' + encodeURIComponent(ct.juridico_email) + '?' + (ct.interno_email ? 'cc=' + encodeURIComponent(ct.interno_email) + '&' : '') + 'subject=' + encodeURIComponent('Pedido de contrato — ' + nomes) + '&body=' + encodeURIComponent(txt) + '">Abrir e-mail para o jurídico</a>';
+        if (ct.juridico_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.juridico_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp do jurídico</a>';
+        if (ct.interno_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.interno_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp interno</a>';
+        h += '</div><p class="pv-mini">O e-mail abre pronto, com cópia para o setor interno; anexe os PDFs antes de enviar.</p>';
+      } else h += '<p class="pv-mini">Os contatos do jurídico ainda não foram cadastrados' + (E.admin ? ': <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    }
+    return h;
+  }
+
+  function abaHistorico() {
+    let h = '<section class="pv-card"><ul class="pv-hist">';
+    for (const x of E.historico) h += '<li><span class="pv-mini">' + esc(x.quando) + ' · ' + esc(x.quem) + '</span><br><b>' + esc(x.acao) + '</b>' + (x.detalhe ? ' — ' + esc(x.detalhe) : '') + '</li>';
+    return h + '</ul></section>';
+  }
+
+  /* ---------------- desenho ---------------- */
+  function desenhar() {
+    const corpo = {compradores: abaCompradores, proposta: abaProposta, documentos: abaDocumentos, aceite: abaAceite, historico: abaHistorico}[aba]();
+    app.innerHTML = cabecalho() + '<div role="tabpanel">' + corpo + '</div>';
+  }
+  /** depois de gravar um campo: refaz só o que é calculado (não mexe nos campos que a pessoa está usando) */
+  function atualizarCalculados() {
+    const st = document.getElementById('pv-st'); if (st) { st.textContent = E.status_rotulo; st.className = 'pv-tag s-' + E.status; }
+    app.querySelectorAll('.pv-abas [data-aba]').forEach(b => { b.innerHTML = ABAS[b.dataset.aba] + contador(b.dataset.aba); });
+    const so = document.getElementById('pv-soma'); if (so) so.innerHTML = bannerSoma();
+    const sv = document.getElementById('sinal-v'); if (sv) { sv.textContent = rs(D().V7); document.getElementById('sinal-t').textContent = rs(D().V7); }
+    const cf = document.getElementById('pv-conf'); if (cf && !cf.contains(document.activeElement)) cf.innerHTML = listaConf();
+    const pd = document.getElementById('pv-pdfs'); if (pd) pd.innerHTML = botoesPdf();
+    const pp = document.getElementById('pv-pend'); if (pp) pp.innerHTML = pendProtocolo();
+    (E.linhas || []).filter(l => l.tipo !== 'sinal').forEach((l, i) => { const td = app.querySelector('.pv-parc tr[data-i="' + i + '"] .tot'); if (td) td.textContent = rs(l.total); });
+    const x = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
+    x('cartx', D().V7_forma === 'cartao'); x('v5x', D().V5 === 'sim'); x('v10x', D().V10 === 'sim'); x('a8x', D().A8 === 'sim');
+  }
+  function lerParcelas() {
+    return [...app.querySelectorAll('.pv-parc tr[data-i]')].map(tr => { const o = {}; tr.querySelectorAll('[data-p]').forEach(i => { o[i.dataset.p] = i.value; }); return o; });
+  }
+
+  /* ---------------- eventos ---------------- */
+  app.addEventListener('click', async e => {
+    const t = e.target.closest('button, a'); if (!t) return;
+    if (t.dataset.aba) { aba = t.dataset.aba; history.replaceState(null, '', '#' + aba); desenhar(); return; }
+    if (t.dataset.copiar) { try { await navigator.clipboard.writeText(t.dataset.copiar); aviso('Link copiado'); } catch (x) { prompt('Copie o link:', t.dataset.copiar); } return; }
+    if (t.dataset.conferir) return acao({acao: 'conferir', comprador: Number(t.dataset.conferir), ok: t.dataset.ok === '1'}, null, t.dataset.ok === '1' ? 'Dados conferidos' : '');
+    if (t.dataset.novolink) { if (confirm('Gerar um novo link? O link e o QR code atuais deixam de funcionar.')) acao({acao: 'novo_link', comprador: Number(t.dataset.novolink)}, null, 'Novo link gerado'); return; }
+    if (t.dataset.remover) { if (confirm('Remover este comprador do processo? As respostas e os documentos dele são apagados.')) acao({acao: 'remover_comprador', comprador: Number(t.dataset.remover)}); return; }
+    if (t.dataset.addp) { const p = lerParcelas(); p.push({tipo: t.dataset.addp, qtd: 1, valor: '', venc: '', desc: ''}); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); const ult = app.querySelector('.pv-parc tbody tr:last-child [data-p=valor]'); if (ult) ult.focus(); return; }
+    if (t.dataset.delp !== undefined) { const p = lerParcelas(); p.splice(Number(t.dataset.delp), 1); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return; }
+    if (t.dataset.ver) { const l = todosArquivos(); return abrirVisor(l, l.findIndex(a => a.id === Number(t.dataset.ver))); }
+    if (t.id === 'drive-copiar') { t.disabled = true; t.textContent = 'Copiando… pode levar um minuto'; return acao({acao: 'drive_copiar'}, null, 'Processo copiado para o Drive'); }
+    if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
+    if (t.dataset.zap) { if (confirm('Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) { t.disabled = true; t.textContent = 'Enviando…'; acao({acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)}, null, 'Enviado para assinatura'); } return; }
+    if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }
+    if (t.dataset.deldoc) { if (confirm('Apagar este arquivo?')) acao({acao: 'apagar_doc', doc: Number(t.dataset.deldoc)}); return; }
+    if (t.id === 'ac-ok') { const r = app.querySelector('input[name=ac-resp]:checked'); if (!r) return aviso('Escolha a resposta do construtor.', true); if (r.value !== 'aceita' && !confirm(r.value === 'recusada' ? 'Registrar a recusa? O processo é encerrado.' : 'Abrir nova versão da proposta?')) return; return acao({acao: 'aceite', resposta: r.value, obs: document.getElementById('ac-obs').value}, null, 'Resposta registrada'); }
+    if (t.id === 'pedir') return acao({acao: 'pedir_contrato'}, null, 'Contrato marcado como pedido');
+    if (t.id === 'cancelar') { if (confirm('Cancelar este processo?')) acao({acao: 'cancelar', motivo: document.getElementById('canc-motivo').value}); return; }
+    if (t.id === 'reabrir') return acao({acao: 'reabrir'}, null, 'Processo reaberto');
+  });
+  app.addEventListener('submit', e => {
+    if (e.target.id !== 'novo-comp') return;
+    e.preventDefault();
+    acao({acao: 'add_comprador', nome: document.getElementById('nc-nome').value, celular: document.getElementById('nc-cel').value}, null, 'Comprador incluído');
+  });
+  app.addEventListener('change', async e => {
+    const el = e.target;
+    if (el.type === 'file') {
+      const f = el.files[0]; if (!f) return;
+      const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', el.dataset.tipo); if (el.dataset.comp) fd.append('comprador', el.dataset.comp); fd.append('arquivo', f);
+      el.parentElement.firstChild.textContent = 'Enviando…';
+      return acao(null, fd, 'Arquivo recebido');
+    }
+    if (el.dataset.k) {
+      const t = el.dataset.t;
+      if (t === 'radio' && !el.checked) return;
+      if (t === 'din' && el.value.trim()) { const n = parseFloat(el.value.replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); if (!isNaN(n)) el.value = brl(n); }
+      if (t === 'doc') el.value = fmtDoc(el.value);
+      if (t === 'fone') el.value = fmtFone(el.value);
+      return salvar(patchDe(el.dataset.k, el.value));
+    }
+    if (el.dataset.col) return salvar({[el.dataset.col]: el.value});
+    if (el.dataset.p) {
+      if (el.dataset.p === 'valor' && el.value.trim()) { const n = parseFloat(el.value.replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); if (!isNaN(n)) el.value = brl(n); }
+      await salvar({parcelas: lerParcelas()});
+      if (el.dataset.p === 'tipo') { document.getElementById('pv-parc').innerHTML = tabelaParcelas(); }
+      return;
+    }
+    if (el.dataset.eq) return salvar({A7: {[el.dataset.eq]: el.value}});
+    if (el.dataset.tes !== undefined) {
+      if (el.dataset.tk === 'cpf') el.value = fmtDoc(el.value);
+      const t = [0, 1].map(i => ({nome: app.querySelector('[data-tes="' + i + '"][data-tk=nome]').value, cpf: app.querySelector('[data-tes="' + i + '"][data-tk=cpf]').value}));
+      return salvar({testemunhas: t});
+    }
+    if (el.dataset.just) return salvar({justificativas: {[el.dataset.just]: el.value}});
+    if (el.dataset.termoir) return salvar({termo_ir: {[el.dataset.termoir]: el.value}});
+  });
+  app.addEventListener('input', e => { if (e.target.id === 'nc-cel') { const d = dig(e.target.value).slice(0, 11); e.target.value = d.length >= 10 ? fmtFone(d) : d; } });
+
+  /* acompanha o preenchimento do cliente: atualiza a aba Compradores sozinha */
+  setInterval(async () => {
+    if (aba !== 'compradores' || document.hidden || encerrado()) return;
+    if (app.querySelector('details[open]') && app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    try {
+      const r = await fetch('api.php?acao=estado&id=' + E.id); const j = await r.json(); if (!j.ok) return;
+      const antes = JSON.stringify(E.compradores.map(c => [c.ok, c.concluido, c.faltam, c.nome]));
+      const abertos = [...app.querySelectorAll('.pv-comp details[open]')].map(d => d.closest('.pv-comp').dataset.c);
+      const digitando = ['nc-nome', 'nc-cel'].includes((document.activeElement || {}).id);
+      E = j;
+      if (antes !== JSON.stringify(E.compradores.map(c => [c.ok, c.concluido, c.faltam, c.nome])) && !digitando) {
+        desenhar(); abertos.forEach(id => { const d = app.querySelector('.pv-comp[data-c="' + id + '"] details'); if (d) d.open = true; });
+      }
+    } catch (x) { /* tenta de novo no próximo ciclo */ }
+  }, 12000);
+
+  desenhar();
+})();

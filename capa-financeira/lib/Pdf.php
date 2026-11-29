@@ -157,6 +157,20 @@ final class Pdf
         $this->y += 4;
     }
 
+    /** linha reta entre dois pontos (coordenadas do topo, como o resto da classe) */
+    public function reta(float $x1, float $y1, float $x2, float $y2, float $esp = 0.6): void
+    {
+        $this->cur .= sprintf("q %.2f w %.2f %.2f m %.2f %.2f l S Q\n", $esp, $x1, self::A4_H - $y1, $x2, self::A4_H - $y2);
+    }
+
+    /** retângulo (x,y = canto superior esquerdo); $fundo em 0..1 pinta por baixo do que vier depois */
+    public function retangulo(float $x, float $y, float $w, float $h, ?array $fundo = null, float $esp = 0.6): void
+    {
+        $yPdf = self::A4_H - $y - $h;
+        if ($fundo) $this->cur .= sprintf("q %.3f %.3f %.3f rg %.2f %.2f %.2f %.2f re f Q\n", $fundo[0], $fundo[1], $fundo[2], $x, $yPdf, $w, $h);
+        if ($esp > 0) $this->cur .= sprintf("q %.2f w %.2f %.2f %.2f %.2f re S Q\n", $esp, $x, $yPdf, $w, $h);
+    }
+
     public function salvar(string $destino): void { file_put_contents($destino, $this->bytes()); }
 
     public function bytes(): string

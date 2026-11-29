@@ -175,6 +175,35 @@ final class CfDrive
         if (@file_put_contents($destino, $bin) === false) throw new RuntimeException('Não consegui gravar o arquivo no servidor. Tente de novo; se persistir, me avise.');
     }
 
+    /** id da subpasta $nome dentro de $pai; cria se não existir (a conta do portal precisa ser EDITORA da pasta) */
+    public static function garantirPasta(string $pai, string $nome): string
+    {
+        $nome = trim(preg_replace('/[\\\/]+/', '-', $nome) ?? ''); if ($nome === '') throw new RuntimeException('Nome de pasta vazio.');
+        $q = sprintf("'%s' in parents and name = '%s' and mimeType = '%s' and trashed = false", addslashes($pai), addslashes($nome), self::PASTA);
+        $r = self::api('GET', 'files', ['q' => $q, 'fields' => 'files(id,name)', 'pageSize' => 5, 'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true']);
+        if (!empty($r['files'][0]['id'])) return (string)$r['files'][0]['id'];
+        $r = self::api('POST', 'files', ['supportsAllDrives' => 'true', 'fields' => 'id'], ['name' => $nome, 'mimeType' => self::PASTA, 'parents' => [$pai]]);
+        if (empty($r['id'])) throw new RuntimeException('O Drive não criou a pasta "' . $nome . '".');
+        return (string)$r['id'];
+    }
+
+    /** envia um arquivo para a pasta $pai (ou troca o conteúdo de $idExistente). @return string id do arquivo no Drive */
+    public static function enviarArquivo(string $pai, string $nome, string $mime, string $bytes, ?string $idExistente = null): string
+    {
+        $lim = 'pvdrive' . bin2hex(random_bytes(8));
+        $meta = $idExistente ? ['name' => $nome] : ['name' => $nome, 'parents' => [$pai]];
+        $corpo = "--$lim\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" . json_encode($meta, JSON_UNESCAPED_UNICODE) . "\r\n--$lim\r\nContent-Type: $mime\r\n\r\n" . $bytes . "\r\n--$lim--";
+        $url = 'https://www.googleapis.com/upload/drive/v3/files' . ($idExistente ? '/' . rawurlencode($idExistente) : '') . '?uploadType=multipart&supportsAllDrives=true&fields=id';
+        [$http, $r] = self::http($idExistente ? 'PATCH' : 'POST', $url, ['Authorization: Bearer ' . self::token(), 'Content-Type: multipart/related; boundary=' . $lim], $corpo, 90);
+        $j = json_decode($r, true);
+        if ($http >= 200 && $http < 300 && !empty($j['id'])) return (string)$j['id'];
+        $m = (string)($j['error']['message'] ?? '');
+        if ($http === 404 && $idExistente) return self::enviarArquivo($pai, $nome, $mime, $bytes, null);   // o arquivo antigo foi apagado no Drive: envia de novo
+        if ($http === 403 && stripos($m, 'quota') !== false) throw new RuntimeException('O Drive recusou o envio por falta de espaço da conta do portal. Contas de serviço não têm espaço próprio: a pasta de destino precisa estar num Drive compartilhado (Shared Drive) da empresa, com ' . self::email() . ' como gestor de conteúdo.');
+        if ($http === 403 || $http === 404) throw new RuntimeException('O Drive negou o envio (' . $m . '). Confira se a pasta dos processos está compartilhada com ' . self::email() . ' como EDITOR.');
+        throw new RuntimeException('Erro do Google Drive ao enviar "' . $nome . '" (HTTP ' . $http . ($m !== '' ? ': ' . $m : '') . ').');
+    }
+
     public static function renomear(string $id, string $nome): void
     {
         self::api('PATCH', 'files/' . rawurlencode($id), ['supportsAllDrives' => 'true', 'fields' => 'id,name'], ['name' => $nome]);
