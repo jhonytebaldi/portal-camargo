@@ -191,7 +191,8 @@
       + '<div class="pv-linha">' + campo('CEP', 'V1.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V1.endereco') + campo('Número', 'V1.numero', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('E-mail', 'V1.email') + campo('Celular', 'V1.celular', 'fone', {cls: 'curto'}) + '</div></section>';
-    h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha"><label>Obra<input data-col="obra" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
+    h += '<section class="pv-card pv-form"><h2>Imóvel</h2><div class="pv-linha">' + campo('Código no Robust', 'A1', 'num', {cls: 'curto', ph: '1138'}) + (encerrado() ? '' : '<button type="button" class="btn sec" id="robust-puxar">Puxar do Robust</button>') + '<span class="pv-mini">Comece pelo código: ele traz endereço, tipo e construtora. Não vira o COD da venda.</span></div>'
+      + '<div class="pv-linha"><label>Obra<input data-col="obra" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ph: '00000-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
       + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
@@ -409,6 +410,31 @@
       await preencher('V2', {rua: e.rua, bairro: e.bairro, cidade: e.cidade}); (por('V2.numero') || el).focus();
     } else { await preencher('V1', {endereco: e.rua, bairro: e.bairro, cidade: e.cidade, uf: e.uf}); (por('V1.numero') || el).focus(); }
   }
+  /** traz do Robust, pelo código, o endereço e o tipo do imóvel e a construtora (que depois é procurada no Omie) */
+  async function puxarRobust(bt) {
+    const cod = dig((por('A1') || {}).value); if (!cod) return aviso('Digite o código do imóvel no Robust.', true);
+    bt.disabled = true; let j;
+    try { const r = await fetch('api.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify({acao: 'robust', codigo: cod})}); j = await r.json(); }
+    catch (e) { bt.disabled = false; return aviso('Não foi possível consultar o Robust agora.', true); }
+    bt.disabled = false; if (!j.ok) return aviso(j.erro, true);
+    const i = j.imovel, v2 = {};
+    for (const k of ['cep', 'rua', 'numero', 'bairro']) if (i[k]) v2[k] = i[k];
+    if (L.cidades.includes(i.cidade)) v2.cidade = i.cidade;
+    const patch = {A1: cod}; if (Object.keys(v2).length) patch.V2 = v2; if (i.tipo) patch.A3 = i.tipo;
+    if (!E.obra && i.titulo) patch.obra = i.titulo;
+    let omie = null; const semVend = !(D().V1 && D().V1.nome);
+    if (i.vendedor && semVend) {
+      patch.V1 = {nome: i.vendedor};
+      try {       // se o Omie tem um cadastro só com esse nome, já traz CNPJ e endereço
+        const post = c => fetch('omie.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify(c)}).then(r => r.json());
+        const b = await post({acao: 'buscar', termo: i.vendedor, fonte: 'construtora'}), achados = ((b.ok && b.lista) || []).filter(c => c.codigo);
+        if (achados.length === 1) { const d = await post({acao: 'detalhe', codigo: achados[0].codigo}); if (d.ok) omie = d.cadastro; }
+      } catch (e) { /* fica só com o nome */ }
+      if (omie) { patch.V1 = {nome: omie.nome, omie: omie.codigo}; if (omie.doc) patch.V1.cnpj = omie.doc; if (omie.rua) Object.assign(patch.V1, {cep: omie.cep, endereco: omie.rua, numero: omie.numero, bairro: omie.bairro, cidade: omie.cidade, uf: omie.uf}); if (omie.email) patch.V1.email = omie.email; if (omie.celular) patch.V1.celular = omie.celular; }
+    }
+    await salvar(patch); desenhar();
+    aviso('Dados do imóvel ' + cod + ' copiados do Robust' + (patch.V1 ? (omie ? ', vendedor preenchido pelo Omie' : ', vendedor: ' + i.vendedor + ' (complete pelo nome)') : '') + '. Confira.');
+  }
   function ligarBuscas() {
     if (encerrado() || !window.PVU) return;
     const v1 = por('V1.nome');
@@ -470,6 +496,7 @@
         try { await api(Object.assign({ciente: 1}, corpo)); } catch (y) { t.disabled = false; return aviso(y.message, true); }
       }
       aviso('Resposta registrada'); return desenhar(); }
+    if (t.id === 'robust-puxar') return puxarRobust(t);
     if (t.dataset.omie) { t.disabled = true; t.textContent = 'cadastrando…'; return acao({acao: 'omie_cadastrar'}, null, 'Omie conferido'); }
     if (t.id === 'zap-cancelar') { if (confirm('Cancelar o envio da proposta para assinatura? O link que o cliente recebeu deixa de valer e você precisará enviar de novo depois de alterar.')) acao({acao: 'zapsign_cancelar'}, null, 'Envio cancelado: a proposta pode ser alterada'); return; }
     if (t.dataset.ajuste !== undefined) {

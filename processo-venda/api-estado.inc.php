@@ -23,8 +23,19 @@ function pv_robust(string $codigo): array
     $tipo = mb_strtolower($s('tipo'));
     $mes = isset($d['mes_conclusao']) && $d['mes_conclusao'] !== null ? (int)$d['mes_conclusao'] + 1 : 0;   // no Robust o mês conta de zero
     $ano = (int)($d['ano_conclusao'] ?? 0);
+    // construtora/proprietário: o nome do campo varia no Robust, então procura pelos campos que falam disso
+    $vend = ''; $vendCampo = '';
+    $nomeDe = function ($v) use (&$nomeDe): string {
+        if (is_string($v)) return preg_match('/\p{L}{2}/u', $v) && !preg_match('/^https?:/i', $v) ? trim($v) : '';
+        if (!is_array($v)) return '';
+        foreach (['razao_social', 'nome', 'nome_fantasia', 'titulo'] as $k) if (!empty($v[$k]) && is_string($v[$k])) return trim($v[$k]);
+        return array_is_list($v) && $v ? $nomeDe($v[0]) : '';
+    };
+    foreach (['/constru|incorpor/i', '/propriet/i'] as $re) {
+        foreach ((array)$d as $k => $v) if ($vend === '' && preg_match($re, (string)$k) && !preg_match('/_id$|^id_|data|ano|mes|valor|area|status|padrao/i', (string)$k) && ($nm = $nomeDe($v)) !== '') { $vend = mb_substr($nm, 0, 160); $vendCampo = (string)$k; }
+    }
     return ['ok' => true, 'imovel' => [
-        'titulo' => $s('titulo'),
+        'titulo' => $s('titulo'), 'vendedor' => $vend, 'vendedor_campo' => $vendCampo,
         'tipo' => str_contains($tipo, 'apart') ? 'apartamento' : (str_contains($tipo, 'gemin') || str_contains($tipo, 'sobrado') ? 'geminado' : (str_contains($tipo, 'terreno') ? 'terreno' : (str_contains($tipo, 'casa') ? 'casa' : ''))),
         'rua' => $s('endereco_logradouro') ?: $s('endereco'), 'numero' => $s('endereco_numero'), 'bairro' => $s('endereco_bairro'), 'cidade' => $s('endereco_cidade'), 'cep' => Roteiro::digitos($s('endereco_cep')),
         'quartos' => $n('quartos'), 'suites' => $n('suites'), 'vagas' => $n('vagas'), 'm2' => $n('area_privativa') ?: $n('area_util') ?: $n('area_total'),

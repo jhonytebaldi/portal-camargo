@@ -46,6 +46,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $d = ['A1' => Roteiro::digitos((string)($_POST['A1'] ?? '')), 'A3' => (string)$_POST['A3'], 'A4' => (string)$_POST['A4'], 'A8' => (string)$_POST['A8'],
               'A8_revenda' => mb_substr(trim((string)($_POST['A8_revenda'] ?? '')), 0, 160),
               'A7' => ['corretor1' => ['nome' => (string)$u['nome'], 'user_id' => (int)$u['id']], 'diretor1' => ['nome' => pv_diretores()[0], 'user_id' => null], 'diretor2' => ['nome' => pv_diretores()[1], 'user_id' => null]],
+              'V1' => ['nome' => mb_substr(trim((string)($_POST['vendedor'] ?? '')), 0, 160)],
               'V2' => ['rua' => mb_substr(trim((string)($_POST['rua'] ?? '')), 0, 160), 'numero' => mb_substr(trim((string)($_POST['numero'] ?? '')), 0, 20), 'bairro' => mb_substr(trim((string)($_POST['bairro'] ?? '')), 0, 160),
                        'cidade' => in_array($_POST['cidade'] ?? '', Roteiro::CIDADES, true) ? (string)$_POST['cidade'] : '', 'cep' => Roteiro::digitos((string)($_POST['cep'] ?? ''))]];
         if (($v = Roteiro::dinheiro($_POST['valor'] ?? '')) !== null && $v > 0) $d['V4'] = $v;
@@ -57,7 +58,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         try {
             $agora = pv_agora();
             $pdo->prepare('INSERT INTO pv_processos (status, versao, obra, unidade, construtora, pagamento, dados, rev, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-                ->execute(['aberto', 1, $obra, $unidade, '', $pag, json_encode($d, JSON_UNESCAPED_UNICODE), 1, (int)$u['id'], $agora, (int)$u['id'], $agora]);
+                ->execute(['aberto', 1, $obra, $unidade, $d['V1']['nome'], $pag, json_encode($d, JSON_UNESCAPED_UNICODE), 1, (int)$u['id'], $agora, (int)$u['id'], $agora]);
             $id = (int)$pdo->lastInsertId();
             foreach ($comps as $i => [$nome, $cel, $om]) pv_add_comprador($id, $nome, $cel, $i + 1, pv_pre_respostas($om, $nome));
             pv_hist($id, 'abriu', 'Abriu o processo: ' . $obra . ($unidade !== '' ? ', unidade ' . $unidade : '') . ' — ' . Roteiro::PAGAMENTOS[$pag], $u);
@@ -99,7 +100,7 @@ echo pv_css();
     <div class="pv-linha">
       <label class="curto">Código no Robust (opcional)<input name="A1" id="A1" inputmode="numeric" value="<?= $p('A1') ?>" placeholder="1138"></label>
       <button type="button" class="btn sec" id="puxar">Puxar dados</button>
-      <span class="pv-mini" id="puxar-msg" role="status">Serve só para preencher os campos. Não vira o COD da venda.</span>
+      <span class="pv-mini" id="puxar-msg" role="status">Comece por aqui: o código traz endereço, tipo e construtora. Não vira o COD da venda.</span>
     </div>
     <div class="pv-linha">
       <label>Obra<input name="obra" id="obra" required value="<?= $p('obra') ?>" placeholder="Nome do empreendimento"></label>
@@ -115,7 +116,7 @@ echo pv_css();
       <label>Bairro<input name="bairro" id="bairro" value="<?= $p('bairro') ?>"></label>
       <label class="curto">Cidade<select name="cidade" id="cidade"><option value=""></option><?php foreach (Roteiro::CIDADES as $c): ?><option<?= ($_POST['cidade'] ?? 'Joinville') === $c ? ' selected' : '' ?>><?= h($c) ?></option><?php endforeach; ?></select></label>
     </div>
-    <input type="hidden" name="valor" id="valor" value="<?= $p('valor') ?>">
+    <input type="hidden" name="valor" id="valor" value="<?= $p('valor') ?>"><input type="hidden" name="vendedor" id="vendedor" value="<?= $p('vendedor') ?>">
     <?php foreach (['m2', 'vagas', 'quartos', 'suites', 'entrega'] as $k): ?><input type="hidden" name="<?= $k ?>" id="<?= $k ?>" value="<?= $p($k) ?>"><?php endforeach; ?>
     <div class="pv-linha">
       <div class="pv-grupo" role="radiogroup" aria-label="Tipo de imóvel"><span>Tipo de imóvel</span>
@@ -179,6 +180,8 @@ echo pv_css();
   });
   document.getElementById('abertura').addEventListener('submit', function () { setTimeout(() => this.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0); });
   document.querySelectorAll('input[name=A8]').forEach(r => r.onchange = () => { $('revenda-l').hidden = !(r.value === 'sim' && r.checked); });
+  $('A1').addEventListener('change', () => { if ($('A1').value.trim()) $('puxar').click(); });
+  $('A1').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('puxar').click(); } });
   $('puxar').onclick = async () => {
     const msg = $('puxar-msg'), cod = $('A1').value.replace(/\D+/g, '');
     if (!cod) { msg.textContent = 'Digite o código primeiro.'; return; }
@@ -193,7 +196,8 @@ echo pv_css();
       set('m2', i.m2); set('vagas', i.vagas); set('quartos', i.quartos); set('suites', i.suites); set('entrega', i.entrega);
       if (['Joinville', 'Araquari'].includes(i.cidade)) $('cidade').value = i.cidade;
       if (i.tipo) { const r = document.querySelector('input[name=A3][value=' + i.tipo + ']'); if (r) r.checked = true; }
-      msg.textContent = 'Dados copiados do imóvel ' + cod + '. Confira antes de abrir.';
+      set('vendedor', i.vendedor);
+      msg.textContent = 'Dados copiados do imóvel ' + cod + (i.vendedor ? ' (' + i.vendedor + ')' : '') + '. Confira antes de abrir.';
     } catch (e) { msg.textContent = 'Não foi possível consultar agora. Preencha à mão.'; }
   };
 })();
