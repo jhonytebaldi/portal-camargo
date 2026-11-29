@@ -197,7 +197,7 @@ final class CfDrive
     /** id da subpasta $nome dentro de $pai; cria se não existir (a conta do portal precisa ser EDITORA da pasta) */
     public static function garantirPasta(string $pai, string $nome): string
     {
-        $nome = trim(preg_replace('/[\\\/]+/', '-', $nome) ?? ''); if ($nome === '') throw new RuntimeException('Nome de pasta vazio.');
+        $nome = trim(str_replace(['/', '\\'], '-', $nome)); if ($nome === '') throw new RuntimeException('Nome de pasta vazio.');
         $q = sprintf("'%s' in parents and name = '%s' and mimeType = '%s' and trashed = false", addslashes($pai), addslashes($nome), self::PASTA);
         $r = self::api('GET', 'files', ['q' => $q, 'fields' => 'files(id,name)', 'pageSize' => 5, 'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true']);
         if (!empty($r['files'][0]['id'])) return (string)$r['files'][0]['id'];
