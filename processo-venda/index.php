@@ -73,7 +73,7 @@ echo pv_css();
   <div><nav class="pv-trilha"><a href="/">Portal</a> › <b>Processo de Venda</b></nav>
   <h1 class="home-titulo">Processo de Venda</h1>
   <p class="home-sub">Proposta, pré-análise, documentos e protocolo de contrato num lugar só.</p></div>
-  <div class="pv-acoes"><?php if (is_admin($u)): ?><a class="btn sec" href="config.php">Configurações</a><?php endif; ?><?php if (!$novo): ?><a class="btn" href="?novo=1">Novo processo</a><?php endif; ?></div>
+  <div class="pv-acoes"><?php if (is_admin($u)): ?><a class="btn sec" href="configuracoes.php">Configurações</a><?php endif; ?><?php if (!$novo): ?><a class="btn" href="?novo=1">Novo processo</a><?php endif; ?></div>
 </div>
 
 <?php if ($novo): ?>

@@ -1,5 +1,5 @@
 <?php
-/* processo-venda/config.php — configurações do módulo (só admin): contatos do jurídico e do
+/* processo-venda/configuracoes.php — configurações do módulo (só admin): contatos do jurídico e do
    setor interno que recebe cópia, chave da ZapSign e diretores que entram em todo processo novo.
    A chave da ZapSign fica no banco e nunca é mostrada de volta inteira. */
 declare(strict_types=1);
@@ -18,7 +18,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         foreach (['juridico_whatsapp', 'interno_whatsapp'] as $k) pv_config_set($k, Roteiro::digitos($v($k)));
         if ($v('zapsign_token') !== '') pv_config_set('zapsign_token', $v('zapsign_token'));
         if (!empty($_POST['zapsign_apagar'])) pv_config_set('zapsign_token', '');
-        header('Location: config.php?ok=1'); exit;
+        header('Location: configuracoes.php?ok=1'); exit;
     }
 }
 $tok = pv_config('zapsign_token');

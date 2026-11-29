@@ -280,7 +280,7 @@
     let h = '<p class="pv-mini">Esta é a capa do processo (CPV): cada item fica marcado quando o arquivo chega. O cliente envia os dele pelo link; aqui você completa o que faltar.</p>';
     const pend = pendentes();
     if (pend.length) h += '<div class="pv-soma falta pv-conferir"><span><b>' + pend.length + (pend.length > 1 ? ' arquivos aguardam' : ' arquivo aguarda') + ' a sua conferência.</b> Veja cada um grande na tela e confirme se está legível antes de liberar a proposta.</span><button class="btn" id="conferir-docs">Conferir agora</button></div>';
-    if (!E.zapsign_ok) h += '<p class="pv-mini">Assinatura pela ZapSign desligada: falta cadastrar a chave' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    if (!E.zapsign_ok) h += '<p class="pv-mini">Assinatura pela ZapSign desligada: falta cadastrar a chave' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
     for (const c of E.compradores) {
       h += '<section class="pv-card"><h2>' + esc(c.nome) + '</h2>';
       if (c.p12 === 'futuro') h += '<div class="pv-linha pv-form"><label class="curto">Termo de IR: mês em que vai declarar<input type="month" data-termoir="' + c.id + '" value="' + esc((D().termo_ir || {})[c.id] || '') + '"></label><span class="pv-mini">Entra no termo de ciência da declaração de Imposto de Renda.</span></div>';
@@ -290,7 +290,7 @@
       + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a>'
       + (E.drive && E.drive.ok ? '<button class="btn sec" id="drive-copiar">' + (E.drive.copia ? 'Atualizar a cópia no Drive' : 'Copiar o processo para o Drive') + '</button>' : '')
       + (E.drive && E.drive.copia ? '<a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(E.drive.copia.pasta) + '">abrir a pasta</a><span class="pv-mini">última cópia em ' + esc(dataBr(E.drive.copia.em)) + ' por ' + esc(E.drive.copia.por) + '</span>' : '')
-      + (E.drive && !E.drive.ok ? '<span class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</span>' : '') + '</div></section>';
+      + (E.drive && !E.drive.ok ? '<span class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</span>' : '') + '</div></section>';
     return h;
   }
 
@@ -345,7 +345,7 @@
         if (ct.juridico_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.juridico_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp do jurídico</a>';
         if (ct.interno_whatsapp) h += '<a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55' + esc(ct.interno_whatsapp) + '?text=' + encodeURIComponent(txt) + '">WhatsApp interno</a>';
         h += '</div><p class="pv-mini">O e-mail abre pronto, com cópia para o setor interno; anexe os PDFs antes de enviar.</p>';
-      } else h += '<p class="pv-mini">Os contatos do jurídico ainda não foram cadastrados' + (E.admin ? ': <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+      } else h += '<p class="pv-mini">Os contatos do jurídico ainda não foram cadastrados' + (E.admin ? ': <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
     }
     return h;
   }
