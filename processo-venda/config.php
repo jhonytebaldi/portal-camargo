@@ -13,6 +13,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     foreach (['juridico_email', 'interno_email'] as $k) foreach (array_filter(array_map('trim', explode(',', $v($k)))) as $e) if (!filter_var($e, FILTER_VALIDATE_EMAIL)) $erro = "E-mail inválido: $e";
     if ($erro === '') {
         foreach (['juridico_email', 'interno_email', 'diretor1', 'diretor2'] as $k) pv_config_set($k, $v($k));
+        $pasta = $v('drive_pasta'); if (preg_match('#/folders/([A-Za-z0-9_-]{10,})#', $pasta, $m)) $pasta = $m[1];
+        pv_config_set('drive_pasta', preg_match('/^[A-Za-z0-9_-]{10,}$/', $pasta) ? $pasta : '');
         foreach (['juridico_whatsapp', 'interno_whatsapp'] as $k) pv_config_set($k, Roteiro::digitos($v($k)));
         if ($v('zapsign_token') !== '') pv_config_set('zapsign_token', $v('zapsign_token'));
         if (!empty($_POST['zapsign_apagar'])) pv_config_set('zapsign_token', '');
@@ -38,6 +40,10 @@ echo pv_css();
   <p class="pv-mini"><?= $tok !== '' ? 'Chave cadastrada, terminando em <b>…' . h(substr($tok, -4)) . '</b>. Para trocar, cole a nova.' : 'Nenhuma chave cadastrada: os botões de enviar para assinatura ficam desligados.' ?></p>
   <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password" placeholder="<?= $tok !== '' ? 'deixe em branco para manter' : 'cole a chave aqui' ?>"></label>
   <?php if ($tok !== ''): ?><label class="pv-marca-l"><input type="checkbox" name="zapsign_apagar" value="1"> remover a chave</label><?php endif; ?></div>
+  <h2>Cópia no Google Drive</h2>
+  <p class="pv-mini">Pasta onde ficam os processos. O portal cria dentro dela uma pasta por ano e, dentro do ano, uma por cliente. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
+    try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
+  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label></div>
   <h2>Diretores</h2>
   <p class="pv-mini">Entram preenchidos em todo processo novo; dá para trocar dentro de cada processo.</p>
   <div class="pv-linha"><label>Diretor 1<input name="diretor1" value="<?= $val('diretor1', pv_diretores()[0]) ?>"></label><label>Diretor 2<input name="diretor2" value="<?= $val('diretor2', pv_diretores()[1]) ?>"></label></div>

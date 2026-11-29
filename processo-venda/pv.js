@@ -287,7 +287,10 @@
       h += '<ul class="pv-docs">' + c.docs.map(d => itemDoc(d, c.id)).join('') + '</ul></section>';
     }
     h += '<section class="pv-card"><h2>Documentos do processo</h2><ul class="pv-docs">' + E.docs.map(d => itemDoc(d, 0)).join('') + '</ul>'
-      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a></div></section>';
+      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a>'
+      + (E.drive && E.drive.ok ? '<button class="btn sec" id="drive-copiar">' + (E.drive.copia ? 'Atualizar a cópia no Drive' : 'Copiar o processo para o Drive') + '</button>' : '')
+      + (E.drive && E.drive.copia ? '<a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(E.drive.copia.pasta) + '">abrir a pasta</a><span class="pv-mini">última cópia em ' + esc(dataBr(E.drive.copia.em)) + ' por ' + esc(E.drive.copia.por) + '</span>' : '')
+      + (E.drive && !E.drive.ok ? '<span class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="config.php">Configurações</a>.' : ' (peça a um admin).') + '</span>' : '') + '</div></section>';
     return h;
   }
 
@@ -386,6 +389,7 @@
     if (t.dataset.addp) { const p = lerParcelas(); p.push({tipo: t.dataset.addp, qtd: 1, valor: '', venc: '', desc: ''}); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); const ult = app.querySelector('.pv-parc tbody tr:last-child [data-p=valor]'); if (ult) ult.focus(); return; }
     if (t.dataset.delp !== undefined) { const p = lerParcelas(); p.splice(Number(t.dataset.delp), 1); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return; }
     if (t.dataset.ver) { const l = todosArquivos(); return abrirVisor(l, l.findIndex(a => a.id === Number(t.dataset.ver))); }
+    if (t.id === 'drive-copiar') { t.disabled = true; t.textContent = 'Copiando… pode levar um minuto'; return acao({acao: 'drive_copiar'}, null, 'Processo copiado para o Drive'); }
     if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
     if (t.dataset.zap) { if (confirm('Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) { t.disabled = true; t.textContent = 'Enviando…'; acao({acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)}, null, 'Enviado para assinatura'); } return; }
     if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }

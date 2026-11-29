@@ -167,6 +167,38 @@ try {
             }
             pv_json(pv_estado($id, $u));
 
+        case 'drive_copiar':
+            if (pv_config('drive_pasta') === '') pv_json(['ok' => false, 'erro' => 'A pasta dos processos no Drive ainda não foi cadastrada (Configurações).'], 400);
+            require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; require_once __DIR__ . '/lib/Pdfs.php';
+            @set_time_limit(180);
+            $comps = pv_compradores($id); $docs = pv_documentos($id); $d = $proc['dados'];
+            $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $comps));
+            $drv = is_array($d['drive'] ?? null) ? $d['drive'] : ['arquivos' => []];
+            $ano = CfDrive::garantirPasta(pv_config('drive_pasta'), date('Y', strtotime((string)$proc['criado_em'])));
+            $pasta = CfDrive::garantirPasta($ano, mb_strtoupper($nomes) . ' - ' . $proc['obra'] . ($proc['unidade'] !== '' ? ' un ' . $proc['unidade'] : ''));
+            $limpo = fn(string $s) => trim(preg_replace('/[^\p{L}\p{N} ._()-]+/u', ' ', $s) ?? '');
+            $manda = function (string $chave, string $nome, string $mime, string $bytes) use (&$drv, $pasta) { $drv['arquivos'][$chave] = CfDrive::enviarArquivo($pasta, $nome, $mime, $bytes, $drv['arquivos'][$chave] ?? null); };
+            $n = 0;
+            // PDFs montados pelo portal (sempre na versão atual)
+            $manda('pdf_capa', '00 Capa CPV.pdf', 'application/pdf', Pdfs::capa($proc, $comps, $docs)); $n++;
+            $manda('pdf_proposta', '01 Proposta (gerada pelo portal).pdf', 'application/pdf', Pdfs::proposta($proc, $comps, false)); $n++;
+            if (in_array($proc['status'], ['aceito', 'juridico', 'concluido'], true)) { $manda('pdf_protocolo', '02 Protocolo de contrato.pdf', 'application/pdf', Pdfs::protocolo($proc, $comps, false)); $n++; }
+            // arquivos recebidos e não recusados: só os que ainda não foram copiados
+            $rot = [];
+            foreach ($comps as $c) foreach (Roteiro::documentosComprador($proc, $c['resp'], true) as $i) $rot[(int)$c['id']][$i['tipo']] = $i['nome'] . ' - ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']);
+            foreach (Roteiro::documentosProcesso($proc, ['V10' => 'sim'] + $d) as $i) $rot[0][$i['tipo']] = $i['nome'];
+            foreach ($docs as $cid => $porTipo) foreach ($porTipo as $tp => $ls) { $k = 0; foreach ($ls as $x) {
+                if (($x['conferencia'] ?? null) === 'recusado') continue; $k++;
+                if (isset($drv['arquivos']['doc_' . $x['id']])) continue;
+                $arq = pv_data_dir() . '/' . $id . '/' . basename((string)$x['arquivo']); if (!is_file($arq)) continue;
+                $manda('doc_' . $x['id'], $limpo(($rot[$cid][$tp] ?? $tp) . ($k > 1 ? ' ' . $k : '')) . '.' . pathinfo($arq, PATHINFO_EXTENSION), (string)$x['mime'], (string)file_get_contents($arq)); $n++;
+            } }
+            $drv['pasta'] = $pasta; $drv['em'] = pv_agora(); $drv['por'] = (string)$u['nome'];
+            $d['drive'] = $drv;
+            pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+            pv_hist($id, 'drive', "Copiou o processo para o Drive ($n arquivos enviados ou atualizados)", $u);
+            pv_json(pv_estado($id, $u));
+
         case 'aceite':
             $resp = (string)($in['resposta'] ?? ''); $obs = mb_substr(trim((string)($in['obs'] ?? '')), 0, 500);
             if (!isset(Roteiro::ACEITE[$resp])) pv_json(['ok' => false, 'erro' => 'Escolha a resposta do construtor.'], 400);

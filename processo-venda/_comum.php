@@ -231,7 +231,7 @@ function pv_docs_sem_conferir(array $docs): int
 }
 
 /* --------------------------------------------------------- configurações */
-const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2'];
+const PV_CONFIG_CHAVES = ['juridico_email', 'juridico_whatsapp', 'interno_email', 'interno_whatsapp', 'zapsign_token', 'diretor1', 'diretor2', 'drive_pasta'];
 
 function pv_config(string $k, string $padrao = ''): string
 {
@@ -251,7 +251,17 @@ function pv_config_set(string $k, string $v): void
 /** Diretores que entram preenchidos em todo processo novo (o admin troca em Configurações). */
 function pv_diretores(): array
 {
-    return [pv_config('diretor1', 'Jhony Tebaldi'), pv_config('diretor2', 'Guilherme Rodrigues Souza')];
+    return [pv_config('diretor1') ?: pv_nome_no_cadastro('Jhony Tebaldi'), pv_config('diretor2') ?: pv_nome_no_cadastro('Guilherme Rodrigues Souza')];
+}
+
+/** Grafia do cadastro de Pessoas para um nome aproximado: a pessoa cujo nome tem todas as palavras pedidas ("de", "da"… não contam). */
+function pv_nome_no_cadastro(string $aprox): string
+{
+    $norm = fn(string $s) => array_values(array_diff(preg_split('/\s+/', pv_chave_obra($s)) ?: [], ['DE', 'DA', 'DO', 'DOS', 'DAS', 'E', '']));
+    $quer = $norm($aprox); $achados = [];
+    foreach (pv_pessoas() as $nome) if (!array_diff($quer, $norm($nome))) $achados[] = $nome;
+    usort($achados, fn($a, $b) => mb_strlen($a) <=> mb_strlen($b));
+    return $achados[0] ?? $aprox;
 }
 
 /**
@@ -305,7 +315,8 @@ function pv_enviar_arquivo(array $doc, bool $baixar = false): never
 function pv_css(): string
 {
     $f = __DIR__ . '/pv.css';
-    return '<link rel="stylesheet" href="/processo-venda/pv.css?v=' . (@filemtime($f) ?: 1) . '">';
+    return '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">'
+         . '<link rel="stylesheet" href="/processo-venda/pv.css?v=' . (@filemtime($f) ?: 1) . '">';
 }
 
 function pv_status_rotulo(string $s): string

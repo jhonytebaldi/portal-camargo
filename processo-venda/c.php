@@ -27,8 +27,9 @@ $v = @filemtime(__DIR__ . '/c.js') ?: 1;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#29338a">
+<meta name="theme-color" content="#2a4797">
 <title>Seus dados para a proposta — Imobiliária Camargo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/processo-venda/c.css?v=<?= @filemtime(__DIR__ . '/c.css') ?: 1 ?>">
 </head><body>
 <header class="topo">
