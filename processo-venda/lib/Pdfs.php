@@ -14,6 +14,12 @@ final class Pdfs
 {
     private const N = 'Helvetica', B = 'Helvetica-Bold';
     private const CINZA = [0.93, 0.93, 0.95];
+    /** Cor de fundo de cada documento (tons claros, que imprimem bem em preto e branco). */
+    public const CORES = ['proposta' => [0.84, 0.90, 0.98], 'pre_analise' => [0.85, 0.94, 0.86], 'protocolo' => [0.91, 0.87, 0.97], 'capa' => [1.00, 0.93, 0.62], 'termo' => [0.80, 0.93, 0.93]];   // azul, verde, lilás, amarelo, turquesa (sem vermelho, a pedido do Jhony)
+    /** '' = tudo cinza (como era) · 'A' = faixa colorida no título · 'B' = etiquetas e cabeçalhos de tabela coloridos · 'C' = os dois */
+    public static string $tema = 'C';
+    private static string $doc = '';
+    private static function corAreas(): array { return in_array(self::$tema, ['B', 'C'], true) && isset(self::CORES[self::$doc]) ? self::CORES[self::$doc] : self::CINZA; }
 
     private static function novo(): Pdf
     {
@@ -26,6 +32,7 @@ final class Pdfs
     private static function cabecalho(Pdf $p, string $titulo, string $sub = '', bool $rascunho = false): void
     {
         $logo = dirname(__DIR__) . '/logo.jpg'; $y0 = $p->y();
+        if (in_array(self::$tema, ['A', 'C'], true) && isset(self::CORES[self::$doc])) $p->retangulo($p->margemEsq + 126, $y0, $p->larguraUtil() - 126, $sub !== '' ? 40 : 30, self::CORES[self::$doc], 0);
         if (is_file($logo)) { $p->imagemJpeg($logo, 118, 'E'); }
         $p->setY($y0 + 6);
         $x = $p->margemEsq + 130; $w = $p->larguraUtil() - 130;
@@ -96,7 +103,7 @@ final class Pdfs
         $y0 = $p->y(); $lado = 52;
         $f($p->margemEsq + $lado, $p->larguraUtil() - $lado);
         $h = $p->y() - $y0;
-        $p->retangulo($p->margemEsq, $y0, $lado, $h, self::CINZA);
+        $p->retangulo($p->margemEsq, $y0, $lado, $h, self::corAreas());
         $ls = self::quebra($p, $nome, self::B, 7.5, $lado - 6); $yy = $y0 + ($h - count($ls) * 9) / 2;
         foreach ($ls as $l) { $p->textoEm($p->margemEsq + ($lado - $p->largura($l, self::B, 7.5)) / 2, $yy, $l, self::B, 7.5); $yy += 9; }
         $p->espaco(7);
@@ -108,7 +115,7 @@ final class Pdfs
         $x0 = $p->margemEsq; $w = $p->larguraUtil(); $soma = array_sum(array_column($cols, 1));
         $desenha = function (array $vals, bool $cab) use ($p, $cols, $x0, $w, $soma, $t, $alt) {
             $p->garantir($alt); $y = $p->y(); $x = $x0;
-            $p->retangulo($x0, $y, $w, $alt, $cab ? self::CINZA : null);
+            $p->retangulo($x0, $y, $w, $alt, $cab ? self::corAreas() : null);
             foreach ($cols as $i => [$tit, $fr, $al]) {
                 $cw = $w * $fr / $soma; if ($i > 0) $p->reta($x, $y, $x, $y + $alt, 0.4);
                 $f = $cab ? self::B : self::N; $txt = self::cabe($p, (string)($vals[$i] ?? ''), $f, $t, $cw - 8); $tw = $p->largura($txt, $f, $t);
@@ -158,6 +165,7 @@ final class Pdfs
     /* ------------------------------------------------------------ proposta */
     public static function proposta(array $proc, array $comps, bool $rascunho): string
     {
+        self::$doc = 'proposta';
         $d = $proc['dados']; $p = self::novo();
         self::cabecalho($p, 'INSTRUMENTO PARTICULAR DE PRÉ CONTRATO PARA COMPRA E VENDA DE BEM IMÓVEL', 'Proposta nº ' . $proc['id'] . ((int)$proc['versao'] > 1 ? ' — versão ' . $proc['versao'] : ''), $rascunho);
 
@@ -238,6 +246,7 @@ final class Pdfs
     /* --------------------------------------------------------- pré-análise */
     public static function preAnalise(array $proc, array $c): string
     {
+        self::$doc = 'pre_analise';
         $d = $proc['dados']; $r = $c['resp']; $p = self::novo();
         $nome = Roteiro::nomeComprador($r, (string)$c['nome']);
         self::cabecalho($p, 'FICHA DE PRÉ-ANÁLISE DE CRÉDITO', 'Proposta nº ' . $proc['id'] . ' — ' . $proc['obra'] . ($proc['unidade'] !== '' ? ', unidade ' . $proc['unidade'] : ''), empty($c['concluido_em']));
@@ -290,6 +299,7 @@ final class Pdfs
     /* ----------------------------------------------------------- protocolo */
     public static function protocolo(array $proc, array $comps, bool $rascunho): string
     {
+        self::$doc = 'protocolo';
         $d = $proc['dados']; $R = (array)($d['R'] ?? []); $im = (array)($d['V2'] ?? []); $p = self::novo();
         self::cabecalho($p, 'PROTOCOLO DE PEDIDO DE CONTRATO', 'Processo nº ' . $proc['id'], $rascunho);
         $x = $p->margemEsq; $w = $p->larguraUtil(); $a = 17; $t = 9;
@@ -343,6 +353,7 @@ final class Pdfs
 
     public static function termoQuitacao(array $proc, array $c): string
     {
+        self::$doc = 'termo';
         $r = $c['resp']; $nome = mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])); $cpf = Roteiro::fmtDoc((string)($r['C1'] ?? ''));
         return self::termo('TERMO DE QUITAÇÃO DE RESTRIÇÃO', [[
             ['Eu, ', false], [$nome, true], [', devidamente inscrito(a) no CPF sob nº ', false], [$cpf, true], [', ' . (($r['C4'] ?? '') === 'cnh' ? 'CNH' : 'RG') . ' nº ', false], [(string)($r['C4_num'] ?? '____________'), true],
@@ -352,6 +363,7 @@ final class Pdfs
 
     public static function termoIr(array $proc, array $c): string
     {
+        self::$doc = 'termo';
         $r = $c['resp']; $nome = mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])); $cpf = Roteiro::fmtDoc((string)($r['C1'] ?? ''));
         $ym = (string)($proc['dados']['termo_ir'][(int)$c['id']] ?? '');
         $periodo = $ym !== '' ? Roteiro::mesAno($ym) : '____________/______';
@@ -369,6 +381,7 @@ final class Pdfs
     /* ------------------------------------------------------------ capa CPV */
     public static function capa(array $proc, array $comps, array $docs): string
     {
+        self::$doc = 'capa';
         $d = $proc['dados']; $eq = (array)($d['A7'] ?? []); $R = (array)($d['R'] ?? []); $p = self::novo();
         self::cabecalho($p, 'CPV — CONTROLE PROCESSO DE VENDA', 'Processo nº ' . $proc['id']);
         $x = $p->margemEsq; $w = $p->larguraUtil(); $a = 16; $t = 8.8;
