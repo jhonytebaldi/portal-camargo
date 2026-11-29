@@ -25,6 +25,7 @@ table.grid th{background:var(--soft)}
 .pv-vazio{text-align:center;padding:36px 20px}
 .pv-form fieldset{border:0;border-top:1px solid var(--line);margin:14px 0 0;padding:12px 0 0}
 .pv-form legend{font-weight:700;font-size:14px;padding:0 8px 0 0}
+.pv-top .home-sub a{color:#fff;text-decoration:underline}
 .pv-linha{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin:10px 0}
 .pv-linha>.btn,.pv-linha>button.btn{margin-top:24px}.pv-linha>.pv-mini{margin-top:36px}.pv-linha>.pv-marca-l{margin-top:34px}
 .pv-linha>label,.pv-linha>span>label{flex:1 1 200px;display:block;font-size:13px;font-weight:600;color:var(--mute)}
