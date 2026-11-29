@@ -182,7 +182,7 @@ final class Pdfs
         self::bloco($p, 'VENDEDOR', function ($x, $w) use ($p, $v) {
             self::linhaForm($p, [['Nome:', mb_strtoupper((string)($v['nome'] ?? '')), 1.8], ['CPF/CNPJ:', Roteiro::fmtDoc((string)($v['cnpj'] ?? '')), 1]], $x, $w);
             self::linhaForm($p, [['E-mail:', (string)($v['email'] ?? ''), 1.8], ['Celular:', Roteiro::fmtFone((string)($v['celular'] ?? '')), 1]], $x, $w);
-            self::linhaForm($p, [['Endereço:', mb_strtoupper((string)($v['endereco'] ?? '')), 1.8], ['Bairro:', mb_strtoupper((string)($v['bairro'] ?? '')), 1]], $x, $w);
+            self::linhaForm($p, [['Endereço:', mb_strtoupper(trim((string)($v['endereco'] ?? '') . ((string)($v['numero'] ?? '') !== '' ? ', ' . $v['numero'] : ''))), 1.8], ['Bairro:', mb_strtoupper((string)($v['bairro'] ?? '')), 1]], $x, $w);
             self::linhaForm($p, [['Cidade:', mb_strtoupper((string)($v['cidade'] ?? '')), 1.3], ['Estado:', mb_strtoupper((string)($v['uf'] ?? '')), 0.5], ['CEP:', preg_replace('/(\d{5})(\d{3})/', '$1-$2', (string)($v['cep'] ?? '')), 0.8]], $x, $w);
         }, 4);
         $im = (array)($d['V2'] ?? []); $v3 = (array)($d['V3'] ?? []);

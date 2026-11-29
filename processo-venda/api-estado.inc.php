@@ -63,6 +63,7 @@ function pv_estado(int $id, array $u): array
             'docs' => $lista, 'faltam' => count($r['faltam']), 'respostas' => $respostas,
             'conferido' => !empty(($d['V11'] ?? [])[(int)$c['id']]),
             'p12' => $c['resp']['P12'] ?? '', 'pj' => strlen((string)($c['resp']['C1'] ?? '')) === 14,
+            'omie' => ['codigo' => (string)($c['resp']['X_omie_doc'] ?? ($c['resp']['C1'] ?? '')) === (string)($c['resp']['C1'] ?? '') ? (int)($c['resp']['X_omie_codigo'] ?? 0) : 0, 'msg' => (string)($c['resp']['X_omie_msg'] ?? ''), 'erro' => (string)($c['resp']['X_omie_erro'] ?? '')],
         ];
     }
     $docsProc = array_map(function ($i) use ($docs, $view) { $i['enviados'] = array_map($view, $docs[0][$i['tipo']] ?? []); return $i; }, Roteiro::documentosProcesso($proc, $d));
@@ -100,7 +101,7 @@ function pv_limpar_patch(array $p, array $d): array
         $d[$k] = is_array($d[$k] ?? null) ? $d[$k] : [];
         foreach ($campos as $c => $f) if (array_key_exists($c, $p[$k])) $d[$k][$c] = $f($p[$k][$c]);
     };
-    $grupo('V1', ['nome' => $txt, 'cnpj' => fn($v) => Roteiro::digitos((string)$v), 'endereco' => fn($v) => $txt($v, 200), 'bairro' => $txt, 'cidade' => $txt, 'uf' => fn($v) => mb_strtoupper($txt($v, 2)), 'cep' => fn($v) => Roteiro::digitos((string)$v), 'email' => $txt, 'celular' => fn($v) => Roteiro::digitos((string)$v)]);
+    $grupo('V1', ['nome' => $txt, 'omie' => fn($v) => (int)$v ?: '', 'numero' => fn($v) => $txt($v, 20), 'cnpj' => fn($v) => Roteiro::digitos((string)$v), 'endereco' => fn($v) => $txt($v, 200), 'bairro' => $txt, 'cidade' => $txt, 'uf' => fn($v) => mb_strtoupper($txt($v, 2)), 'cep' => fn($v) => Roteiro::digitos((string)$v), 'email' => $txt, 'celular' => fn($v) => Roteiro::digitos((string)$v)]);
     $grupo('V2', ['cep' => fn($v) => Roteiro::digitos((string)$v), 'rua' => $txt, 'numero' => fn($v) => $txt($v, 20), 'bairro' => $txt, 'cidade' => fn($v) => $em($v, Roteiro::CIDADES)]);
     $grupo('V3', ['iptu' => $txt, 'matricula' => $txt, 'cartorio' => $txt]);
     $sim = ['imovel' => $din, 'renda' => $din, 'financiado' => $din, 'prestacao' => $din];

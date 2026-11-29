@@ -22,6 +22,7 @@ echo pv_css();
 <div id="pv" class="pv-app"><p class="pv-mini">Carregando…</p></div>
 <script>window.PVC = <?= str_replace('</', '<\\/', json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>;</script>
 <script src="/processo-venda/qrcode.js?v=1"></script>
+<script src="/processo-venda/pv-util.js?v=<?= @filemtime(__DIR__ . '/pv-util.js') ?: 1 ?>"></script>
 <script src="/processo-venda/pv-foto.js?v=<?= @filemtime(__DIR__ . '/pv-foto.js') ?: 1 ?>"></script>
 <script src="/processo-venda/pv.js?v=<?= @filemtime(__DIR__ . '/pv.js') ?: 1 ?>"></script>
 <?php portal_footer();

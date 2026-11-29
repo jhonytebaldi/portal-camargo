@@ -65,12 +65,13 @@ try {
 
         case 'add_comprador':
             if (pv_proposta_enviada($proc)) pv_json(['ok' => false, 'erro' => PV_MSG_TRAVADA], 409);
-            $nome = mb_substr(trim((string)($in['nome'] ?? '')), 0, 160); $cel = Roteiro::digitos((string)($in['celular'] ?? ''));
-            if (mb_strlen($nome) < 3) pv_json(['ok' => false, 'erro' => 'Digite o nome completo do comprador.'], 400);
+            $cel = Roteiro::digitos((string)($in['celular'] ?? ''));
+            [$nome, $en] = pv_nome_comprador((string)($in['nome'] ?? ''));
+            if ($en) pv_json(['ok' => false, 'erro' => $en], 400);
             if (strlen($cel) < 10 || strlen($cel) > 11) pv_json(['ok' => false, 'erro' => 'Digite o celular com DDD.'], 400);
             $n = count(pv_compradores($id));
             if ($n >= 6) pv_json(['ok' => false, 'erro' => 'Limite de 6 compradores por processo.'], 400);
-            pv_add_comprador($id, $nome, $cel, $n + 1);
+            pv_add_comprador($id, $nome, $cel, $n + 1, pv_pre_respostas($in['omie'] ?? null, $nome));
             pv_hist($id, 'comprador', 'Incluiu o comprador ' . $nome, $u);
             pv_json(pv_estado($id, $u));
 
@@ -108,6 +109,7 @@ try {
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
             pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome'], 'ok');
             pv_drive_agendar($id);
+            if (!$cid && $tp === 'contrato') pv_omie_agendar($id);          // contrato assinado: os compradores que faltam entram no Omie
             pv_json(pv_estado($id, $u));
 
         case 'apagar_doc':
@@ -185,6 +187,11 @@ try {
             }
             pv_json(pv_estado($id, $u));
 
+        case 'omie_cadastrar':                     // "tentar de novo" do cadastro dos compradores no Omie
+            if (!pv_omie_carregar()) pv_json(['ok' => false, 'erro' => 'O Omie não está configurado neste portal.'], 400);
+            [$nv, $ja, $er] = pv_omie_cadastrar_compradores($id);
+            pv_json(['aviso' => $er ? 'Ainda houve erro em ' . $er . ' cadastro(s): veja no cartão do comprador.' : ''] + pv_estado($id, $u));
+
         case 'drive_copiar':                       // "tentar de novo": roda agora e mostra o erro, se houver
             if (pv_config('drive_pasta') === '') pv_json(['ok' => false, 'erro' => 'A pasta dos processos no Drive ainda não foi cadastrada (Configurações).'], 400);
             if (!pv_drive_ativo($proc)) pv_json(['ok' => false, 'erro' => 'A cópia no Drive começa quando o construtor aceita a proposta.'], 400);
@@ -199,6 +206,7 @@ try {
             pv_gravar($proc, (int)($in['rev'] ?? 0), $proc['dados'], $u, ['status' => 'concluido']);
             pv_hist($id, 'concluiu', 'Processo concluído', $u);
             pv_drive_agendar($id);
+            pv_omie_agendar($id);
             pv_json(pv_estado($id, $u));
 
         case 'zapsign_cancelar':
@@ -217,6 +225,12 @@ try {
         case 'aceite':
             $resp = (string)($in['resposta'] ?? ''); $obs = mb_substr(trim((string)($in['obs'] ?? '')), 0, 500);
             if (!isset(Roteiro::ACEITE[$resp])) pv_json(['ok' => false, 'erro' => 'Escolha a resposta do construtor.'], 400);
+            if ($proc['status'] !== 'aberto') pv_json(['ok' => false, 'erro' => 'A resposta do construtor para esta versão já foi registrada (' . pv_status_rotulo($proc['status']) . ').'], 409);
+            if ($resp === 'aceita' && empty($in['ciente'])) {
+                $cmp = pv_compradores($id); $dcs = pv_documentos($id);
+                $blq = array_values(array_filter(Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $cmp), pv_docs_tipos($dcs), pv_docs_sem_conferir($dcs)), fn($c) => $c['nivel'] === 'bloqueia'));
+                if ($blq) pv_json(['ok' => false, 'confirmar' => true, 'erro' => 'A proposta ainda tem ' . count($blq) . ' pendência' . (count($blq) > 1 ? 's' : '') . ' que bloqueia' . (count($blq) > 1 ? 'm' : '') . ' a assinatura: ' . implode(' ', array_map(fn($c) => $c['msg'], array_slice($blq, 0, 3)))], 409);
+            }
             if ($resp === 'recusada' && $obs === '') pv_json(['ok' => false, 'erro' => 'Escreva o motivo da recusa.'], 400);
             $d = $proc['dados']; $col = [];
             $d['aceites'] = is_array($d['aceites'] ?? null) ? $d['aceites'] : [];

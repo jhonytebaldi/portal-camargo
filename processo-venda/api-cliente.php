@@ -30,6 +30,8 @@ if (($_GET['por'] ?? '') === 'corretor') {
     $corretor = current_user();
     if (!$corretor || !user_has_tool('processo-venda', $corretor) || !pv_pode($corretor, $proc)) pv_json(['ok' => false, 'erro' => 'Entre no portal para preencher pelo cliente.'], 403);
 }
+// processo longo (obra na planta): o link se renova sozinho a cada uso, para não vencer no meio do caminho
+if (strtotime((string)$c['token_expira']) < time() + 15 * 86400) db()->prepare('UPDATE pv_compradores SET token_expira = ? WHERE id = ?')->execute([date('Y-m-d H:i:s', time() + PV_TOKEN_DIAS * 86400), (int)$c['id']]);
 $quem = $corretor ? (string)$corretor['nome'] : 'cliente';
 // o processo mudou (ex.: à vista virou financiamento) e apareceram perguntas novas: o roteiro volta a ficar aberto
 if (!empty($c['concluido_em'])) {

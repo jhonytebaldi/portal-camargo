@@ -7,7 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 $u = require_tool('processo-venda');
-$erro = '';
+$erro = ''; $duplicado = 0;
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_check();
@@ -16,10 +16,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $pag = (string)($_POST['pagamento'] ?? '');
     $comps = [];
     foreach ((array)($_POST['c_nome'] ?? []) as $i => $nome) {
-        $nome = mb_substr(trim((string)$nome), 0, 160); $cel = Roteiro::digitos((string)($_POST['c_cel'][$i] ?? ''));
-        if ($nome === '' && $cel === '') continue;
-        if (mb_strlen($nome) < 3 || strlen($cel) < 10 || strlen($cel) > 11) { $erro = 'Cada comprador precisa de nome completo e celular com DDD.'; break; }
-        $comps[] = [$nome, $cel];
+        $cel = Roteiro::digitos((string)($_POST['c_cel'][$i] ?? ''));
+        if (trim((string)$nome) === '' && $cel === '') continue;
+        [$nome, $en] = pv_nome_comprador((string)$nome);
+        if ($en) { $erro = 'Comprador ' . ($i + 1) . ': ' . $en; break; }
+        if (strlen($cel) < 10 || strlen($cel) > 11) { $erro = 'Comprador ' . ($i + 1) . ': digite o celular com DDD.'; break; }
+        $comps[] = [$nome, $cel, json_decode((string)($_POST['c_omie'][$i] ?? ''), true)];
     }
     if ($erro === '' && $obra === '') $erro = 'Diga qual é a obra.';
     if ($erro === '' && !isset(Roteiro::PAGAMENTOS[$pag])) $erro = 'Escolha como o cliente vai pagar.';
@@ -28,6 +30,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($erro === '' && !in_array($_POST['A8'] ?? '', ['sim', 'nao'], true)) $erro = 'Responda se tem carro na negociação.';
     if ($erro === '' && !$comps) $erro = 'Inclua ao menos um comprador.';
     if ($erro === '' && count($comps) > 6) $erro = 'Limite de 6 compradores por processo.';
+    // clique duplo ou processo repetido: mesmo primeiro comprador na mesma obra, ainda em aberto
+    if ($erro === '' && empty($_POST['mesmo_assim'])) {
+        $st = db()->prepare("SELECT p.id, p.unidade, p.criado_em, p.criado_por FROM pv_processos p JOIN pv_compradores c ON c.processo_id = p.id AND c.ordem = 1
+                             WHERE p.status NOT IN ('cancelado','recusado','concluido') AND p.obra = ? AND c.nome = ? ORDER BY p.id DESC LIMIT 1");
+        $st->execute([$obra, $comps[0][0]]);
+        if ($dup = $st->fetch()) {
+            if ((int)$dup['criado_por'] === (int)$u['id'] && strtotime((string)$dup['criado_em']) > time() - 120) { header('Location: /processo-venda/processo.php?id=' . (int)$dup['id']); exit; }   // clique duplo: abre o que acabou de ser criado
+            $duplicado = (int)$dup['id'];
+            $erro = 'Já existe o processo #' . $duplicado . ' em aberto para ' . $comps[0][0] . ' nesta obra' . ($dup['unidade'] !== '' ? ' (unidade ' . $dup['unidade'] . ')' : '') . '.';
+        }
+    }
     if ($erro === '') {
         $pdo = db();
         $d = ['A1' => Roteiro::digitos((string)($_POST['A1'] ?? '')), 'A3' => (string)$_POST['A3'], 'A4' => (string)$_POST['A4'], 'A8' => (string)$_POST['A8'],
@@ -46,7 +59,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $pdo->prepare('INSERT INTO pv_processos (status, versao, obra, unidade, construtora, pagamento, dados, rev, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute(['aberto', 1, $obra, $unidade, '', $pag, json_encode($d, JSON_UNESCAPED_UNICODE), 1, (int)$u['id'], $agora, (int)$u['id'], $agora]);
             $id = (int)$pdo->lastInsertId();
-            foreach ($comps as $i => [$nome, $cel]) pv_add_comprador($id, $nome, $cel, $i + 1);
+            foreach ($comps as $i => [$nome, $cel, $om]) pv_add_comprador($id, $nome, $cel, $i + 1, pv_pre_respostas($om, $nome));
             pv_hist($id, 'abriu', 'Abriu o processo: ' . $obra . ($unidade !== '' ? ', unidade ' . $unidade : '') . ' — ' . Roteiro::PAGAMENTOS[$pag], $u);
             $pdo->commit();
         } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
@@ -80,7 +93,7 @@ echo pv_css();
 <form method="post" class="pv-card pv-form" id="abertura" autocomplete="off">
   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
   <h2>Novo processo</h2>
-  <?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?></div><?php endif; ?>
+  <?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?><?php if ($duplicado): ?> <a href="processo.php?id=<?= $duplicado ?>">Abrir o processo #<?= $duplicado ?></a> ou <button class="pv-link" name="mesmo_assim" value="1">criar outro mesmo assim</button>.<?php endif; ?></div><?php endif; ?>
 
   <fieldset><legend>Imóvel</legend>
     <div class="pv-linha">
@@ -93,12 +106,16 @@ echo pv_css();
       <label class="curto">Unidade<input name="unidade" value="<?= $p('unidade') ?>" placeholder="02"></label>
     </div>
     <div class="pv-linha">
+      <label class="curto">CEP do imóvel<input name="cep" id="cep" inputmode="numeric" value="<?= $p('cep') ?>" placeholder="00000-000"></label>
+      <span class="pv-mini" id="cep-msg" role="status">Digite o CEP e o endereço vem preenchido.</span>
+    </div>
+    <div class="pv-linha">
       <label>Rua<input name="rua" id="rua" value="<?= $p('rua') ?>"></label>
       <label class="curto">Número<input name="numero" id="numero" value="<?= $p('numero') ?>"></label>
       <label>Bairro<input name="bairro" id="bairro" value="<?= $p('bairro') ?>"></label>
       <label class="curto">Cidade<select name="cidade" id="cidade"><option value=""></option><?php foreach (Roteiro::CIDADES as $c): ?><option<?= ($_POST['cidade'] ?? 'Joinville') === $c ? ' selected' : '' ?>><?= h($c) ?></option><?php endforeach; ?></select></label>
     </div>
-    <input type="hidden" name="cep" id="cep" value="<?= $p('cep') ?>"><input type="hidden" name="valor" id="valor" value="<?= $p('valor') ?>">
+    <input type="hidden" name="valor" id="valor" value="<?= $p('valor') ?>">
     <?php foreach (['m2', 'vagas', 'quartos', 'suites', 'entrega'] as $k): ?><input type="hidden" name="<?= $k ?>" id="<?= $k ?>" value="<?= $p($k) ?>"><?php endforeach; ?>
     <div class="pv-linha">
       <div class="pv-grupo" role="radiogroup" aria-label="Tipo de imóvel"><span>Tipo de imóvel</span>
@@ -120,10 +137,10 @@ echo pv_css();
   </fieldset>
 
   <fieldset><legend>Compradores</legend>
-    <p class="pv-mini">Nome completo e celular de cada um. Cada comprador recebe o próprio QR code para preencher os dados no celular dele.</p>
+    <p class="pv-mini">Nome completo e celular de cada um. Quem já é cliente aparece enquanto você digita: escolha para trazer CPF e endereço do Omie já preenchidos. Cada comprador recebe o próprio QR code.</p>
     <div id="comps">
       <?php $nomes = (array)($_POST['c_nome'] ?? ['']); foreach ($nomes as $i => $n): ?>
-      <div class="pv-linha comp"><label>Nome completo<input name="c_nome[]" value="<?= h((string)$n) ?>"<?= $i === 0 ? ' required' : '' ?>></label>
+      <div class="pv-linha comp"><input type="hidden" name="c_omie[]" value="<?= h((string)($_POST['c_omie'][$i] ?? '')) ?>"><label>Nome completo<input name="c_nome[]" value="<?= h((string)$n) ?>"<?= $i === 0 ? ' required' : '' ?>></label>
         <label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" value="<?= h((string)($_POST['c_cel'][$i] ?? '')) ?>" placeholder="(47) 90000-0000"<?= $i === 0 ? ' required' : '' ?>></label></div>
       <?php endforeach; ?>
     </div>
@@ -132,6 +149,7 @@ echo pv_css();
 
   <div class="pv-acoes"><a href="/processo-venda/" class="btn sec">Cancelar</a><button class="btn">Abrir processo e gerar os QR codes</button></div>
 </form>
+<script src="/processo-venda/pv-util.js?v=<?= @filemtime(__DIR__ . '/pv-util.js') ?: 1 ?>"></script>
 <script>
 (function () {
   const $ = id => document.getElementById(id), csrf = <?= json_encode(csrf_token()) ?>;
@@ -140,9 +158,26 @@ echo pv_css();
   $('mais').onclick = () => {
     if (document.querySelectorAll('#comps .comp').length >= 6) return;
     const d = document.createElement('div'); d.className = 'pv-linha comp';
-    d.innerHTML = '<label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" placeholder="(47) 90000-0000"></label>';
-    $('comps').appendChild(d); d.querySelector('input').focus();
+    d.innerHTML = '<input type="hidden" name="c_omie[]"><label>Nome completo<input name="c_nome[]"></label><label class="curto">Celular<input name="c_cel[]" type="tel" inputmode="tel" placeholder="(47) 90000-0000"></label>';
+    $('comps').appendChild(d); ligarComp(d); d.querySelector('input[name="c_nome[]"]').focus();
   };
+  function ligarComp(linha) {
+    const nome = linha.querySelector('input[name="c_nome[]"]'), oculto = linha.querySelector('input[name="c_omie[]"]'), cel = linha.querySelector('input[name="c_cel[]"]');
+    nome.addEventListener('input', () => { oculto.value = ''; });          // mudou o nome à mão: deixa de valer o cadastro escolhido
+    PVU.omie(nome, {csrf, aoEscolher: c => { oculto.value = JSON.stringify(c); if (!cel.value && c.celular) cel.value = fone(c.celular); let m = linha.querySelector('.pv-omie'); if (!m) { m = document.createElement('p'); m.className = 'pv-omie ok'; linha.appendChild(m); } m.textContent = 'Cadastro do Omie: ' + PVU.fmtDoc(c.doc) + (c.rua ? ' · ' + c.rua + (c.numero ? ', ' + c.numero : '') + (c.cidade ? ' · ' + c.cidade : '') : ''); }});
+  }
+  document.querySelectorAll('#comps .comp').forEach(ligarComp);
+  $('cep').addEventListener('input', async function () {
+    const d = this.value.replace(/\D+/g, '').slice(0, 8); this.value = d.replace(/^(\d{5})(\d)/, '$1-$2');
+    if (d.length !== 8) return;
+    const e = await PVU.cep(d), msg = $('cep-msg');
+    if (e === null) { msg.textContent = 'CEP não encontrado. Confira ou preencha o endereço à mão.'; return; }
+    if (!e) { msg.textContent = 'Não foi possível buscar o CEP agora. Preencha o endereço à mão.'; return; }
+    $('rua').value = e.rua; $('bairro').value = e.bairro;
+    if (['Joinville', 'Araquari'].includes(e.cidade)) { $('cidade').value = e.cidade; msg.textContent = 'Endereço preenchido pelo CEP. Falta o número.'; $('numero').focus(); }
+    else msg.textContent = 'Este CEP é de ' + e.cidade + '/' + e.uf + '. A Camargo atende só Joinville e Araquari: confira o CEP.';
+  });
+  document.getElementById('abertura').addEventListener('submit', function () { setTimeout(() => this.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0); });
   document.querySelectorAll('input[name=A8]').forEach(r => r.onchange = () => { $('revenda-l').hidden = !(r.value === 'sim' && r.checked); });
   $('puxar').onclick = async () => {
     const msg = $('puxar-msg'), cod = $('A1').value.replace(/\D+/g, '');
@@ -154,7 +189,7 @@ echo pv_css();
       if (!j.ok) { msg.textContent = j.erro; return; }
       const i = j.imovel, set = (id, v) => { if (v !== null && v !== undefined && v !== '' && $(id)) $(id).value = v; };
       if (!$('obra').value) set('obra', i.titulo);
-      set('rua', i.rua); set('numero', i.numero); set('bairro', i.bairro); set('cep', i.cep); set('valor', i.valor);
+      set('rua', i.rua); set('numero', i.numero); set('bairro', i.bairro); set('cep', (i.cep || '').replace(/^(\d{5})(\d{3})$/, '$1-$2')); set('valor', i.valor);
       set('m2', i.m2); set('vagas', i.vagas); set('quartos', i.quartos); set('suites', i.suites); set('entrega', i.entrega);
       if (['Joinville', 'Araquari'].includes(i.cidade)) $('cidade').value = i.cidade;
       if (i.tipo) { const r = document.querySelector('input[name=A3][value=' + i.tipo + ']'); if (r) r.checked = true; }

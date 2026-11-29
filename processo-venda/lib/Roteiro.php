@@ -54,9 +54,9 @@ final class Roteiro
         return [
             // ---------- dados pessoais ----------
             ['id' => 'C1', 'bloco' => 'pessoal', 'tipo' => 'doc', 'titulo' => 'Qual é o seu CPF ou CNPJ?', 'ajuda' => 'Se a compra for no nome de uma empresa, digite o CNPJ.', 'obrig' => true],
-            ['id' => 'C2', 'bloco' => 'pessoal', 'tipo' => 'texto', 'titulo' => 'Qual é o seu nome completo?', 'ajuda' => 'Escreva igual ao seu documento, sem abreviar.', 'obrig' => true, 'se' => $pf],
+            ['id' => 'C2', 'bloco' => 'pessoal', 'tipo' => 'nome', 'titulo' => 'Qual é o seu nome completo?', 'ajuda' => 'Escreva igual ao seu documento, sem abreviar.', 'obrig' => true, 'se' => $pf],
             ['id' => 'J2', 'bloco' => 'pessoal', 'tipo' => 'texto', 'titulo' => 'Qual é a razão social da empresa?', 'ajuda' => 'Como está no cartão do CNPJ.', 'obrig' => true, 'se' => ['_pj' => [true]]],
-            ['id' => 'J3', 'bloco' => 'pessoal', 'tipo' => 'texto', 'titulo' => 'Quem assina pela empresa?', 'ajuda' => 'Nome completo do sócio ou representante que vai assinar.', 'obrig' => true, 'se' => ['_pj' => [true]]],
+            ['id' => 'J3', 'bloco' => 'pessoal', 'tipo' => 'nome', 'titulo' => 'Quem assina pela empresa?', 'ajuda' => 'Nome completo do sócio ou representante que vai assinar.', 'obrig' => true, 'se' => ['_pj' => [true]]],
             ['id' => 'J4', 'bloco' => 'pessoal', 'tipo' => 'doc', 'so' => 'cpf', 'titulo' => 'Qual é o CPF de quem assina?', 'obrig' => true, 'se' => ['_pj' => [true]]],
             ['id' => 'C3', 'bloco' => 'pessoal', 'tipo' => 'data', 'titulo' => 'Qual é a sua data de nascimento?', 'obrig' => true, 'se' => $pf],
             ['id' => 'C4', 'bloco' => 'pessoal', 'tipo' => 'escolha', 'titulo' => 'Qual documento você vai usar?', 'ajuda' => 'Pode ser qualquer um dos dois, desde que esteja legível e dentro da validade.', 'opcoes' => [['rg', 'RG'], ['cnh', 'CNH']], 'obrig' => true, 'se' => $pf,
@@ -206,10 +206,33 @@ final class Roteiro
             case 'escolha':
                 $ok = array_map(fn($o) => (string)$o[0], $def['opcoes'] ?? []);
                 return in_array($s, $ok, true) ? [$s, null] : ['', 'Escolha uma opção.'];
+            case 'nome':
+                [$n, $e] = self::nomePessoa($s);
+                return $e ? ['', $e] : [$n, null];
             default:
                 $s = preg_replace('/\s+/u', ' ', $s);
                 return [mb_substr($s, 0, 200), null];
         }
+    }
+
+    /**
+     * Nome de pessoa: exige nome e sobrenome, só letras, e devolve com as iniciais maiúsculas
+     * ("maria DA silva" → "Maria da Silva"). Devolve [nome, erro|null].
+     */
+    public static function nomePessoa(string $s): array
+    {
+        $s = trim(preg_replace('/\s+/u', ' ', $s) ?? '');
+        if ($s === '') return ['', 'Digite o nome completo.'];
+        if (!preg_match("/^[\p{L}][\p{L} .'’-]*$/u", $s)) return ['', 'O nome deve ter só letras. Confira se não entrou número ou símbolo.'];
+        $partes = array_values(array_filter(explode(' ', $s), fn($x) => mb_strlen(trim($x, ".'’-")) >= 2));
+        if (count($partes) < 2) return ['', 'Digite o nome completo, com sobrenome, igual ao documento.'];
+        $min = ['de', 'da', 'do', 'dos', 'das', 'e'];
+        $out = [];
+        foreach (explode(' ', mb_strtolower($s)) as $i => $w) {
+            // inicial maiúscula no começo e depois de hífen ou apóstrofo (D'Ávila, Souza-Lima)
+            $out[] = ($i > 0 && in_array($w, $min, true)) ? $w : preg_replace_callback("/(^|[-'’])(\\p{L})/u", fn($m) => $m[1] . mb_strtoupper($m[2]), $w);
+        }
+        return [mb_substr(implode(' ', $out), 0, 160), null];
     }
 
     /** Aplica um lote {campo: valor} nas respostas, validando contra o roteiro. Devolve [respostas, erros]. */
@@ -379,6 +402,25 @@ final class Roteiro
             if ((int)($dados['V7_cartao_x'] ?? 0) < 1 || (float)($dados['V7_cartao_original'] ?? 0) <= 0 || (float)($dados['V7_cartao_juros'] ?? 0) <= 0) $add('cartao', 'bloqueia', 'Sinal no cartão: informe em quantas vezes, o valor original e o valor com juros.');
             elseif ((float)$dados['V7_cartao_juros'] < (float)$dados['V7_cartao_original']) $add('cartao', 'bloqueia', 'Sinal no cartão: o valor com juros está menor que o valor original.');
         }
+        $sinal = (float)($dados['V7'] ?? 0);
+        if ($total > 0 && $sinal > $total) $add('sinal_maior', 'bloqueia', 'O sinal (' . $brl($sinal) . ') está maior que o valor total da proposta (' . $brl($total) . ').');
+        if (($dados['V5'] ?? '') === 'sim') {
+            $docv = (float)($dados['V5_valor'] ?? 0);
+            if ($docv <= 0) $add('doc_valor', 'bloqueia', 'Você marcou que o total inclui documentação: informe quanto.');
+            elseif ($total > 0 && $docv >= $total) $add('doc_maior', 'bloqueia', 'O valor de documentação (' . $brl($docv) . ') não pode ser igual ou maior que o total da proposta.');
+        }
+        foreach (self::linhasParcelas($dados) as $l) {
+            if (in_array($l['tipo'], ['parcelamento', 'reforco'], true) && $l['venc'] === '') { $add('sem_venc', 'bloqueia', 'Há ' . ($l['tipo'] === 'reforco' ? 'reforço' : 'parcelamento') . ' sem data de vencimento.'); break; }
+        }
+        foreach (self::linhasParcelas($dados) as $l) if ($l['tipo'] !== 'sinal' && $l['total'] <= 0) { $add('linha_zero', 'bloqueia', 'Há linha de parcela sem valor. Preencha ou remova.'); break; }
+        $vdoc = (string)($dados['V1']['cnpj'] ?? '');
+        if ($vdoc !== '' && !((strlen($vdoc) === 14 && self::cnpjValido($vdoc)) || (strlen($vdoc) === 11 && self::cpfValido($vdoc)))) $add('vendedor_doc', 'bloqueia', 'O CNPJ/CPF do vendedor não confere. Veja se foi digitado certo.');
+        foreach ((array)($dados['testemunhas'] ?? []) as $i => $t) {
+            $tc = (string)($t['cpf'] ?? '');
+            if ($tc !== '' && !self::cpfValido($tc)) $add('testemunha_' . $i, 'bloqueia', 'O CPF da testemunha ' . ($i + 1) . ' não confere.');
+        }
+        $emails = [];
+        foreach ($compradores as $cp) { $em = (string)($cp['resp']['C14'] ?? ''); if ($em === '') continue; if (isset($emails[$em])) { $add('email_rep', 'avisa', self::nomeComprador($cp['resp'], (string)$cp['nome']) . ' e ' . $emails[$em] . ' informaram o mesmo e-mail (' . $em . '). Cada um recebe o próprio link de assinatura: confirme se os dois têm acesso a essa caixa.'); break; } $emails[$em] = self::nomeComprador($cp['resp'], (string)$cp['nome']); }
         if ($total > 0 && $total < 30000) $add('total_baixo', 'avisa', 'O valor total da proposta está em ' . $brl($total) . '. Confira se não faltou um zero ou se a vírgula está no lugar certo.');
         if ($docsSemConferir > 0) $add('docs_conferir', 'bloqueia', $docsSemConferir === 1 ? 'Há 1 documento enviado aguardando a sua conferência (aba Documentos).' : "Há $docsSemConferir documentos enviados aguardando a sua conferência (aba Documentos).");
         $hoje = date('Y-m-d');

@@ -81,7 +81,7 @@
     const modo = {dinheiro: 'numeric', numero: 'numeric', doc: 'numeric', cep: 'numeric', data: 'numeric', fone: 'tel', email: 'email'}[tipo] || 'text';
     const tp = tipo === 'email' ? 'email' : (tipo === 'fone' ? 'tel' : 'text');
     const ph = {data: 'dd/mm/aaaa', dinheiro: '0,00', cep: '00000-000', fone: '(47) 90000-0000'}[tipo] || '';
-    const ac = {email: 'email', fone: 'tel', cep: 'postal-code'}[tipo] || 'off';
+    const ac = {email: 'email', fone: 'tel', cep: 'postal-code', nome: 'name'}[tipo] || 'off';
     return '<input type="' + tp + '" id="' + id + '" data-tipo="' + tipo + '" inputmode="' + modo + '" autocomplete="' + ac + '" placeholder="' + ph + '" value="' + esc(exibir(tipo, valor)) + '"' + (extra || '') + '>';
   }
   function ligarMascara(el) {
@@ -96,7 +96,19 @@
     for (const q of visiveis()) if (!respondida(q)) return q.id;
     return 'docs';
   }
-  function ir(p) { passo = p; desenhar(); window.scrollTo(0, 0); }
+  /* O botão "voltar" do celular volta uma pergunta em vez de sair do roteiro: cada tela entra no histórico do navegador. */
+  let noHist = null, dentro = false;
+  function ir(p, semHist) {
+    passo = p;
+    if (!semHist) { try { if (noHist === null || dentro) history.replaceState({pv: p}, ''); else if (noHist !== p) history.pushState({pv: p}, ''); } catch (e) { /* navegador sem histórico: segue normal */ } noHist = p; }
+    dentro = true; try { desenhar(); } finally { dentro = false; }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('popstate', e => {
+    const p = e.state && e.state.pv; if (!p || !S) return;
+    voltarResumo = false; noHist = p;
+    ir(S.concluido && p !== 'docs' ? 'fim' : p, true);
+  });
   function proximo() {
     if (voltarResumo) { voltarResumo = false; return ir('resumo'); }
     const seq = sequencia(), i = seq.indexOf(passo);

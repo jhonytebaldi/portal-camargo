@@ -15,6 +15,7 @@ require_once __DIR__ . '/../lib/layout.php';
 require_once __DIR__ . '/../admin/comum.php';     // csrf_token() / csrf_check()
 require_once __DIR__ . '/lib/Roteiro.php';
 require_once __DIR__ . '/lib/DriveCopia.php';
+require_once __DIR__ . '/lib/OmieCadastro.php';
 
 const PV_TOKEN_DIAS = 30;                          // validade do link do cliente
 const PV_MAX_ARQUIVO = 15 * 1024 * 1024;           // 15 MB por arquivo
@@ -136,9 +137,40 @@ function pv_comprador_por_token(string $t): ?array
 
 function pv_novo_token(): string { return bin2hex(random_bytes(20)); }
 
-function pv_add_comprador(int $procId, string $nome, string $celular, int $ordem): int
+/** Nome do comprador na abertura: pessoa precisa de nome e sobrenome; empresa (LTDA, S.A., ME…) passa como digitada. Devolve [nome, erro|null]. */
+function pv_nome_comprador(string $s): array
 {
-    $resp = ['C13' => Roteiro::digitos($celular)];
+    $s = trim(preg_replace('/\s+/u', ' ', $s) ?? '');
+    if (preg_match('/(^|\s)(LTDA|S\.?A\.?|EIRELI|ME|EPP|SPE|INCORPORADORA|CONSTRUTORA|EMPREENDIMENTOS|PARTICIPA[CÇ][OÕ]ES)\.?(\s|$)/iu', $s)) return [mb_substr($s, 0, 160), null];
+    [$n, $e] = Roteiro::nomePessoa($s);
+    return [$n, $e && preg_match('/\d/', $s) ? $e . ' Se o comprador for empresa, digite a razão social completa (com LTDA, S.A., ME…).' : $e];
+}
+
+/**
+ * Respostas que já entram preenchidas no roteiro quando o corretor escolheu um cadastro existente do Omie
+ * (o cliente confere no resumo). Só o corretor, logado, consulta o Omie: o link do cliente nunca busca dados lá.
+ */
+function pv_pre_respostas(mixed $o, string $nome): array
+{
+    if (!is_array($o)) return [];
+    $r = []; $doc = Roteiro::digitos((string)($o['doc'] ?? ''));
+    if ((strlen($doc) === 11 && Roteiro::cpfValido($doc)) || (strlen($doc) === 14 && Roteiro::cnpjValido($doc))) $r['C1'] = $doc;
+    if (strlen($doc) === 14) $r['J2'] = mb_substr(trim((string)($o['nome'] ?? $nome)), 0, 200); elseif ($doc !== '') { [$n, $e] = Roteiro::nomePessoa((string)($o['nome'] ?? $nome)); if (!$e) $r['C2'] = $n; }
+    if (filter_var((string)($o['email'] ?? ''), FILTER_VALIDATE_EMAIL)) $r['C14'] = mb_strtolower((string)$o['email']);
+    $cep = Roteiro::digitos((string)($o['cep'] ?? ''));
+    if (strlen($cep) === 8 && trim((string)($o['rua'] ?? '')) !== '') {
+        $r['C15'] = $cep;
+        foreach (['rua' => 'C15_rua', 'bairro' => 'C15_bairro', 'cidade' => 'C15_cidade', 'uf' => 'C15_uf'] as $k => $c) if (trim((string)($o[$k] ?? '')) !== '') $r[$c] = mb_substr(trim((string)$o[$k]), 0, 160);
+        if (trim((string)($o['numero'] ?? '')) !== '') $r['C16'] = mb_substr(trim((string)$o['numero']), 0, 20);
+        if (trim((string)($o['complemento'] ?? '')) !== '') $r['C16_compl'] = mb_substr(trim((string)$o['complemento']), 0, 60);
+    }
+    if ($r && (int)($o['codigo'] ?? 0) > 0) { $r['X_omie_codigo'] = (int)$o['codigo']; $r['X_omie_doc'] = $doc; $r['X_omie_msg'] = 'já era cadastrado no Omie'; }
+    return $r;
+}
+
+function pv_add_comprador(int $procId, string $nome, string $celular, int $ordem, array $pre = []): int
+{
+    $resp = $pre + ['C13' => Roteiro::digitos($celular)];
     db()->prepare('INSERT INTO pv_compradores (processo_id, ordem, nome, celular, token, token_expira, respostas, atualizado_em) VALUES (?,?,?,?,?,?,?,?)')
         ->execute([$procId, $ordem, $nome, Roteiro::digitos($celular), pv_novo_token(), date('Y-m-d H:i:s', time() + PV_TOKEN_DIAS * 86400), json_encode($resp), pv_agora()]);
     return (int)db()->lastInsertId();
