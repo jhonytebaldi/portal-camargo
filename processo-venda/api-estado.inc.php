@@ -77,7 +77,7 @@ function pv_estado(int $id, array $u): array
         'obra_salva' => pv_obra($proc['obra']), 'historico' => $hist,
         'zapsign' => (object)($d['zapsign'] ?? []), 'zapsign_ok' => pv_config('zapsign_token') !== '',
         'contatos' => ['juridico_email' => pv_config('juridico_email'), 'juridico_whatsapp' => Roteiro::digitos(pv_config('juridico_whatsapp')), 'interno_email' => pv_config('interno_email'), 'interno_whatsapp' => Roteiro::digitos(pv_config('interno_whatsapp'))],
-        'admin' => is_admin($u), 'drive' => ['ok' => pv_config('drive_pasta') !== '', 'copia' => $d['drive'] ?? null],
+        'admin' => is_admin($u), 'drive' => pv_drive_resumo($proc),
     ];
 }
 

@@ -276,6 +276,15 @@
     if (!encerrado()) h += '<label class="btn sec pv-up">' + (d.gerado ? 'Subir assinado' : n ? 'Enviar outro' : 'Enviar') + '<input type="file" accept="image/*,application/pdf"' + alvo + '></label>';
     return h + '</div></li>';
   }
+  function driveHtml() {
+    const v = E.drive || {};
+    if (!v.ligado) return '<p class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
+    if (!v.ativo) return '<p class="pv-mini">Cópia no Drive: começa sozinha quando o construtor aceitar a proposta.</p>';
+    const link = v.pasta ? ' <a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(v.pasta) + '">abrir a pasta</a>' : '';
+    if (v.erro) return '<div class="pv-soma passa pv-conferir"><span><b>A cópia no Drive falhou:</b> ' + esc(v.erro) + link + '</span><button class="btn sec" id="drive-copiar">Tentar de novo</button></div>';
+    if (v.pendente) return '<p class="pv-mini">Cópia no Drive: enviando os arquivos novos…' + link + '</p>';
+    return '<p class="pv-mini">Cópia no Drive em dia: ' + v.arquivos + ' arquivos, última atualização em ' + esc(dataBr(v.copiado_em)) + '.' + link + '</p>';
+  }
   function abaDocumentos() {
     let h = '<p class="pv-mini">Esta é a capa do processo (CPV): cada item fica marcado quando o arquivo chega. O cliente envia os dele pelo link; aqui você completa o que faltar.</p>';
     const pend = pendentes();
@@ -287,10 +296,7 @@
       h += '<ul class="pv-docs">' + c.docs.map(d => itemDoc(d, c.id)).join('') + '</ul></section>';
     }
     h += '<section class="pv-card"><h2>Documentos do processo</h2><ul class="pv-docs">' + E.docs.map(d => itemDoc(d, 0)).join('') + '</ul>'
-      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a>'
-      + (E.drive && E.drive.ok ? '<button class="btn sec" id="drive-copiar">' + (E.drive.copia ? 'Atualizar a cópia no Drive' : 'Copiar o processo para o Drive') + '</button>' : '')
-      + (E.drive && E.drive.copia ? '<a class="pv-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(E.drive.copia.pasta) + '">abrir a pasta</a><span class="pv-mini">última cópia em ' + esc(dataBr(E.drive.copia.em)) + ' por ' + esc(E.drive.copia.por) + '</span>' : '')
-      + (E.drive && !E.drive.ok ? '<span class="pv-mini">Cópia no Drive desligada: falta cadastrar a pasta' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</span>' : '') + '</div></section>';
+      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=capa">Capa CPV (PDF)</a></div>' + driveHtml() + '</section>';
     return h;
   }
 
@@ -335,6 +341,7 @@
     if (E.status === 'aceito' && !p.length) h += '<button class="btn" id="pedir" type="button">Marcar contrato como pedido ao jurídico</button>';
     h += '</div>';
     if (E.status === 'juridico') {
+      h += '<div class="pv-acoes esq"><button class="btn" id="concluir" type="button">Concluir o processo</button><span class="pv-mini">Depois que o contrato assinado estiver na aba Documentos.</span></div>';
       const pc = D().pedido_contrato || {};
       h += '<p class="ok-box">Contrato pedido por ' + esc(pc.por || '') + ' em ' + esc(dataBr(pc.em || '')) + '. Quando o jurídico devolver, suba o contrato e os termos na aba Documentos.</p>';
       const ct = E.contatos || {}, nomes = E.compradores.map(c => c.nome).join(' e ');
@@ -390,6 +397,7 @@
     if (t.dataset.delp !== undefined) { const p = lerParcelas(); p.splice(Number(t.dataset.delp), 1); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return; }
     if (t.dataset.ver) { const l = todosArquivos(); return abrirVisor(l, l.findIndex(a => a.id === Number(t.dataset.ver))); }
     if (t.id === 'drive-copiar') { t.disabled = true; t.textContent = 'Copiando… pode levar um minuto'; return acao({acao: 'drive_copiar'}, null, 'Processo copiado para o Drive'); }
+    if (t.id === 'concluir') return acao({acao: 'concluir'}, null, 'Processo concluído');
     if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
     if (t.dataset.zap) { if (confirm('Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) { t.disabled = true; t.textContent = 'Enviando…'; acao({acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)}, null, 'Enviado para assinatura'); } return; }
     if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }

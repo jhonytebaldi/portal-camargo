@@ -6,12 +6,24 @@ declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 $u = require_tool('processo-venda');
 if (!is_admin($u)) { http_response_code(403); exit('Apenas administradores.'); }
-$ok = false; $erro = '';
+$ok = false; $erro = ''; $teste = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_check();
+    if (!empty($_POST['drive_teste'])) {
+        // cria uma pasta e um arquivo de teste na pasta dos processos e apaga em seguida: mostra se a conta do portal consegue gravar lá
+        try {
+            require_once dirname(__DIR__) . '/capa-financeira/_comum.php';
+            if (pv_config('drive_pasta') === '') throw new RuntimeException('Cadastre e salve a pasta antes de testar.');
+            $n = count(CfDrive::subpastas(pv_config('drive_pasta')));
+            $pasta = CfDrive::garantirPasta(pv_config('drive_pasta'), 'TESTE DO PORTAL (pode apagar)');
+            $arq = CfDrive::enviarArquivo($pasta, 'teste.txt', 'text/plain', 'Teste de gravação do Portal Camargo em ' . date('d/m/Y H:i'));
+            CfDrive::apagar($arq); CfDrive::apagar($pasta);
+            $teste = "ok|A conta do portal enxerga a pasta ($n subpastas), criou uma pasta, gravou um arquivo e apagou os dois. A cópia automática pode funcionar.";
+        } catch (Throwable $e) { $teste = 'erro|' . $e->getMessage(); }
+    }
     $v = fn(string $k) => mb_substr(trim((string)($_POST[$k] ?? '')), 0, 300);
     foreach (['juridico_email', 'interno_email'] as $k) foreach (array_filter(array_map('trim', explode(',', $v($k)))) as $e) if (!filter_var($e, FILTER_VALIDATE_EMAIL)) $erro = "E-mail inválido: $e";
-    if ($erro === '') {
+    if ($erro === '' && $teste === '') {
         foreach (['juridico_email', 'interno_email', 'diretor1', 'diretor2'] as $k) pv_config_set($k, $v($k));
         $pasta = $v('drive_pasta'); if (preg_match('#/folders/([A-Za-z0-9_-]{10,})#', $pasta, $m)) $pasta = $m[1];
         pv_config_set('drive_pasta', preg_match('/^[A-Za-z0-9_-]{10,}$/', $pasta) ? $pasta : '');
@@ -29,6 +41,7 @@ echo pv_css();
 <div class="pv-top"><div><nav class="pv-trilha"><a href="/">Portal</a> › <a href="/processo-venda/">Processo de Venda</a> › <b>Configurações</b></nav>
 <h1 class="home-titulo">Configurações</h1></div></div>
 <?php if (isset($_GET['ok'])): ?><div class="ok-box" role="status">Configurações salvas.</div><?php endif; ?>
+<?php if ($teste !== ''): [$tk, $tm] = explode('|', $teste, 2); ?><div class="<?= $tk === 'ok' ? 'ok-box' : 'erro' ?>" role="status">Teste do Drive: <?= h($tm) ?></div><?php endif; ?>
 <?php if ($erro !== ''): ?><div class="erro" role="alert"><?= h($erro) ?></div><?php endif; ?>
 <form method="post" class="pv-card pv-form" autocomplete="off">
   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
@@ -41,9 +54,10 @@ echo pv_css();
   <div class="pv-linha"><label>Chave da API<input name="zapsign_token" type="password" autocomplete="new-password" placeholder="<?= $tok !== '' ? 'deixe em branco para manter' : 'cole a chave aqui' ?>"></label>
   <?php if ($tok !== ''): ?><label class="pv-marca-l"><input type="checkbox" name="zapsign_apagar" value="1"> remover a chave</label><?php endif; ?></div>
   <h2>Cópia no Google Drive</h2>
-  <p class="pv-mini">Pasta onde ficam os processos. O portal cria dentro dela uma pasta por ano e, dentro do ano, uma por cliente. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
+  <p class="pv-mini">Pasta onde ficam os processos. O portal usa a pasta do ano e a do mês que já existem (cria se faltarem) e, dentro do mês, a pasta “COMPRADORES X CONSTRUTORA”. A cópia é automática a partir do aceite da proposta. Cole o link ou o ID da pasta e compartilhe-a como editor com a conta do portal<?php
     try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
-  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label></div>
+  <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label>
+  <?php if (pv_config('drive_pasta') !== ''): ?><button class="btn sec" name="drive_teste" value="1" formnovalidate>Testar gravação no Drive</button><?php endif; ?></div>
   <h2>Diretores</h2>
   <p class="pv-mini">Entram preenchidos em todo processo novo; dá para trocar dentro de cada processo.</p>
   <div class="pv-linha"><label>Diretor 1<input name="diretor1" value="<?= $val('diretor1', pv_diretores()[0]) ?>"></label><label>Diretor 2<input name="diretor2" value="<?= $val('diretor2', pv_diretores()[1]) ?>"></label></div>

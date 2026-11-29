@@ -7,7 +7,7 @@
    Ações: estado | salvar | robust | add_comprador | remover_comprador |
           novo_link | conferir | upload | apagar_doc | revisar_doc |
           zapsign_enviar | zapsign_atualizar | aceite | pedir_contrato |
-          cancelar | reabrir
+          concluir | drive_copiar | cancelar | reabrir
    ===================================================================== */
 declare(strict_types=1);
 require_once __DIR__ . '/api-estado.inc.php';
@@ -92,6 +92,7 @@ try {
             if (!in_array($tp, $validos, true)) pv_json(['ok' => false, 'erro' => 'Documento inesperado.'], 400);
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
             pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome'], 'ok');
+            pv_drive_agendar($id);
             pv_json(pv_estado($id, $u));
 
         case 'apagar_doc':
@@ -109,6 +110,7 @@ try {
             $ok = !empty($in['ok']); $motivo = mb_substr(trim((string)($in['motivo'] ?? '')), 0, 200);
             if (!$ok && $motivo === '') pv_json(['ok' => false, 'erro' => 'Diga ao cliente o que há de errado (por exemplo: foto borrada).'], 400);
             db()->prepare('UPDATE pv_documentos SET conferencia = ?, conferido_por = ?, motivo = ? WHERE id = ?')->execute([$ok ? 'ok' : 'recusado', (string)$u['nome'], $ok ? null : $motivo, (int)$doc['id']]);
+            if ($ok) pv_drive_agendar($id);
             if (!$ok) pv_hist($id, 'documento', 'Recusou ' . $doc['nome_original'] . ' (' . $doc['tipo'] . '): ' . $motivo, $u);
             pv_json(pv_estado($id, $u));
 
@@ -164,39 +166,24 @@ try {
                 }
                 $d['zapsign'][$chave] = $reg;
                 pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+                if (!empty($reg['guardado'])) pv_drive_agendar($id);
             }
             pv_json(pv_estado($id, $u));
 
-        case 'drive_copiar':
+        case 'drive_copiar':                       // "tentar de novo": roda agora e mostra o erro, se houver
             if (pv_config('drive_pasta') === '') pv_json(['ok' => false, 'erro' => 'A pasta dos processos no Drive ainda não foi cadastrada (Configurações).'], 400);
-            require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; require_once __DIR__ . '/lib/Pdfs.php';
-            @set_time_limit(180);
-            $comps = pv_compradores($id); $docs = pv_documentos($id); $d = $proc['dados'];
-            $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $comps));
-            $drv = is_array($d['drive'] ?? null) ? $d['drive'] : ['arquivos' => []];
-            $ano = CfDrive::garantirPasta(pv_config('drive_pasta'), date('Y', strtotime((string)$proc['criado_em'])));
-            $pasta = CfDrive::garantirPasta($ano, mb_strtoupper($nomes) . ' - ' . $proc['obra'] . ($proc['unidade'] !== '' ? ' un ' . $proc['unidade'] : ''));
-            $limpo = fn(string $s) => trim(preg_replace('/[^\p{L}\p{N} ._()-]+/u', ' ', $s) ?? '');
-            $manda = function (string $chave, string $nome, string $mime, string $bytes) use (&$drv, $pasta) { $drv['arquivos'][$chave] = CfDrive::enviarArquivo($pasta, $nome, $mime, $bytes, $drv['arquivos'][$chave] ?? null); };
-            $n = 0;
-            // PDFs montados pelo portal (sempre na versão atual)
-            $manda('pdf_capa', '00 Capa CPV.pdf', 'application/pdf', Pdfs::capa($proc, $comps, $docs)); $n++;
-            $manda('pdf_proposta', '01 Proposta (gerada pelo portal).pdf', 'application/pdf', Pdfs::proposta($proc, $comps, false)); $n++;
-            if (in_array($proc['status'], ['aceito', 'juridico', 'concluido'], true)) { $manda('pdf_protocolo', '02 Protocolo de contrato.pdf', 'application/pdf', Pdfs::protocolo($proc, $comps, false)); $n++; }
-            // arquivos recebidos e não recusados: só os que ainda não foram copiados
-            $rot = [];
-            foreach ($comps as $c) foreach (Roteiro::documentosComprador($proc, $c['resp'], true) as $i) $rot[(int)$c['id']][$i['tipo']] = $i['nome'] . ' - ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']);
-            foreach (Roteiro::documentosProcesso($proc, ['V10' => 'sim'] + $d) as $i) $rot[0][$i['tipo']] = $i['nome'];
-            foreach ($docs as $cid => $porTipo) foreach ($porTipo as $tp => $ls) { $k = 0; foreach ($ls as $x) {
-                if (($x['conferencia'] ?? null) === 'recusado') continue; $k++;
-                if (isset($drv['arquivos']['doc_' . $x['id']])) continue;
-                $arq = pv_data_dir() . '/' . $id . '/' . basename((string)$x['arquivo']); if (!is_file($arq)) continue;
-                $manda('doc_' . $x['id'], $limpo(($rot[$cid][$tp] ?? $tp) . ($k > 1 ? ' ' . $k : '')) . '.' . pathinfo($arq, PATHINFO_EXTENSION), (string)$x['mime'], (string)file_get_contents($arq)); $n++;
-            } }
-            $drv['pasta'] = $pasta; $drv['em'] = pv_agora(); $drv['por'] = (string)$u['nome'];
-            $d['drive'] = $drv;
-            pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
-            pv_hist($id, 'drive', "Copiou o processo para o Drive ($n arquivos enviados ou atualizados)", $u);
+            if (!pv_drive_ativo($proc)) pv_json(['ok' => false, 'erro' => 'A cópia no Drive começa quando o construtor aceita a proposta.'], 400);
+            @set_time_limit(300);
+            pv_drive_sincronizar($id);
+            pv_json(pv_estado($id, $u));
+
+        case 'concluir':
+            if ($proc['status'] !== 'juridico') pv_json(['ok' => false, 'erro' => 'Só dá para concluir depois de pedir o contrato.'], 400);
+            $val = pv_docs_validos(pv_documentos($id)[0] ?? []);
+            if (empty($val['contrato'])) pv_json(['ok' => false, 'erro' => 'Suba o contrato assinado na aba Documentos antes de concluir.'], 400);
+            pv_gravar($proc, (int)($in['rev'] ?? 0), $proc['dados'], $u, ['status' => 'concluido']);
+            pv_hist($id, 'concluiu', 'Processo concluído', $u);
+            pv_drive_agendar($id);
             pv_json(pv_estado($id, $u));
 
         case 'aceite':
@@ -210,6 +197,7 @@ try {
             elseif ($resp === 'recusada') $col['status'] = 'recusado';
             else { $col['status'] = 'aberto'; $col['versao'] = (int)$proc['versao'] + 1; $d['V11'] = []; }   // contraproposta: nova versão, valores copiados, conferência refeita
             pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u, $col);
+            if ($resp === 'aceita') pv_drive_agendar($id);
             pv_hist($id, 'aceite', 'Resposta do construtor: ' . Roteiro::ACEITE[$resp] . ($obs !== '' ? ' — ' . $obs : ''), $u);
             pv_json(pv_estado($id, $u));
 
@@ -220,6 +208,7 @@ try {
             $d = $proc['dados']; $d['pedido_contrato'] = ['por' => (string)$u['nome'], 'em' => pv_agora()];
             pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u, ['status' => 'juridico']);
             pv_hist($id, 'juridico', 'Pediu o contrato ao jurídico', $u);
+            pv_drive_agendar($id);
             pv_json(pv_estado($id, $u));
 
         case 'cancelar':

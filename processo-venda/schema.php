@@ -117,6 +117,19 @@ function pv_migrar(PDO $pdo): array
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $feitos[] = 'tabela pv_config';
     }
+    if (!$tem('pv_drive')) {
+        // cópia do processo no Google Drive: fica fora de pv_processos.dados para não mexer na rev enquanto o corretor edita
+        $pdo->exec("CREATE TABLE pv_drive (
+            processo_id INT UNSIGNED NOT NULL,
+            dados LONGTEXT NULL,                                -- JSON: pasta, arquivos {chave: id no Drive}
+            pendente TINYINT(1) NOT NULL DEFAULT 0,
+            erro VARCHAR(500) NULL,
+            tentativa_em DATETIME NULL,
+            copiado_em DATETIME NULL,
+            PRIMARY KEY (processo_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $feitos[] = 'tabela pv_drive';
+    }
     $existe = (int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='processo-venda'")->fetchColumn();
     if (!$existe) {
         $pdo->prepare("INSERT INTO tools (slug,nome,descricao,icone,caminho,ativo,ordem)

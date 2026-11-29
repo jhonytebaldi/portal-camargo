@@ -14,6 +14,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib/layout.php';
 require_once __DIR__ . '/../admin/comum.php';     // csrf_token() / csrf_check()
 require_once __DIR__ . '/lib/Roteiro.php';
+require_once __DIR__ . '/lib/DriveCopia.php';
 
 const PV_TOKEN_DIAS = 30;                          // validade do link do cliente
 const PV_MAX_ARQUIVO = 15 * 1024 * 1024;           // 15 MB por arquivo

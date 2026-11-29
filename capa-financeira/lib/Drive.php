@@ -175,6 +175,25 @@ final class CfDrive
         if (@file_put_contents($destino, $bin) === false) throw new RuntimeException('Não consegui gravar o arquivo no servidor. Tente de novo; se persistir, me avise.');
     }
 
+    /** subpastas diretas de $pai: [[id, name], …] */
+    public static function subpastas(string $pai): array
+    {
+        $out = []; $tok = null;
+        do {
+            $q = ['q' => sprintf("'%s' in parents and mimeType = '%s' and trashed = false", addslashes($pai), self::PASTA), 'fields' => 'nextPageToken,files(id,name)', 'pageSize' => 200, 'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true'];
+            if ($tok) $q['pageToken'] = $tok;
+            $r = self::api('GET', 'files', $q);
+            foreach ((array)($r['files'] ?? []) as $f) $out[] = ['id' => (string)$f['id'], 'name' => (string)$f['name']];
+            $tok = $r['nextPageToken'] ?? null;
+        } while ($tok && count($out) < 2000);
+        return $out;
+    }
+
+    public static function apagar(string $id): void
+    {
+        self::api('DELETE', 'files/' . rawurlencode($id), ['supportsAllDrives' => 'true'], null, true);
+    }
+
     /** id da subpasta $nome dentro de $pai; cria se não existir (a conta do portal precisa ser EDITORA da pasta) */
     public static function garantirPasta(string $pai, string $nome): string
     {
