@@ -83,6 +83,13 @@ $p = fn(string $k, string $pad = '') => h((string)($_POST[$k] ?? $pad));
 portal_header('Processo de Venda', $u);
 echo pv_css();
 ?>
+<script>
+(function () {   // aviso deixado pela tela do processo (ex.: "Processo #12 excluído")
+  let m = ''; try { m = sessionStorage.getItem('pv-aviso') || ''; sessionStorage.removeItem('pv-aviso'); } catch (e) {}
+  if (!m) return;
+  document.addEventListener('DOMContentLoaded', () => { const d = document.createElement('div'); d.className = 'pv-soma ok'; d.setAttribute('role', 'status'); d.textContent = m; const alvo = document.querySelector('.pv-card, .pv-linha, table'); if (alvo) alvo.before(d); });
+})();
+</script>
 <div class="pv-top">
   <div><nav class="pv-trilha"><a href="/">Portal</a> › <b>Processo de Venda</b></nav>
   <h1 class="home-titulo">Processo de Venda</h1>
@@ -211,7 +218,9 @@ echo pv_css();
 <?php if (!$lista): ?>
   <div class="pv-card pv-vazio"><p>Nenhum processo ainda.</p><p class="pv-mini">Abra o primeiro na hora da proposta: o cliente preenche os dados dele no celular enquanto você monta os valores.</p><a class="btn" href="?novo=1">Novo processo</a></div>
 <?php else: ?>
-<label class="pv-busca">Buscar<input type="search" id="q"><small class="pv-ex">busque por comprador, obra ou corretor</small></label>
+<?php $nEnc = count(array_filter($lista, fn($x) => in_array($x['status'], ['cancelado', 'recusado'], true))); ?>
+<div class="pv-linha"><label class="pv-busca">Buscar<input type="search" id="q"><small class="pv-ex">busque por comprador, obra ou corretor</small></label>
+<?php if ($nEnc): ?><label class="pv-marca-l"><input type="checkbox" id="ver-enc"> mostrar cancelados e recusados (<?= $nEnc ?>)</label><?php endif; ?></div>
 <table class="grid pv-lista" id="lista">
   <thead><tr><th>Compradores</th><th>Obra</th><th>Roteiro do cliente</th><th>Situação</th><th>Corretor</th><th>Atualizado</th></tr></thead>
   <tbody>
@@ -219,7 +228,7 @@ echo pv_css();
       $cs = $compPor[(int)$pr['id']] ?? []; $nomes = []; $ok = 0;
       foreach ($cs as $c) { $r = json_decode((string)($c['respostas'] ?? ''), true) ?: []; $nomes[] = Roteiro::nomeComprador($r, (string)$c['nome']); if (!empty($c['concluido_em'])) $ok++; }
   ?>
-    <tr>
+    <tr data-enc="<?= in_array($pr['status'], ['cancelado', 'recusado'], true) ? 1 : 0 ?>">
       <td><a href="processo.php?id=<?= (int)$pr['id'] ?>"><b><?= h(implode(' e ', $nomes) ?: '—') ?></b></a></td>
       <td><?= h($pr['obra'] . ($pr['unidade'] !== '' ? ' · un. ' . $pr['unidade'] : '')) ?></td>
       <td><?= $ok ?> de <?= count($cs) ?> concluído<?= count($cs) > 1 ? 's' : '' ?></td>
@@ -231,10 +240,15 @@ echo pv_css();
   </tbody>
 </table>
 <script>
-document.getElementById('q').addEventListener('input', function () {
-  const t = this.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  document.querySelectorAll('#lista tbody tr').forEach(tr => { tr.hidden = t && !tr.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(t); });
-});
+(function () {
+  const q = document.getElementById('q'), enc = document.getElementById('ver-enc'), limpa = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // cancelados e recusados ficam fora da lista principal; a busca procura em todos
+  function filtrar() {
+    const t = limpa(q.value);
+    document.querySelectorAll('#lista tbody tr').forEach(tr => { tr.hidden = t ? !limpa(tr.textContent).includes(t) : (tr.dataset.enc === '1' && !(enc && enc.checked)); });
+  }
+  q.addEventListener('input', filtrar); if (enc) enc.addEventListener('change', filtrar); filtrar();
+})();
 </script>
 <?php endif; ?>
 <?php endif; ?>

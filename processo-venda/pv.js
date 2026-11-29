@@ -360,7 +360,9 @@
     }
     if (!['concluido'].includes(E.status)) h += '<section class="pv-card pv-form"><h2>' + (encerrado() ? 'Reabrir' : 'Cancelar o processo') + '</h2>' + (encerrado()
         ? '<p class="pv-mini">' + esc((d.cancelado && d.cancelado.motivo) || '') + '</p><button class="btn sec" id="reabrir" type="button">Reabrir processo</button>'
-        : '<div class="pv-linha"><label>Motivo<input id="canc-motivo"></label><button class="btn sec perigo" id="cancelar" type="button">Cancelar processo</button></div>') + '</section>';
+        : '<p class="pv-mini">Para processo aberto por engano ou venda que não vai seguir. Ele sai da lista principal, fica guardado e pode ser reaberto.</p><div class="pv-linha"><label>Motivo<input id="canc-motivo"></label><button class="btn sec perigo" id="cancelar" type="button">Cancelar processo</button></div>') + '</section>';
+    if (C.admin) h += '<section class="pv-card pv-form"><h2>Excluir de vez (só admin)</h2><p class="pv-mini">Para processo de teste ou aberto por engano. Apaga respostas, arquivos e histórico, e <b>não tem volta</b>. Processo concluído ou com documento assinado pela ZapSign não pode ser excluído: cancele.</p>'
+      + '<div class="pv-linha"><label>Motivo<input id="exc-motivo"><small class="pv-ex">opcional · ex.: teste</small></label><label class="curto">Confirmação<input id="exc-conf" autocomplete="off"><small class="pv-ex">digite EXCLUIR</small></label><button class="btn sec perigo" id="excluir" type="button">Excluir processo</button></div></section>';
     return h;
   }
   function pendProtocolo() {
@@ -527,6 +529,17 @@
     if (t.id === 'pedir') return acao({acao: 'pedir_contrato'}, null, 'Contrato marcado como pedido');
     if (t.id === 'cancelar') { if (confirm('Cancelar este processo?')) acao({acao: 'cancelar', motivo: document.getElementById('canc-motivo').value}); return; }
     if (t.id === 'reabrir') return acao({acao: 'reabrir'}, null, 'Processo reaberto');
+    if (t.id === 'excluir') {
+      t.disabled = true;
+      try {
+        const r = await fetch('api.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify({id: E.id, acao: 'excluir', confirmar: document.getElementById('exc-conf').value.trim(), motivo: document.getElementById('exc-motivo').value})});
+        const j = await r.json();
+        if (!j.ok) { t.disabled = false; return aviso(j.erro, true); }
+        sessionStorage.setItem('pv-aviso', 'Processo #' + E.id + ' excluído.' + (j.avisos && j.avisos.length ? ' ' + j.avisos.join(' ') : ''));
+        location.href = '/processo-venda/';
+      } catch (x) { t.disabled = false; aviso('Sem resposta do servidor. Confira a internet e tente de novo.', true); }
+      return;
+    }
   });
   app.addEventListener('submit', e => {
     if (e.target.id !== 'novo-comp') return;

@@ -341,6 +341,21 @@ function pv_config_set(string $k, string $v): void
     else db()->prepare('INSERT INTO pv_config (k, v, atualizado_em) VALUES (?,?,?)')->execute([$k, $v, pv_agora()]);
 }
 
+/** Registro dos processos excluídos por admin (quem, quando, qual): fica em pv_config porque o histórico some junto com o processo. */
+function pv_excluidos(): array
+{
+    $st = db()->prepare("SELECT v FROM pv_config WHERE k = 'excluidos'"); $st->execute();
+    return json_decode((string)$st->fetchColumn(), true) ?: [];
+}
+function pv_excluidos_registrar(string $detalhe, array $u): void
+{
+    $l = pv_excluidos(); array_unshift($l, ['quem' => (string)$u['nome'], 'quando' => pv_agora(), 'detalhe' => $detalhe]);
+    $v = json_encode(array_slice($l, 0, 100), JSON_UNESCAPED_UNICODE);
+    $st = db()->prepare("SELECT COUNT(*) FROM pv_config WHERE k = 'excluidos'"); $st->execute();
+    if ((int)$st->fetchColumn()) db()->prepare("UPDATE pv_config SET v = ?, atualizado_em = ? WHERE k = 'excluidos'")->execute([$v, pv_agora()]);
+    else db()->prepare("INSERT INTO pv_config (k, v, atualizado_em) VALUES ('excluidos', ?, ?)")->execute([$v, pv_agora()]);
+}
+
 /** Diretores que entram preenchidos em todo processo novo (o admin troca em Configurações). */
 function pv_diretores(): array
 {

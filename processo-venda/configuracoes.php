@@ -69,4 +69,8 @@ echo pv_css();
   <div class="pv-linha"><label>Diretor 1<input name="diretor1" value="<?= $val('diretor1', pv_diretores()[0]) ?>"></label><label>Diretor 2<input name="diretor2" value="<?= $val('diretor2', pv_diretores()[1]) ?>"></label></div>
   <div class="pv-acoes"><a class="btn sec" href="/processo-venda/">Voltar</a><button class="btn">Salvar</button></div>
 </form>
+<?php $exc = pv_excluidos(); if ($exc): ?>
+<section class="pv-card"><h2>Processos excluídos</h2><p class="pv-mini">Registro de quem excluiu o quê. O conteúdo do processo não fica guardado.</p>
+<ul class="pv-hist"><?php foreach ($exc as $e): ?><li><b><?= h((string)$e['quem']) ?></b>, <?= h(date('d/m/Y H:i', strtotime((string)$e['quando']))) ?><br><span class="pv-mini"><?= h((string)$e['detalhe']) ?></span></li><?php endforeach; ?></ul></section>
+<?php endif; ?>
 <?php portal_footer();

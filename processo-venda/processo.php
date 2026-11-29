@@ -10,7 +10,7 @@ require_once __DIR__ . '/api-estado.inc.php';
 [$u, $proc] = pv_guard((int)($_GET['id'] ?? 0));
 $estado = pv_estado((int)$proc['id'], $u);
 $cfg = [
-    'csrf' => csrf_token(), 'estado' => $estado,
+    'csrf' => csrf_token(), 'admin' => is_admin($u), 'estado' => $estado,
     'listas' => ['pagamentos' => Roteiro::PAGAMENTOS, 'tipos' => Roteiro::TIPOS_IMOVEL, 'situacoes' => Roteiro::SITUACOES, 'equipe' => Roteiro::EQUIPE, 'cidades' => Roteiro::CIDADES,
                  'formas' => Roteiro::FORMAS_ARRAS, 'parcelas' => Roteiro::TIPOS_PARCELA, 'contratos' => Roteiro::CONTRATOS, 'paredes' => Roteiro::PAREDES, 'pisos' => Roteiro::PISOS,
                  'rebaixo' => Roteiro::REBAIXO, 'recebimento' => Roteiro::RECEBIMENTO, 'aceite' => Roteiro::ACEITE],

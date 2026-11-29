@@ -266,6 +266,33 @@ try {
             pv_hist($id, 'cancelou', $motivo, $u);
             pv_json(pv_estado($id, $u));
 
+        case 'excluir':                            // só admin: apaga de vez um processo aberto por engano ou de teste
+            if (!is_admin($u)) pv_json(['ok' => false, 'erro' => 'Só um administrador pode excluir um processo. Para tirar da lista, cancele-o.'], 403);
+            if (trim((string)($in['confirmar'] ?? '')) !== 'EXCLUIR') pv_json(['ok' => false, 'erro' => 'Para confirmar, digite EXCLUIR (em maiúsculas).'], 400);
+            $zs = (array)($proc['dados']['zapsign'] ?? []);
+            $assinado = $proc['status'] === 'concluido';
+            foreach ($zs as $z) if (($z['status'] ?? '') === 'signed') $assinado = true;
+            foreach (pv_documentos($id) as $porTipo) foreach ($porTipo as $ls) foreach ($ls as $dc) if ($dc['enviado_por'] === 'ZapSign') $assinado = true;
+            if ($assinado) pv_json(['ok' => false, 'erro' => 'Este processo está concluído ou já tem documento assinado pela ZapSign: ele não pode ser excluído, para o registro da venda não se perder. Use "Cancelar o processo": ele sai da lista principal.'], 409);
+            $avisos = [];
+            foreach ($zs as $ch => $z) if (!empty($z['token'])) {       // envio ainda sem assinatura: derruba o link para o cliente não assinar um processo que não existe mais
+                try { ZapSign::doConfig()->excluir((string)$z['token']); } catch (Throwable $e) { $avisos[] = 'Não consegui cancelar na ZapSign o envio "' . $ch . '": cancele por lá.'; }
+            }
+            $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), pv_compradores($id)));
+            $dr = pv_drive_estado($id);
+            if (!empty($dr['pasta'])) $avisos[] = 'A pasta deste processo no Google Drive não foi apagada: remova por lá, se quiser.';
+            $detalhe = 'Processo #' . $id . ' — ' . ($nomes ?: 'sem comprador') . ' · ' . $proc['obra'] . ' (' . pv_status_rotulo($proc['status']) . ')' . (trim((string)($in['motivo'] ?? '')) !== '' ? ' · motivo: ' . mb_substr(trim((string)$in['motivo']), 0, 200) : '');
+            pv_excluidos_registrar($detalhe, $u);                     // registra antes de apagar: se o registro falhar, nada é apagado
+            foreach (pv_documentos($id) as $porTipo) foreach ($porTipo as $ls) foreach ($ls as $dc) pv_apagar_documento($dc);
+            $dir = pv_data_dir() . '/' . $id; if (is_dir($dir)) { foreach (glob($dir . '/*') ?: [] as $f) @unlink($f); @rmdir($dir); }
+            $pdo = db(); $pdo->beginTransaction();
+            try {
+                foreach (['pv_documentos', 'pv_compradores', 'pv_historico', 'pv_drive'] as $tb) $pdo->prepare("DELETE FROM $tb WHERE processo_id = ?")->execute([$id]);
+                $pdo->prepare('DELETE FROM pv_processos WHERE id = ?')->execute([$id]);
+                $pdo->commit();
+            } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+            pv_json(['ok' => true, 'excluido' => true, 'avisos' => $avisos]);
+
         case 'reabrir':
             if (!in_array($proc['status'], ['cancelado', 'recusado'], true)) pv_json(['ok' => false, 'erro' => 'Este processo não está encerrado.'], 400);
             pv_gravar($proc, (int)($in['rev'] ?? 0), $proc['dados'], $u, ['status' => 'aberto']);
