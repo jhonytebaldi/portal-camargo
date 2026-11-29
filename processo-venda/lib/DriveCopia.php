@@ -90,6 +90,7 @@ function pv_drive_sincronizar(int $procId): int
         $comps = pv_compradores($procId); $docs = pv_documentos($procId); $d = $proc['dados']; $n = 0;
         $pasta = pv_drive_pasta($proc, $comps, $drv['pasta'] ?? null);
         if (($drv['pasta'] ?? null) !== $pasta) { $drv['pasta'] = $pasta; $drv['arquivos'] = []; }
+        pv_drive_gravar($procId, ['dados' => $drv]);                        // a pasta já fica registrada mesmo que o envio dos arquivos falhe
         $limpo = fn(string $s) => trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N} ._()-]+/u', ' ', $s) ?? '') ?? '');
         $manda = function (string $chave, string $nome, string $mime, string $bytes, bool $seMudou = false) use (&$drv, &$n, $pasta, $procId) {
             $h = md5($bytes);
@@ -119,6 +120,9 @@ function pv_drive_sincronizar(int $procId): int
         if ($n > 0) pv_hist($procId, 'drive', "Cópia no Drive atualizada ($n arquivo" . ($n > 1 ? 's' : '') . ')', null, 'portal');
         return $n;
     } catch (Throwable $e) {
+        // conta de serviço sem espaço próprio: a pasta do processo é criada, mas os arquivos só sobem depois que a
+        // conta dona do Drive autorizar o portal. Não adianta insistir a cada 5 minutos: fica marcado como SEM_ESPACO.
+        if (str_contains($e->getMessage(), 'falta de espaço')) { pv_drive_gravar($procId, ['pendente' => 0, 'erro' => 'SEM_ESPACO']); return 0; }
         pv_drive_gravar($procId, ['pendente' => 1, 'erro' => mb_substr($e->getMessage(), 0, 480)]);
         throw $e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage());
     } finally { flock($trava, LOCK_UN); fclose($trava); }

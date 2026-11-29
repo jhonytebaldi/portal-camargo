@@ -16,9 +16,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if (pv_config('drive_pasta') === '') throw new RuntimeException('Cadastre e salve a pasta antes de testar.');
             $n = count(CfDrive::subpastas(pv_config('drive_pasta')));
             $pasta = CfDrive::garantirPasta(pv_config('drive_pasta'), 'TESTE DO PORTAL (pode apagar)');
-            $arq = CfDrive::enviarArquivo($pasta, 'teste.txt', 'text/plain', 'Teste de gravação do Portal Camargo em ' . date('d/m/Y H:i'));
-            CfDrive::apagar($arq); CfDrive::apagar($pasta);
-            $teste = "ok|A conta do portal enxerga a pasta ($n subpastas), criou uma pasta, gravou um arquivo e apagou os dois. A cópia automática pode funcionar.";
+            try {
+                $arq = CfDrive::enviarArquivo($pasta, 'teste.txt', 'text/plain', 'Teste de gravação do Portal Camargo em ' . date('d/m/Y H:i'));
+                CfDrive::apagar($arq);
+                $teste = "ok|A conta do portal enxerga a pasta ($n subpastas), criou uma pasta, gravou um arquivo e apagou os dois. A cópia automática pode funcionar.";
+            } catch (Throwable $e) {
+                $teste = "erro|A conta do portal enxerga a pasta ($n subpastas) e consegue CRIAR PASTAS, mas não consegue gravar arquivos: " . $e->getMessage();
+            } finally { try { CfDrive::apagar($pasta); } catch (Throwable $e2) {} }   // não deixa a pasta de teste para trás
         } catch (Throwable $e) { $teste = 'erro|' . $e->getMessage(); }
     }
     $v = fn(string $k) => mb_substr(trim((string)($_POST[$k] ?? '')), 0, 300);
