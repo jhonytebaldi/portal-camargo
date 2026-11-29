@@ -104,3 +104,7 @@ table.grid th{background:var(--soft)}
 .pv-sug button:hover,.pv-sug button.on{background:#e8eefb}.pv-sug button span{color:var(--mute);font-size:13px;white-space:nowrap;font-weight:400}
 .pv-omie{font-size:12.5px;margin:6px 0 0}.pv-omie.ok{color:#14633f}.pv-omie.ruim{color:var(--clay)}
 .pv-ex{display:block;margin-top:4px;font-size:12px;font-style:italic;font-weight:400;color:var(--mute);text-transform:none;letter-spacing:0}
+.pv-qr-img{cursor:zoom-in;font:inherit}.pv-qr-img:hover,.pv-qr-img:focus-visible{border-color:var(--azul,#2A4797);outline:2px solid #2A4797;outline-offset:2px}
+#pv-qrzoom{position:fixed;inset:0;z-index:1000;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;cursor:zoom-out;text-align:center}
+#pv-qrzoom .pv-qrzoom-qr{width:min(92vw,calc(100vh - 170px));max-width:900px}#pv-qrzoom svg{display:block;width:100%;height:auto}
+#pv-qrzoom p{margin:0;font-size:17px;color:var(--ink)}

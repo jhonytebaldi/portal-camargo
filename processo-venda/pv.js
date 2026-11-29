@@ -108,6 +108,16 @@
     try { const q = qrcode(0, 'M'); q.addData(texto); q.make(); return q.createSvgTag({cellSize: 4, margin: 2, scalable: true}); }
     catch (e) { return ''; }
   }
+  /** QR code em tela cheia, para câmeras que não leem o pequeno. Fecha com clique, toque ou Esc. */
+  function ampliarQr(c) {
+    if (!c || document.getElementById('pv-qrzoom')) return;
+    const d = document.createElement('div'); d.id = 'pv-qrzoom'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'QR code de ' + c.nome);
+    d.innerHTML = '<div class="pv-qrzoom-qr">' + qrSvg(c.link) + '</div><p><b>' + esc(c.nome) + '</b><br>Aponte a câmera do celular para o QR code.</p><button type="button" class="btn sec">Fechar</button>';
+    const fechar = () => { d.remove(); document.removeEventListener('keydown', tecla); const b = app.querySelector('[data-qr="' + c.id + '"]'); if (b) b.focus(); };
+    const tecla = e => { if (e.key === 'Escape') fechar(); };
+    d.addEventListener('click', fechar); document.addEventListener('keydown', tecla);
+    document.body.appendChild(d); d.querySelector('button').focus();
+  }
   function abaCompradores() {
     let h = '<div class="pv-comps">';
     for (const c of E.compradores) {
@@ -118,8 +128,8 @@
         + '<div class="pv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="' + c.total + '" aria-valuenow="' + c.ok + '" aria-label="Respostas"><i style="width:' + pct + '%"></i></div>'
         + '<p class="pv-mini">' + c.ok + ' de ' + c.total + ' respostas · ' + (c.faltam ? c.faltam + ' documento' + (c.faltam > 1 ? 's' : '') + ' faltando' : 'documentos em dia') + '</p>';
       if (!c.concluido && !encerrado()) {
-        h += '<div class="pv-qr"><div class="pv-qr-img" aria-label="QR code do roteiro de ' + esc(c.nome) + '">' + qrSvg(c.link) + '</div><div class="pv-qr-lado">'
-          + '<p>Peça para o cliente apontar a câmera do celular para o QR code.</p>'
+        h += '<div class="pv-qr"><button type="button" class="pv-qr-img" data-qr="' + c.id + '" aria-label="Ampliar o QR code de ' + esc(c.nome) + '">' + qrSvg(c.link) + '</button><div class="pv-qr-lado">'
+          + '<p>Peça para o cliente apontar a câmera do celular para o QR code. Clique nele para abrir grande na tela.</p>'
           + '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/55' + esc(c.celular_dig) + '?text=' + encodeURIComponent(msg) + '">Enviar pelo WhatsApp</a>'
           + '<button class="btn sec" data-copiar="' + esc(c.link) + '">Copiar link</button>'
           + '<p class="pv-mini">Link válido até ' + esc(c.expira) + '.</p></div></div>';
@@ -476,6 +486,7 @@
   app.addEventListener('click', async e => {
     const t = e.target.closest('button, a'); if (!t) return;
     if (t.dataset.aba) { aba = t.dataset.aba; history.replaceState(null, '', '#' + aba); desenhar(); return; }
+    if (t.dataset.qr) return ampliarQr(E.compradores.find(c => String(c.id) === t.dataset.qr));
     if (t.dataset.copiar) { try { await navigator.clipboard.writeText(t.dataset.copiar); aviso('Link copiado'); } catch (x) { prompt('Copie o link:', t.dataset.copiar); } return; }
     if (t.dataset.conferir) return acao({acao: 'conferir', comprador: Number(t.dataset.conferir), ok: t.dataset.ok === '1'}, null, t.dataset.ok === '1' ? 'Dados conferidos' : '');
     if (t.dataset.novolink) { if (confirm('Gerar um novo link? O link e o QR code atuais deixam de funcionar.')) acao({acao: 'novo_link', comprador: Number(t.dataset.novolink)}, null, 'Novo link gerado'); return; }
