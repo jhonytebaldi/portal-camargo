@@ -65,24 +65,34 @@ final class Pdfs
      */
     private static function linhaForm(Pdf $p, array $cels, float $x0, float $w, float $alt = 15.5, float $t = 8.5): void
     {
-        $p->garantir($alt);
-        $y = $p->y(); $x = $x0; $soma = array_sum(array_column($cels, 2)) ?: 1;
-        $p->retangulo($x0, $y, $w, $alt);
-        foreach ($cels as $i => [$rot, $val, $fr]) {
-            $cw = $w * $fr / $soma;
-            if ($i > 0) $p->reta($x, $y, $x, $y + $alt, 0.4);
-            $rw = $rot === '' ? 0 : $p->largura($rot . ' ', self::B, $t);
+        // nome de pessoa, construtora ou obra nunca é cortado: o valor quebra em mais linhas e a linha do formulário cresce
+        $soma = array_sum(array_column($cels, 2)) ?: 1; $prep = []; $maxLin = 1; $entre = $t + 2.2;
+        foreach ($cels as [$rot, $val, $fr]) {
+            $cw = $w * $fr / $soma; $rw = $rot === '' ? 0 : $p->largura($rot . ' ', self::B, $t);
+            $disp = max(30, $cw - 8 - $rw);
+            $ls = (string)$val === '' ? [''] : self::quebra($p, (string)$val, self::N, $t, $disp);
+            foreach ($ls as &$l) $l = self::cabe($p, $l, self::N, $t, $disp);          // palavra única maior que a célula
+            unset($l);
+            if (count($ls) > 4) { $ls = array_slice($ls, 0, 4); $ls[3] = self::cabe($p, $ls[3] . ' …', self::N, $t, $disp); }
+            $maxLin = max($maxLin, count($ls)); $prep[] = [$rot, $ls, $cw, $rw];
+        }
+        $h = $alt + ($maxLin - 1) * $entre;
+        $p->garantir($h);
+        $y = $p->y(); $x = $x0;
+        $p->retangulo($x0, $y, $w, $h);
+        foreach ($prep as $i => [$rot, $ls, $cw, $rw]) {
+            if ($i > 0) $p->reta($x, $y, $x, $y + $h, 0.4);
             if ($rot !== '') $p->textoEm($x + 4, $y + 4, $rot, self::B, $t);
-            $p->textoEm($x + 4 + $rw, $y + 4, self::cabe($p, (string)$val, self::N, $t, $cw - 8 - $rw), self::N, $t);
+            foreach ($ls as $k => $l) $p->textoEm($x + 4 + $rw, $y + 4 + $k * $entre, $l, self::N, $t);
             $x += $cw;
         }
-        $p->setY($y + $alt);
+        $p->setY($y + $h);
     }
 
     /** faixa lateral com o nome do bloco (COMPRADOR, VENDEDOR…) ao lado das linhas desenhadas por $f */
     private static function bloco(Pdf $p, string $nome, callable $f, int $linhas, float $alt = 15.5): void
     {
-        $p->garantir($linhas * $alt + 4);
+        $p->garantir($linhas * $alt + 30);
         $y0 = $p->y(); $lado = 52;
         $f($p->margemEsq + $lado, $p->larguraUtil() - $lado);
         $h = $p->y() - $y0;
@@ -185,7 +195,7 @@ final class Pdfs
 
         $linhas = [];
         foreach (Roteiro::linhasParcelas($d) as $l) $linhas[] = [str_pad((string)$l['qtd'], 2, '0', STR_PAD_LEFT), number_format($l['valor'], 2, ',', '.'), number_format($l['total'], 2, ',', '.'), Roteiro::dataBr($l['venc']), $l['obs']];
-        $p->garantir(15 * (count($linhas) + 3));
+        $p->garantir(min(15 * (count($linhas) + 3), 140));    // tabela longa pode começar aqui e seguir na outra página
         self::tabela($p, [['PARCELA', 0.7, 'C'], ['PARCELA (R$)', 1.1, 'D'], ['TOTAL (R$)', 1.1, 'D'], ['VENCIMENTO', 1, 'C'], ['OBSERVAÇÃO', 1.9, 'C']], $linhas);
         $total = (float)($d['V4'] ?? 0); $doc = ($d['V5'] ?? '') === 'sim' ? (float)($d['V5_valor'] ?? 0) : 0;
         self::linhaForm($p, [['TOTAL: ' . Roteiro::brl($total) . ($doc > 0 ? ' (SENDO ' . Roteiro::brl($doc) . ' PARA DOCUMENTAÇÃO)' : ''), '', 1]], $p->margemEsq, $p->larguraUtil());

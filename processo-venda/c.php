@@ -42,6 +42,7 @@ $v = @filemtime(__DIR__ . '/c.js') ?: 1;
 <?php if ($porCorretor): ?><div class="faixa">Você está preenchendo por <b><?= h((string)$c['nome']) ?></b>. Fica registrado no processo.</div><?php endif; ?>
 <main class="tela" id="tela" aria-live="polite"><div class="cartao centro"><p>Carregando…</p></div></main>
 <script>window.PV = <?= json_encode(['api' => '/processo-venda/api-cliente.php?t=' . $t . ($porCorretor ? '&por=corretor' : ''), 'corretor' => $porCorretor, 'voltar' => $porCorretor ? '/processo-venda/processo.php?id=' . (int)$proc['id'] : null]) ?>;</script>
+<script src="/processo-venda/pv-foto.js?v=<?= @filemtime(__DIR__ . '/pv-foto.js') ?: 1 ?>"></script>
 <script src="/processo-venda/c.js?v=<?= $v ?>"></script>
 <?php endif; ?>
 </body></html>

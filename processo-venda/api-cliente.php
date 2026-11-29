@@ -17,6 +17,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 header('X-Robots-Tag: noindex, nofollow');
+pv_checar_envio_descartado();
 
 $t = (string)($_GET['t'] ?? '');
 $c = pv_comprador_por_token($t);
@@ -30,6 +31,11 @@ if (($_GET['por'] ?? '') === 'corretor') {
     if (!$corretor || !user_has_tool('processo-venda', $corretor) || !pv_pode($corretor, $proc)) pv_json(['ok' => false, 'erro' => 'Entre no portal para preencher pelo cliente.'], 403);
 }
 $quem = $corretor ? (string)$corretor['nome'] : 'cliente';
+// o processo mudou (ex.: à vista virou financiamento) e apareceram perguntas novas: o roteiro volta a ficar aberto
+if (!empty($c['concluido_em'])) {
+    [$okP, $totP] = Roteiro::progresso($proc, $c['resp']);
+    if ($okP < $totP) { db()->prepare('UPDATE pv_compradores SET concluido_em = NULL WHERE id = ?')->execute([(int)$c['id']]); $c['concluido_em'] = null; pv_hist((int)$proc['id'], 'roteiro_reaberto', 'O roteiro de ' . $c['nome'] . ' voltou a ficar aberto: há perguntas novas a responder', null, 'portal'); }
+}
 
 $tipo = $_SERVER['CONTENT_TYPE'] ?? '';
 $in = str_starts_with($tipo, 'application/json') ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : $_POST;
@@ -72,6 +78,7 @@ $estado = function () use (&$c, $proc) {
         'sugestao_p15' => Roteiro::sugestaoComprovacao($resp),
         'docs' => $lista,
         'custas' => $custas,
+        'limite' => pv_limite_upload(),
     ];
 };
 
@@ -88,6 +95,7 @@ try {
             if (!empty($c['concluido_em']) && !$corretor) pv_json(['ok' => false, 'erro' => 'Você já concluiu. Para corrigir alguma resposta, fale com o seu corretor.'], 409);
             $campos = is_array($in['campos'] ?? null) ? $in['campos'] : [];
             [$resp, $erros] = Roteiro::aplicar($c['resp'], $campos);
+            if (pv_proposta_enviada($proc) && $resp != $c['resp']) pv_json(['ok' => false, 'erro' => $corretor ? PV_MSG_TRAVADA : 'A proposta já foi enviada para assinatura. Para corrigir alguma resposta, fale com o seu corretor.'], 409);
             // CPF/CNPJ repetido em outro comprador do mesmo processo
             if (isset($campos['C1']) && !isset($erros['C1']) && ($resp['C1'] ?? '') !== '') {
                 foreach (pv_compradores((int)$proc['id']) as $o) if ((int)$o['id'] !== (int)$c['id'] && ($o['resp']['C1'] ?? '') === $resp['C1']) $erros['C1'] = 'Esse documento já foi usado por outro comprador desta compra.';
@@ -95,7 +103,9 @@ try {
             if ($erros) {
                 foreach (array_keys($erros) as $k) { if (isset($c['resp'][$k])) $resp[$k] = $c['resp'][$k]; else unset($resp[$k]); }   // o que deu erro não é gravado
             }
+            $mudou = $resp != $c['resp'];
             $gravar($resp);
+            if ($mudou) pv_desconferir((int)$proc['id'], (int)$c['id'], 'As respostas de ' . $c['nome'] . ' mudaram depois de conferidas: confira de novo');
             pv_json(['erros' => (object)$erros] + $estado());
 
         case 'upload':

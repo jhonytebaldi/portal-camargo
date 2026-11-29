@@ -6,7 +6,7 @@
 
    Ações: estado | salvar | robust | add_comprador | remover_comprador |
           novo_link | conferir | upload | apagar_doc | revisar_doc |
-          zapsign_enviar | zapsign_atualizar | aceite | pedir_contrato |
+          zapsign_enviar | zapsign_atualizar | zapsign_cancelar | aceite | pedir_contrato |
           concluir | drive_copiar | cancelar | reabrir
    ===================================================================== */
 declare(strict_types=1);
@@ -16,6 +16,10 @@ $tipo = $_SERVER['CONTENT_TYPE'] ?? '';
 $in = str_starts_with($tipo, 'application/json') ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : $_POST;
 $acao = (string)($in['acao'] ?? ($_GET['acao'] ?? 'estado'));
 $id = (int)($in['id'] ?? ($_GET['id'] ?? 0));
+
+pv_checar_envio_descartado();
+// sessão vencida no meio da edição: responde em JSON (a tela avisa e guarda o que estava digitado), em vez de redirecionar para o login
+if (!current_user()) pv_json(['ok' => false, 'erro' => 'Sua sessão expirou. Entre de novo no portal (em outra aba) e repita a última alteração.', 'login' => true], 401);
 
 if ($acao === 'robust') {                      // não depende de processo
     $u = require_tool('processo-venda');
@@ -36,6 +40,9 @@ try {
 
         case 'salvar':
             $patch = is_array($in['patch'] ?? null) ? $in['patch'] : [];
+            // proposta já enviada para assinatura: o que aparece no documento fica travado (protocolo, simulação, equipe e justificativas continuam livres)
+            $livres = ['R', 'V3', 'V9', 'V10', 'V10d', 'justificativas', 'termo_ir', 'A7', 'A1'];
+            if (pv_proposta_enviada($proc) && array_diff(array_keys($patch), $livres)) pv_json(['ok' => false, 'erro' => PV_MSG_TRAVADA], 409);
             $d = pv_limpar_patch($patch, $proc['dados']);
             $col = [];
             if (isset($patch['obra'])) $col['obra'] = mb_substr(trim((string)$patch['obra']), 0, 160);
@@ -47,10 +54,17 @@ try {
                 if (array_key_exists($k, $patch) && (string)($proc['dados'][$k] ?? '') !== (string)($d[$k] ?? '') && ($proc['dados'][$k] ?? '') !== '')
                     pv_hist($id, 'alterou', $rot . ': ' . Roteiro::brl($proc['dados'][$k]) . ' → ' . Roteiro::brl($d[$k] ?? ''), $u);
             pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u, $col);
+            // mudou a forma de pagamento: quem já tinha concluído e ganhou perguntas novas volta a ter o roteiro aberto
+            if (isset($col['pagamento']) && $col['pagamento'] !== $proc['pagamento']) {
+                $novo = ['pagamento' => $col['pagamento']] + $proc;
+                foreach (pv_compradores($id) as $cx) { [$okx, $totx] = Roteiro::progresso($novo, $cx['resp']); if (!empty($cx['concluido_em']) && $okx < $totx) { db()->prepare('UPDATE pv_compradores SET concluido_em = NULL WHERE id = ?')->execute([(int)$cx['id']]); pv_desconferir($id, (int)$cx['id'], 'A forma de pagamento mudou: ' . $cx['nome'] . ' tem perguntas novas a responder'); } }
+                pv_hist($id, 'alterou', 'Forma de pagamento: ' . (Roteiro::PAGAMENTOS[$proc['pagamento']] ?? '') . ' → ' . Roteiro::PAGAMENTOS[$col['pagamento']], $u);
+            }
             if (isset($patch['R'])) pv_obra_salvar((string)($col['obra'] ?? $proc['obra']), (array)($d['R'] ?? []));
             pv_json(pv_estado($id, $u));
 
         case 'add_comprador':
+            if (pv_proposta_enviada($proc)) pv_json(['ok' => false, 'erro' => PV_MSG_TRAVADA], 409);
             $nome = mb_substr(trim((string)($in['nome'] ?? '')), 0, 160); $cel = Roteiro::digitos((string)($in['celular'] ?? ''));
             if (mb_strlen($nome) < 3) pv_json(['ok' => false, 'erro' => 'Digite o nome completo do comprador.'], 400);
             if (strlen($cel) < 10 || strlen($cel) > 11) pv_json(['ok' => false, 'erro' => 'Digite o celular com DDD.'], 400);
@@ -67,6 +81,7 @@ try {
             $c = $st->fetch();
             if (!$c) pv_json(['ok' => false, 'erro' => 'Comprador não encontrado.'], 404);
             if ($acao === 'remover_comprador') {
+                if (pv_proposta_enviada($proc)) pv_json(['ok' => false, 'erro' => PV_MSG_TRAVADA], 409);
                 if (count(pv_compradores($id)) <= 1) pv_json(['ok' => false, 'erro' => 'O processo precisa de ao menos um comprador.'], 400);
                 foreach (pv_documentos($id)[(int)$c['id']] ?? [] as $lista) foreach ($lista as $doc) pv_apagar_documento($doc);
                 db()->prepare('DELETE FROM pv_compradores WHERE id = ?')->execute([(int)$c['id']]);
@@ -185,6 +200,19 @@ try {
             pv_hist($id, 'concluiu', 'Processo concluído', $u);
             pv_drive_agendar($id);
             pv_json(pv_estado($id, $u));
+
+        case 'zapsign_cancelar':
+            // só a proposta: é ela que trava a edição. Tira o registro do portal e tenta excluir o documento na ZapSign.
+            $chave = 'proposta_v' . (int)$proc['versao']; $d = $proc['dados']; $reg = $d['zapsign'][$chave] ?? null;
+            if (!$reg) pv_json(['ok' => false, 'erro' => 'Esta proposta não foi enviada para assinatura.'], 400);
+            if (($reg['status'] ?? '') === 'signed') pv_json(['ok' => false, 'erro' => 'A proposta já foi assinada. Para mudar valores agora, registre uma contraproposta: ela abre a versão seguinte.'], 400);
+            $naZap = false;
+            try { require_once __DIR__ . '/lib/ZapSign.php'; ZapSign::doConfig()->excluir((string)$reg['token']); $naZap = true; } catch (Throwable $e) { error_log('processo-venda/zapsign excluir: ' . $e->getMessage()); }
+            $d['zapsign_cancelados'][] = $reg + ['cancelado_por' => (string)$u['nome'], 'cancelado_em' => pv_agora()];
+            unset($d['zapsign'][$chave]);
+            pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
+            pv_hist($id, 'assinatura', 'Cancelou o envio da proposta para assinatura' . ($naZap ? '' : ' (o documento NÃO pôde ser excluído na ZapSign: exclua lá para o cliente não assinar a versão antiga)'), $u);
+            pv_json(['aviso' => $naZap ? '' : 'O envio foi cancelado no portal, mas não consegui excluir o documento na ZapSign. Exclua-o no painel da ZapSign para o cliente não assinar a versão antiga.'] + pv_estado($id, $u));
 
         case 'aceite':
             $resp = (string)($in['resposta'] ?? ''); $obs = mb_substr(trim((string)($in['obs'] ?? '')), 0, 500);

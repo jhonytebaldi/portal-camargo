@@ -62,6 +62,8 @@ echo pv_css();
     try { require_once dirname(__DIR__) . '/capa-financeira/_comum.php'; $em = CfDrive::email(); echo $em ? ' (<b>' . h($em) . '</b>)' : ' (a conta ainda não foi configurada em Capa Financeira › Configurações › Google Drive)'; } catch (Throwable $e) {} ?>.</p>
   <div class="pv-linha"><label>Pasta dos processos no Drive<input name="drive_pasta" value="<?= $val('drive_pasta') ?>" placeholder="https://drive.google.com/drive/folders/…"></label>
   <?php if (pv_config('drive_pasta') !== ''): ?><button class="btn sec" name="drive_teste" value="1" formnovalidate>Testar gravação no Drive</button><?php endif; ?></div>
+  <h2>Envio de arquivos</h2>
+  <p class="pv-mini">Este servidor aceita arquivos de até <b><?= max(1, (int)floor(pv_limite_upload() / 1048576)) ?> MB</b> (php.ini: upload_max_filesize = <?= h((string)ini_get('upload_max_filesize')) ?>, post_max_size = <?= h((string)ini_get('post_max_size')) ?>). As fotos são reduzidas no celular antes do envio; o limite pesa mais para PDFs grandes.</p>
   <h2>Diretores</h2>
   <p class="pv-mini">Entram preenchidos em todo processo novo; dá para trocar dentro de cada processo.</p>
   <div class="pv-linha"><label>Diretor 1<input name="diretor1" value="<?= $val('diretor1', pv_diretores()[0]) ?>"></label><label>Diretor 2<input name="diretor2" value="<?= $val('diretor2', pv_diretores()[1]) ?>"></label></div>

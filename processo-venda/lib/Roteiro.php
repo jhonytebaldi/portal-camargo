@@ -177,8 +177,13 @@ final class Roteiro
                 if (strlen($d) === 14) return self::cnpjValido($d) ? [$d, null] : ['', 'Esse CNPJ não confere. Veja se digitou certo.'];
                 return ['', 'Digite os 11 números do CPF ou os 14 do CNPJ.'];
             case 'data':
-                $dt = DateTime::createFromFormat('!Y-m-d', $s) ?: DateTime::createFromFormat('!d/m/Y', $s);
-                if (!$dt || (int)$dt->format('Y') < 1900 || $dt > new DateTime('today')) return ['', 'Essa data não parece certa.'];
+                // checkdate: 31/02 não vira 03/03 em silêncio
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m)) [$a, $me, $di] = [(int)$m[1], (int)$m[2], (int)$m[3]];
+                elseif (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $s, $m)) [$a, $me, $di] = [(int)$m[3], (int)$m[2], (int)$m[1]];
+                else return ['', 'Digite a data assim: dia/mês/ano, por exemplo 05/03/1990.'];
+                if (!checkdate($me, $di, $a)) return ['', 'Essa data não existe. Confira o dia e o mês.'];
+                $dt = (new DateTime())->setDate($a, $me, $di)->setTime(0, 0);
+                if ($a < 1900 || $dt > new DateTime('today')) return ['', 'Essa data não parece certa.'];
                 return [$dt->format('Y-m-d'), null];
             case 'dinheiro':
                 $n = self::dinheiro($s);
@@ -363,7 +368,7 @@ final class Roteiro
         // --- bloqueios ---
         $total = (float)($dados['V4'] ?? 0); $soma = self::somaParcelas($dados);
         if ($total <= 0) $add('total', 'bloqueia', 'Falta o valor total da proposta.');
-        elseif (abs($soma - $total) >= 0.01) $add('soma', 'bloqueia', $soma < $total
+        elseif ((int)round($soma * 100) !== (int)round($total * 100)) $add('soma', 'bloqueia', $soma < $total
             ? 'Faltam ' . $brl($total - $soma) . ' nas parcelas para fechar o total de ' . $brl($total) . '.'
             : 'As parcelas passam ' . $brl($soma - $total) . ' do total de ' . $brl($total) . '.');
         if (trim((string)($dados['V1']['nome'] ?? '')) === '') $add('vendedor', 'bloqueia', 'Falta o vendedor (construtora).');
@@ -374,6 +379,7 @@ final class Roteiro
             if ((int)($dados['V7_cartao_x'] ?? 0) < 1 || (float)($dados['V7_cartao_original'] ?? 0) <= 0 || (float)($dados['V7_cartao_juros'] ?? 0) <= 0) $add('cartao', 'bloqueia', 'Sinal no cartão: informe em quantas vezes, o valor original e o valor com juros.');
             elseif ((float)$dados['V7_cartao_juros'] < (float)$dados['V7_cartao_original']) $add('cartao', 'bloqueia', 'Sinal no cartão: o valor com juros está menor que o valor original.');
         }
+        if ($total > 0 && $total < 30000) $add('total_baixo', 'avisa', 'O valor total da proposta está em ' . $brl($total) . '. Confira se não faltou um zero ou se a vírgula está no lugar certo.');
         if ($docsSemConferir > 0) $add('docs_conferir', 'bloqueia', $docsSemConferir === 1 ? 'Há 1 documento enviado aguardando a sua conferência (aba Documentos).' : "Há $docsSemConferir documentos enviados aguardando a sua conferência (aba Documentos).");
         $hoje = date('Y-m-d');
         foreach (self::linhasParcelas($dados) as $l)
@@ -398,6 +404,8 @@ final class Roteiro
             $r = $cp['resp']; $nome = self::nomeComprador($r, (string)$cp['nome']); $rendaTotal += (float)($r['C12'] ?? 0);
             if (in_array($r['C6'] ?? '', ['casado', 'uniao'], true) && !$temConjuge) $add('conjuge_' . $cp['id'], 'avisa', "$nome é " . (($r['C6'] ?? '') === 'casado' ? 'casado(a)' : 'de união estável') . ' e o cônjuge não está no processo.');
             if (!$fin) continue;
+            $renda = (float)($r['C12'] ?? 0);
+            if (isset($r['C12']) && ($r['C11'] ?? '') !== 'semrenda' && ($renda < 500 || $renda > 100000)) $add('renda_' . $cp['id'], 'avisa', "$nome informou renda de " . $brl($renda) . ' por mês. Confira se o valor foi digitado certo.');
             if (($r['P4'] ?? '') === 'sim') $add('imovel_nome_' . $cp['id'], 'avisa', "$nome já tem imóvel no nome" . (!empty($r['P4_cidade']) ? ' (' . $r['P4_cidade'] . ')' : '') . '. Confira o enquadramento no programa e o uso do FGTS.');
             if (($r['P9'] ?? '') === 'sim') $add('mcmv_' . $cp['id'], 'avisa', "$nome já comprou pelo MCMV/CVA. Confira se ainda tem direito ao subsídio.");
             if (in_array($r['P13'] ?? '', ['sim', 'naosei'], true)) $add('restricao_' . $cp['id'], 'avisa', ($r['P13'] ?? '') === 'sim' ? "$nome informou restrição no nome (SPC/Serasa)." : "$nome não sabe se tem restrição. Consulte antes de enviar.");

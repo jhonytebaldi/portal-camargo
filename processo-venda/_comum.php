@@ -18,7 +18,7 @@ require_once __DIR__ . '/lib/DriveCopia.php';
 
 const PV_TOKEN_DIAS = 30;                          // validade do link do cliente
 const PV_MAX_ARQUIVO = 15 * 1024 * 1024;           // 15 MB por arquivo
-const PV_MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic' => 'heic', 'image/heif' => 'heic', 'application/pdf' => 'pdf'];
+const PV_MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];   // HEIC fica de fora: o navegador do corretor não consegue abrir para conferir
 
 /** Pasta de dados do módulo (fora da web). */
 function pv_data_dir(): string
@@ -35,6 +35,31 @@ function pv_data_dir(): string
 }
 
 function pv_agora(): string { return date('Y-m-d H:i:s'); }
+
+/** "8M" / "2G" do php.ini em bytes */
+function pv_ini_bytes(string $v): int
+{
+    $v = trim($v); if ($v === '' || $v === '0' || $v === '-1') return PHP_INT_MAX;
+    $n = (float)$v; $u = strtolower(substr($v, -1));
+    return (int)($n * ($u === 'g' ? 1073741824 : ($u === 'm' ? 1048576 : ($u === 'k' ? 1024 : 1))));
+}
+
+/** Maior arquivo que este servidor aceita de verdade (o menor entre o limite do módulo e os do PHP, com folga para o resto do formulário). */
+function pv_limite_upload(): int
+{
+    return (int)min(PV_MAX_ARQUIVO, pv_ini_bytes((string)ini_get('upload_max_filesize')), max(0, pv_ini_bytes((string)ini_get('post_max_size')) - 65536));
+}
+
+/**
+ * Quando o envio passa do limite do PHP, o servidor descarta TUDO (formulário e arquivo) sem erro:
+ * o pedido chega vazio. Sem esta checagem a tela mostraria "recebido" para um arquivo que não foi gravado.
+ */
+function pv_checar_envio_descartado(): void
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || $_POST || $_FILES) return;
+    if (!str_starts_with((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/form-data') || (int)($_SERVER['CONTENT_LENGTH'] ?? 0) <= 0) return;
+    pv_json(['ok' => false, 'erro' => 'Este arquivo é grande demais para enviar (o limite é de ' . max(1, (int)floor(pv_limite_upload() / 1048576)) . ' MB). Tire a foto de novo com menos zoom ou envie um arquivo menor.'], 413);
+}
 
 function pv_json(array $d, int $http = 200): never
 {
@@ -274,9 +299,11 @@ function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $
     if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         throw new RuntimeException(in_array($f['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 'Arquivo grande demais (máximo de 15 MB).' : 'O envio do arquivo falhou. Tente de novo.');
     }
-    if ((int)$f['size'] <= 0 || (int)$f['size'] > PV_MAX_ARQUIVO) throw new RuntimeException('Arquivo grande demais (máximo de 15 MB).');
+    if ((int)$f['size'] <= 0) throw new RuntimeException('O arquivo chegou vazio. Tente enviar de novo.');
+    if ((int)$f['size'] > PV_MAX_ARQUIVO) throw new RuntimeException('Arquivo grande demais (máximo de 15 MB).');
     if (!is_uploaded_file((string)$f['tmp_name']) && empty($GLOBALS['PV_TESTE'])) throw new RuntimeException('Envio inválido.');
     $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->file((string)$f['tmp_name']);
+    if (in_array($mime, ['image/heic', 'image/heif'], true)) throw new RuntimeException('Esta foto está no formato HEIC, que não abre aqui. Tire a foto pelo próprio botão de enviar, ou mande em JPG ou PDF.');
     if (!isset(PV_MIMES[$mime])) throw new RuntimeException('Envie uma foto (JPG ou PNG) ou um PDF.');
     $dir = pv_data_dir() . '/' . $procId;
     if (!is_dir($dir) && !@mkdir($dir, 0750, true)) throw new RuntimeException('Não foi possível guardar o arquivo.');
@@ -333,6 +360,25 @@ function pv_resumo_comprador(array $proc, array $c, array $docsDoComprador, bool
     $validos = pv_docs_validos($docsDoComprador);
     $faltam = array_values(array_filter($lista, fn($d) => $d['obrig'] && empty($validos[$d['tipo']])));
     return ['nome' => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'ok' => $ok, 'total' => $tot, 'docs' => $lista, 'faltam' => $faltam];
+}
+
+/** Registro do envio da proposta ATUAL para assinatura (null se não foi enviada ou se o signatário recusou). */
+function pv_proposta_enviada(array $proc): ?array
+{
+    $z = $proc['dados']['zapsign']['proposta_v' . (int)$proc['versao']] ?? null;
+    return is_array($z) && ($z['status'] ?? '') !== 'refused' && empty($z['cancelado']) ? $z : null;
+}
+
+const PV_MSG_TRAVADA = 'A proposta já foi enviada para assinatura. Para alterar, cancele o envio na aba Proposta (ou registre uma contraproposta, se já foi assinada).';
+
+/** Desfaz o "Está certo" de um comprador (as respostas dele mudaram depois de conferidas). */
+function pv_desconferir(int $procId, int $compradorId, string $porque): void
+{
+    $proc = pv_carregar($procId);
+    if (!$proc || empty($proc['dados']['V11'][$compradorId])) return;
+    $d = $proc['dados']; unset($d['V11'][$compradorId]);
+    db()->prepare('UPDATE pv_processos SET dados = ?, rev = rev + 1, atualizado_em = ? WHERE id = ?')->execute([json_encode($d, JSON_UNESCAPED_UNICODE), pv_agora(), $procId]);
+    pv_hist($procId, 'conferencia_desfeita', $porque, null, 'portal');
 }
 
 function pv_tem_fgts(array $dados): bool

@@ -238,6 +238,10 @@
         if (!val) { err.textContent = 'Preencha o endereço completo.'; err.hidden = false; return; }
         campos[q.id + '_' + k] = val;
       }
+      if (q.id === 'C12') {   // vírgula no lugar do ponto vira R$ 6,00: confirma valores improváveis
+        const n = parseFloat(String(main.value).replace(/\./g, '').replace(',', '.'));
+        if (!isNaN(n) && (n < 500 || n > 100000) && !confirm('Você digitou R$ ' + n.toLocaleString('pt-BR', {minimumFractionDigits: 2}) + ' por mês. Está certo?')) { main.focus(); return; }
+      }
       // subcampos que deixaram de valer são limpos
       for (const sc of (q.sub || []).concat(...Object.values(q.quando || {}))) if (!((q.id + '_' + sc.id) in campos)) campos[q.id + '_' + sc.id] = '';
       const b = document.getElementById('segue'); b.disabled = true; b.textContent = 'Salvando…';
@@ -269,35 +273,15 @@
     }
     return h;
   }
-  /** Olha a foto antes de enviar: pequena demais ou borrada? Devolve o aviso, ou '' se parece boa. Só avisa, não impede. */
-  async function fotoRuim(f) {
-    if (!/^image\//.test(f.type) || !window.createImageBitmap) return '';
-    try {
-      const bmp = await createImageBitmap(f);
-      if (Math.max(bmp.width, bmp.height) < 900) return 'Esta foto está pequena e pode ficar ilegível.';
-      const esc = 480 / Math.max(bmp.width, bmp.height), w = Math.round(bmp.width * esc), h = Math.round(bmp.height * esc);
-      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      const cx = cv.getContext('2d', {willReadFrequently: true}); cx.drawImage(bmp, 0, 0, w, h);
-      const px = cx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
-      for (let i = 0; i < w * h; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-      let soma = 0, soma2 = 0, n = 0, luz = 0;
-      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-        const i = y * w + x, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
-        soma += l; soma2 += l * l; n++; luz += g[i];
-      }
-      const nitidez = soma2 / n - (soma / n) * (soma / n);
-      if (luz / n < 45) return 'Esta foto está muito escura.';
-      if (nitidez < 35) return 'Esta foto parece borrada.';
-    } catch (e) { /* formato que o navegador não abre (HEIC, por exemplo): segue sem a checagem */ }
-    return '';
-  }
   function ligarDocs(redesenhar) {
     tela.querySelectorAll('input[type=file]').forEach(inp => inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
-      const prob = await fotoRuim(f);
-      if (prob && !confirm(prob + '\n\nToque em OK para enviar assim mesmo, ou em Cancelar para tirar outra foto.')) { inp.value = ''; return; }
-      const rot = inp.parentElement; rot.classList.add('ocupado'); rot.firstChild.textContent = 'Enviando…';
-      const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', inp.dataset.tipo); fd.append('arquivo', f);
+      const rot = inp.parentElement; rot.classList.add('ocupado'); rot.firstChild.textContent = 'Preparando…';
+      let pronto;
+      try { pronto = await PVFoto.preparar(f, S.limite); } catch (e) { redesenhar(); erroGeral(e.message); return; }
+      if (pronto.aviso && !confirm(pronto.aviso + '\n\nToque em OK para enviar assim mesmo, ou em Cancelar para tirar outra foto.')) { redesenhar(); return; }
+      rot.firstChild.textContent = 'Enviando…';
+      const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', inp.dataset.tipo); fd.append('arquivo', pronto.arquivo, pronto.arquivo.name);
       try { S = await api(null, fd); redesenhar(); } catch (e) { redesenhar(); erroGeral(e.message); }
     });
     tela.querySelectorAll('[data-apagar]').forEach(b => b.onclick = async () => {

@@ -51,6 +51,16 @@ final class ZapSign
         return $this->req('POST', '/docs/', ['name' => mb_substr($nome, 0, 255), 'base64_pdf' => base64_encode($pdf), 'lang' => 'pt-br', 'external_id' => $idExterno, 'brand_name' => 'Imobiliária Camargo', 'signers' => $signers]);
     }
 
+    /** Exclui o documento (DELETE /docs/{token}/): usado quando o corretor cancela o envio para corrigir a proposta. */
+    public function excluir(string $docToken): void
+    {
+        if (!preg_match('/^[a-f0-9-]{20,60}$/i', $docToken)) throw new RuntimeException('Identificador da ZapSign inválido.');
+        $ch = curl_init($this->base . '/docs/' . $docToken . '/');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => 'DELETE', CURLOPT_TIMEOUT => 30, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $this->token]]);
+        $r = curl_exec($ch); $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        if ($r === false || $http < 200 || $http >= 300) throw new RuntimeException('A ZapSign não excluiu o documento (HTTP ' . $http . ').');
+    }
+
     public function detalhar(string $docToken): array
     {
         if (!preg_match('/^[a-f0-9-]{20,60}$/i', $docToken)) throw new RuntimeException('Identificador da ZapSign inválido.');

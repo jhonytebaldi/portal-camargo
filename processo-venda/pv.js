@@ -26,6 +26,13 @@
     clearTimeout(aviso.t); aviso.t = setTimeout(() => t.classList.remove('on'), ruim ? 6000 : 2200);
   }
 
+  function sessaoExpirou() {
+    if (document.getElementById('pv-sessao')) return;
+    const d = document.createElement('div'); d.id = 'pv-sessao'; d.className = 'pv-soma passa'; d.setAttribute('role', 'alert');
+    d.innerHTML = '<b>Sua sessão expirou.</b> O que está na tela não foi perdido. <a href="/login.php" target="_blank" rel="noopener">Entre de novo nesta outra aba</a>, volte aqui e repita a última alteração. <button class="pv-link" type="button">já entrei</button>';
+    d.querySelector('button').onclick = () => d.remove();
+    app.before(d);
+  }
   /** chama a api em fila (uma gravação por vez, sempre com a rev mais nova) */
   function api(corpo, form) {
     const p = fila.then(async () => {
@@ -34,8 +41,8 @@
       else op = {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify(Object.assign({id: E.id, rev: E.rev}, corpo))};
       let r, j;
       try { r = await fetch('api.php', op); j = await r.json(); } catch (e) { throw new Error('Sem resposta do servidor. Confira a internet e tente de novo.'); }
-      if (!j.ok) { const e = new Error(j.erro || 'Algo deu errado.'); e.recarregar = j.recarregar; throw e; }
-      E = j; return j;
+      if (!j.ok) { const e = new Error(j.erro || 'Algo deu errado.'); e.recarregar = j.recarregar; if (j.login) sessaoExpirou(); throw e; }
+      E = j; if (j.aviso) setTimeout(() => aviso(j.aviso, true), 50); return j;
     });
     fila = p.catch(() => {});
     return p;
@@ -160,8 +167,9 @@
   function bannerSoma() {
     const total = Number(D().V4) || 0, dif = Math.round((total - E.soma) * 100) / 100;
     if (!total) return '<div class="pv-soma falta">Informe o valor total da proposta.</div>';
-    if (Math.abs(dif) < 0.01) return '<div class="pv-soma ok">As parcelas fecham o total de ' + rs(total) + '.</div>';
-    return dif > 0 ? '<div class="pv-soma falta">Faltam <b>' + rs(dif) + '</b> para fechar o total de ' + rs(total) + '.</div>' : '<div class="pv-soma passa">As parcelas passam <b>' + rs(-dif) + '</b> do total de ' + rs(total) + '.</div>';
+    if (Math.round(dif * 100) === 0) return '<div class="pv-soma ok">As parcelas fecham o total de ' + rs(total) + '.</div>';
+    const bt = Math.abs(dif) < 5 && !encerrado() && !E.travada ? ' <button type="button" class="btn sec" data-ajuste="1">Ajustar a diferença na última parcela</button>' : '';
+    return dif > 0 ? '<div class="pv-soma falta">Faltam <b>' + rs(dif) + '</b> para fechar o total de ' + rs(total) + '.' + bt + '</div>' : '<div class="pv-soma passa">As parcelas passam <b>' + rs(-dif) + '</b> do total de ' + rs(total) + '.' + bt + '</div>';
   }
   function listaConf() {
     if (!E.conferencias.length) return '<p class="ok-box">Tudo conferido: a proposta pode ir para assinatura.</p>';
@@ -176,6 +184,7 @@
   function abaProposta() {
     const d = D(), fin = E.pagamento === 'financiamento';
     let h = '<datalist id="dl-constr">' + C.construtoras.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist><datalist id="dl-pessoas">' + C.pessoas.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>';
+    if (E.travada) h += '<div class="pv-soma falta pv-conferir"><span><b>Proposta enviada para assinatura.</b> Vendedor, imóvel, valores e compradores ficam travados para o documento assinado não ficar diferente do portal.</span><button class="btn sec" id="zap-cancelar" type="button">Cancelar o envio para alterar</button></div>';
     h += '<section class="pv-card pv-form"><h2>Vendedor</h2><div class="pv-linha">' + campo('Construtora / vendedor', 'V1.nome', 'texto', {lista: 'dl-constr'}) + campo('CNPJ ou CPF', 'V1.cnpj', 'doc', {cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('Endereço', 'V1.endereco') + campo('Bairro', 'V1.bairro') + campo('Cidade', 'V1.cidade') + campo('UF', 'V1.uf', 'texto', {cls: 'mini'}) + '</div>'
       + '<div class="pv-linha">' + campo('E-mail', 'V1.email') + campo('Celular', 'V1.celular', 'fone', {cls: 'curto'}) + '</div></section>';
@@ -368,6 +377,13 @@
   function desenhar() {
     const corpo = {compradores: abaCompradores, proposta: abaProposta, documentos: abaDocumentos, aceite: abaAceite, historico: abaHistorico}[aba]();
     app.innerHTML = cabecalho() + '<div role="tabpanel">' + corpo + '</div>';
+    if (E.travada && aba === 'proposta') app.querySelectorAll('[role=tabpanel] section').forEach(sec => {
+      const t = (sec.querySelector('h2') || {}).textContent || '';
+      const livre = sel => /^(V9|V10|A7)/.test(sel.dataset.k || '') || sel.dataset.eq || sel.dataset.just || sel.closest('#pv-pdfs');
+      if (/Simulação|Conferências/.test(t)) return;
+      sec.querySelectorAll('input, select, button').forEach(el => { if (!livre(el)) el.disabled = true; });
+    });
+    if (E.travada && aba === 'compradores') { const f = document.getElementById('novo-comp'); if (f) f.hidden = true; app.querySelectorAll('[data-remover]').forEach(b => b.hidden = true); }
   }
   /** depois de gravar um campo: refaz só o que é calculado (não mexe nos campos que a pessoa está usando) */
   function atualizarCalculados() {
@@ -404,6 +420,16 @@
     if (t.dataset.zapat) { t.disabled = true; return acao({acao: 'zapsign_atualizar', doc: t.dataset.zapat, comprador: Number(t.dataset.comp)}, null, 'Situação atualizada'); }
     if (t.dataset.deldoc) { if (confirm('Apagar este arquivo?')) acao({acao: 'apagar_doc', doc: Number(t.dataset.deldoc)}); return; }
     if (t.id === 'ac-ok') { const r = app.querySelector('input[name=ac-resp]:checked'); if (!r) return aviso('Escolha a resposta do construtor.', true); if (r.value !== 'aceita' && !confirm(r.value === 'recusada' ? 'Registrar a recusa? O processo é encerrado.' : 'Abrir nova versão da proposta?')) return; return acao({acao: 'aceite', resposta: r.value, obs: document.getElementById('ac-obs').value}, null, 'Resposta registrada'); }
+    if (t.id === 'zap-cancelar') { if (confirm('Cancelar o envio da proposta para assinatura? O link que o cliente recebeu deixa de valer e você precisará enviar de novo depois de alterar.')) acao({acao: 'zapsign_cancelar'}, null, 'Envio cancelado: a proposta pode ser alterada'); return; }
+    if (t.dataset.ajuste !== undefined) {
+      const num = v => parseFloat(String(v).replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) || 0;
+      const p = lerParcelas(), dif = Math.round(((Number(D().V4) || 0) - E.soma) * 100) / 100;
+      let i = p.length - 1; while (i >= 0 && p[i].tipo === 'parcelamento' && (parseInt(p[i].qtd) || 1) > 1) i--;
+      if (i >= 0) p[i].valor = brl(Math.round((num(p[i].valor) + dif) * 100) / 100);
+      else if (dif > 0) p.push({tipo: 'outro', desc: 'Ajuste', valor: brl(dif), venc: '', qtd: 1});
+      else return aviso('Não há linha para descontar a diferença. Ajuste o valor de uma parcela.', true);
+      await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return;
+    }
     if (t.id === 'pedir') return acao({acao: 'pedir_contrato'}, null, 'Contrato marcado como pedido');
     if (t.id === 'cancelar') { if (confirm('Cancelar este processo?')) acao({acao: 'cancelar', motivo: document.getElementById('canc-motivo').value}); return; }
     if (t.id === 'reabrir') return acao({acao: 'reabrir'}, null, 'Processo reaberto');
@@ -417,8 +443,12 @@
     const el = e.target;
     if (el.type === 'file') {
       const f = el.files[0]; if (!f) return;
-      const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', el.dataset.tipo); if (el.dataset.comp) fd.append('comprador', el.dataset.comp); fd.append('arquivo', f);
-      el.parentElement.firstChild.textContent = 'Enviando…';
+      el.parentElement.firstChild.textContent = 'Preparando…';
+      let pronto;
+      try { pronto = await PVFoto.preparar(f, E.limite); } catch (x) { aviso(x.message, true); desenhar(); return; }
+      if (pronto.aviso && !confirm(pronto.aviso + '\n\nOK para enviar assim mesmo, Cancelar para escolher outra.')) { desenhar(); return; }
+      const fd = new FormData(); fd.append('acao', 'upload'); fd.append('tipo', el.dataset.tipo); if (el.dataset.comp) fd.append('comprador', el.dataset.comp); fd.append('arquivo', pronto.arquivo, pronto.arquivo.name);
+      const rotulo = app.querySelector('input[type=file][data-tipo="' + el.dataset.tipo + '"]' + (el.dataset.comp ? '[data-comp="' + el.dataset.comp + '"]' : ':not([data-comp])')); if (rotulo) rotulo.parentElement.firstChild.textContent = 'Enviando…';
       return acao(null, fd, 'Arquivo recebido');
     }
     if (el.dataset.k) {
