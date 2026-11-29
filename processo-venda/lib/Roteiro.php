@@ -494,7 +494,7 @@ final class Roteiro
     {
         $f = [];
         $R = (array)($dados['R'] ?? []);
-        foreach (['iptu' => 'IPTU', 'matricula' => 'Matrícula', 'cartorio' => 'Cartório'] as $k => $rot) if (trim((string)($dados['V3'][$k] ?? '')) === '') $f[] = $rot;
+        // IPTU, matrícula e cartório (V3) saíram da tela por enquanto (Jhony, 29/11/2026): não são mais exigidos
         $obrig = ['contrato' => 'Tipo de contrato', 'm2' => 'Metragem', 'vagas' => 'Vagas', 'paredes' => 'Acabamento das paredes', 'piso1' => 'Piso', 'rebaixo' => 'Rebaixo em gesso',
                   'entrega' => 'Prazo de entrega', 'comissao_pct' => 'Percentual da comissão', 'comissao_base' => 'Valor-base da comissão', 'recebimento' => 'Forma de recebimento',
                   'cod' => 'COD definitivo da unidade no Robust', 'entrega_contrato' => 'Data e hora da entrega do contrato'];

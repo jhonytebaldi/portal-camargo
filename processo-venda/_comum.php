@@ -374,6 +374,12 @@ function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $
     if (!isset(PV_MIMES[$mime])) throw new RuntimeException('Envie uma foto (JPG ou PNG) ou um PDF.');
     $dir = pv_data_dir() . '/' . $procId;
     if (!is_dir($dir) && !@mkdir($dir, 0750, true)) throw new RuntimeException('Não foi possível guardar o arquivo.');
+    // o mesmo arquivo duas vezes no mesmo item (clique repetido, ou escolheu o arquivo errado de novo)
+    $sha = sha1_file((string)$f['tmp_name']);
+    $st = db()->prepare('SELECT arquivo, tamanho, conferencia FROM pv_documentos WHERE processo_id = ? AND tipo = ? AND ' . ($compradorId ? 'comprador_id = ' . (int)$compradorId : 'comprador_id IS NULL'));
+    $st->execute([$procId, $tipo]);
+    foreach ($st->fetchAll() as $ja) if ((int)$ja['tamanho'] === (int)$f['size'] && ($ja['conferencia'] ?? null) !== 'recusado' && is_file($dir . '/' . basename((string)$ja['arquivo'])) && sha1_file($dir . '/' . basename((string)$ja['arquivo'])) === $sha)
+        throw new RuntimeException('Este mesmo arquivo já foi enviado neste item.');
     $nome = bin2hex(random_bytes(16)) . '.' . PV_MIMES[$mime];
     $ok = empty($GLOBALS['PV_TESTE']) ? move_uploaded_file((string)$f['tmp_name'], "$dir/$nome") : copy((string)$f['tmp_name'], "$dir/$nome");
     if (!$ok) throw new RuntimeException('Não foi possível guardar o arquivo.');
@@ -383,6 +389,9 @@ function pv_guardar_upload(int $procId, ?int $compradorId, string $tipo, array $
         ->execute([$procId, $compradorId, $tipo, $nome, $orig, $mime, (int)$f['size'], mb_substr($por, 0, 60), pv_agora(), $conferencia, $conferencia ? mb_substr($por, 0, 120) : null]);
     return ['id' => (int)db()->lastInsertId(), 'tipo' => $tipo, 'nome_original' => $orig, 'mime' => $mime, 'tamanho' => (int)$f['size']];
 }
+
+/** Processo cancelado ou recusado: os arquivos ficam como estão (só consulta). */
+function pv_docs_fechados(array $proc): bool { return in_array($proc['status'], ['cancelado', 'recusado'], true); }
 
 function pv_apagar_documento(array $doc): void
 {

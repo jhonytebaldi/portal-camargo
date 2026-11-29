@@ -107,15 +107,18 @@ try {
             } else $validos = array_column(Roteiro::documentosProcesso($proc, ['V10' => 'sim'] + $proc['dados']), 'tipo');
             if (!in_array($tp, $validos, true)) pv_json(['ok' => false, 'erro' => 'Documento inesperado.'], 400);
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
-            pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome'], 'ok');
-            pv_drive_agendar($id);
-            if (!$cid && $tp === 'contrato') pv_omie_agendar($id);          // contrato assinado: os compradores que faltam entram no Omie
+            if (pv_docs_fechados($proc)) pv_json(['ok' => false, 'erro' => 'Este processo está encerrado: não recebe mais arquivos.'], 409);
+            if (count(pv_documentos($id)[$cid ?: 0][$tp] ?? []) >= 12) pv_json(['ok' => false, 'erro' => 'Já há muitos arquivos neste item. Apague algum antes de enviar outro.'], 400);
+            // todo arquivo passa pela conferência, inclusive o que o corretor sobe: é ela que pega documento no item errado
+            pv_guardar_upload($id, $cid ?: null, $tp, $_FILES['arquivo'], (string)$u['nome']);
             pv_json(pv_estado($id, $u));
 
         case 'apagar_doc':
             $st = db()->prepare('SELECT * FROM pv_documentos WHERE id = ? AND processo_id = ?'); $st->execute([(int)($in['doc'] ?? 0), $id]);
             $doc = $st->fetch();
             if (!$doc) pv_json(['ok' => false, 'erro' => 'Arquivo não encontrado.'], 404);
+            if (pv_docs_fechados($proc) || $proc['status'] === 'concluido') pv_json(['ok' => false, 'erro' => 'Este processo está ' . ($proc['status'] === 'concluido' ? 'concluído' : 'encerrado') . ': os arquivos não podem mais ser apagados.'], 409);
+            if ($doc['enviado_por'] === 'ZapSign') pv_json(['ok' => false, 'erro' => 'Este é o documento assinado que voltou da ZapSign: ele fica guardado e não pode ser apagado.'], 409);
             pv_apagar_documento($doc);
             pv_hist($id, 'documento', 'Apagou o arquivo ' . $doc['nome_original'] . ' (' . $doc['tipo'] . ')', $u);
             pv_json(pv_estado($id, $u));
@@ -124,10 +127,13 @@ try {
             $st = db()->prepare('SELECT * FROM pv_documentos WHERE id = ? AND processo_id = ?'); $st->execute([(int)($in['doc'] ?? 0), $id]);
             $doc = $st->fetch();
             if (!$doc) pv_json(['ok' => false, 'erro' => 'Arquivo não encontrado.'], 404);
+            if (pv_docs_fechados($proc)) pv_json(['ok' => false, 'erro' => 'Este processo está encerrado: a conferência não pode mais ser alterada.'], 409);
+            if ($doc['enviado_por'] === 'ZapSign' && empty($in['ok'])) pv_json(['ok' => false, 'erro' => 'Este é o documento assinado que voltou da ZapSign: não dá para pedir de novo.'], 409);
             $ok = !empty($in['ok']); $motivo = mb_substr(trim((string)($in['motivo'] ?? '')), 0, 200);
             if (!$ok && $motivo === '') pv_json(['ok' => false, 'erro' => 'Diga ao cliente o que há de errado (por exemplo: foto borrada).'], 400);
             db()->prepare('UPDATE pv_documentos SET conferencia = ?, conferido_por = ?, motivo = ? WHERE id = ?')->execute([$ok ? 'ok' : 'recusado', (string)$u['nome'], $ok ? null : $motivo, (int)$doc['id']]);
             if ($ok) pv_drive_agendar($id);
+            if ($ok && !$doc['comprador_id'] && $doc['tipo'] === 'contrato') pv_omie_agendar($id);   // contrato assinado conferido: os compradores que faltam entram no Omie
             if (!$ok) pv_hist($id, 'documento', 'Recusou ' . $doc['nome_original'] . ' (' . $doc['tipo'] . '): ' . $motivo, $u);
             pv_json(pv_estado($id, $u));
 

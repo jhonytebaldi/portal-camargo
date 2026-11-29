@@ -190,7 +190,7 @@ final class Pdfs
             self::linhaForm($p, [['Imóvel:', mb_strtoupper(trim($proc['obra'] . ($proc['unidade'] !== '' ? ' — UNIDADE ' . $proc['unidade'] : '')) . ' (' . (Roteiro::TIPOS_IMOVEL[$d['A3'] ?? ''] ?? '') . ', ' . (Roteiro::SITUACOES[$d['A4'] ?? ''] ?? '') . ')'), 1]], $x, $w);
             self::linhaForm($p, [['Endereço:', mb_strtoupper(trim(($im['rua'] ?? '') . ' ' . ($im['numero'] ?? ''))), 1]], $x, $w);
             self::linhaForm($p, [['Bairro:', mb_strtoupper((string)($im['bairro'] ?? '')), 1.2], ['Cidade:', mb_strtoupper((string)($im['cidade'] ?? '')), 1], ['CEP:', preg_replace('/(\d{5})(\d{3})/', '$1-$2', (string)($im['cep'] ?? '')), 0.8]], $x, $w);
-            self::linhaForm($p, [['IPTU:', (string)($v3['iptu'] ?? ''), 1], ['Matrícula:', (string)($v3['matricula'] ?? ''), 1], ['Cartório:', (string)($v3['cartorio'] ?? ''), 1.2]], $x, $w);
+            if (array_filter($v3)) self::linhaForm($p, [['IPTU:', (string)($v3['iptu'] ?? ''), 1], ['Matrícula:', (string)($v3['matricula'] ?? ''), 1], ['Cartório:', (string)($v3['cartorio'] ?? ''), 1.2]], $x, $w);
         }, 4);
 
         $linhas = [];

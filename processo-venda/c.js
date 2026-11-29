@@ -285,7 +285,7 @@
       if (soPendentes && n) continue;
       h += '<div class="doc"><b>' + esc(d.nome) + '</b>' + (d.dica ? '<p class="dica">' + esc(d.dica) + '</p>' : '<p class="dica"></p>')
         + (n ? '<span class="ok">Recebido (' + n + (n > 1 ? ' arquivos' : ' arquivo') + ')</span>' : '<span class="pend">' + (d.obrig ? 'Falta enviar' : 'Opcional') + '</span>');
-      if (d.enviados.some(e => !e.recusado)) { h += '<ul>'; for (const e of d.enviados) if (!e.recusado) h += '<li><span>' + esc(e.nome) + '</span>' + (e.meu || PV.corretor ? '<button class="link" data-apagar="' + e.id + '">remover</button>' : '') + '</li>'; h += '</ul>'; }
+      if (d.enviados.some(e => !e.recusado)) { h += '<ul>'; for (const e of d.enviados) if (!e.recusado) h += '<li><span>' + esc(e.nome) + '</span>' + (e.conferido && !PV.corretor ? '<small class="ex">conferido</small>' : e.meu || PV.corretor ? '<button class="link" data-apagar="' + e.id + '">remover</button>' : '') + '</li>'; h += '</ul>'; }
       const rec = d.enviados.filter(e => e.recusado);
       if (rec.length && !n) h += '<p class="erro">Precisamos que você envie de novo: ' + esc(rec[rec.length - 1].motivo || 'o arquivo não ficou legível') + '.</p>';
       h += '<div><label class="enviar">' + (n ? 'Enviar mais um' : 'Enviar foto ou arquivo') + '<input type="file" accept="image/*,application/pdf" data-tipo="' + esc(d.tipo) + '"></label></div></div>';

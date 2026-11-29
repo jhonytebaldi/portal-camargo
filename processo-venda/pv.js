@@ -206,7 +206,7 @@
       + '<div class="pv-linha"><label>Nome do empreendimento<input data-col="obra" list="dl-obras" autocomplete="off" value="' + esc(E.obra) + '"' + (encerrado() ? ' disabled' : '') + '><small class="pv-ex">ex.: ROCHA Rua Xaxim - Iririú</small></label><label class="curto">Unidade<input data-col="unidade" value="' + esc(E.unidade) + '"' + (encerrado() ? ' disabled' : '') + '></label>'
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
-      + '<p class="pv-mini">Os três abaixo podem ficar em branco até o aceite do construtor.</p><div class="pv-linha">' + campo('IPTU', 'V3.iptu') + campo('Matrícula', 'V3.matricula') + campo('Cartório', 'V3.cartorio') + '</div></section>';
+      + '</div></section>';
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
@@ -265,10 +265,13 @@
     const a = lista[i], url = 'arquivo.php?id=' + E.id + '&doc=' + a.id;
     visor = document.createElement('div'); visor.className = 'pv-visor'; visor.setAttribute('role', 'dialog'); visor.setAttribute('aria-modal', 'true'); visor.setAttribute('aria-label', 'Conferir documento');
     const motivos = ['Foto borrada', 'Foto cortada', 'Muito escura ou com reflexo', 'Documento errado', 'Documento vencido', 'Falta o verso'];
-    visor.innerHTML = '<div class="pv-visor-top"><div><b>' + esc(a.item) + '</b> · ' + esc(a.dono) + '<br><span class="pv-mini">' + esc(a.nome) + ' · enviado por ' + esc(a.por) + ' · ' + (i + 1) + ' de ' + lista.length + '</span></div><button class="btn sec" data-v="fechar">Fechar</button></div>'
+    const zap = a.por === 'ZapSign';
+    visor.innerHTML = '<div class="pv-visor-top"><span class="pv-mini">Arquivo ' + (i + 1) + ' de ' + lista.length + '</span><button class="btn sec" data-v="fechar">Fechar</button></div>'
       + '<div class="pv-visor-corpo">' + (a.mime === 'application/pdf' ? '<iframe src="' + url + '" title="' + esc(a.nome) + '"></iframe>' : '<img src="' + url + '" alt="' + esc(a.item) + ' de ' + esc(a.dono) + '">') + '</div>'
+      + '<div class="pv-visor-tit"><span>Este arquivo deve ser</span><b>' + esc(a.item) + '</b><span>' + (a.dono === 'Processo' ? 'do processo' : 'de ' + esc(a.dono)) + '</span>'
+      + '<small>' + esc(a.nome) + ' · enviado por ' + esc(a.por) + (a.mime === 'application/pdf' ? ' · <a href="' + url + '" target="_blank" rel="noopener">abrir o PDF em outra aba</a>' : '') + '</small></div>'
       + '<div class="pv-visor-pe"><button class="btn sec" data-v="ant"' + (i === 0 ? ' disabled' : '') + '>Anterior</button>'
-      + (encerrado() ? '' : '<select id="pv-motivo" aria-label="Motivo para pedir de novo"><option value="">Pedir de novo porque…</option>' + motivos.map(m => '<option>' + m + '</option>').join('') + '</select><button class="btn sec perigo" data-v="nao">Pedir de novo</button><button class="btn" data-v="ok">' + (a.conf === 'ok' ? 'Continua legível' : 'Está legível') + '</button>')
+      + (encerrado() ? '' : '<select id="pv-motivo" aria-label="Motivo para pedir de novo"><option value="">Pedir de novo porque…</option>' + motivos.map(m => '<option>' + m + '</option>').join('') + '</select><button class="btn sec perigo" data-v="nao"' + (zap ? ' disabled' : '') + '>Pedir de novo</button><button class="btn" data-v="ok">' + (a.conf === 'ok' ? 'Continua legível' : 'Está legível') + '</button>')
       + '<button class="btn sec" data-v="prox"' + (i >= lista.length - 1 ? ' disabled' : '') + '>Próximo</button></div>';
     document.body.appendChild(visor);
     const img = visor.querySelector('img'); if (img) img.onclick = () => img.classList.toggle('zoom');
@@ -282,7 +285,8 @@
       if (v === 'nao' && !motivo) return aviso('Escolha o motivo: o cliente vai ler.', true);
       try { await api({acao: 'revisar_doc', doc: a.id, ok: v === 'ok', motivo}); } catch (x) { return aviso(x.message, true); }
       desenhar();
-      if (i < lista.length - 1) abrirVisor(lista, i + 1); else { fecharVisor(); aviso('Conferência concluída'); }
+      const atual = todosArquivos(), nova = lista.map(x => atual.find(y => y.id === x.id)).filter(Boolean);   // situação nova de cada arquivo (o "anterior" não mostra dado velho)
+      if (i < lista.length - 1) abrirVisor(nova, nova.findIndex(x => x.id === lista[i + 1].id)); else { fecharVisor(); aviso('Conferência concluída'); }
     };
     visor.querySelector('[data-v=ok], [data-v=fechar]').focus();
   }
@@ -294,7 +298,7 @@
       + (n ? '' : '<span class="pv-mini"> ' + (d.depois ? 'depois do aceite' : d.obrig ? 'falta' : 'opcional') + '</span>');
     if (d.enviados.length) { h += '<ul class="pv-arqs">'; for (const e of d.enviados) h += '<li><button class="pv-link" data-ver="' + e.id + '">' + esc(e.nome) + '</button> <span class="pv-mini">' + esc(e.por) + ', ' + esc(dataBr(e.em)) + '</span> '
       + (e.conf === 'ok' ? '<span class="pv-tag s-ok">conferido</span>' : e.conf === 'recusado' ? '<span class="pv-tag s-recusado">pedido de novo: ' + esc(e.motivo) + '</span>' : '<span class="pv-tag s-meio">aguardando conferência</span>')
-      + (encerrado() ? '' : ' <button class="pv-link" data-deldoc="' + e.id + '">apagar</button>') + '</li>'; h += '</ul>'; }
+      + (encerrado() || E.status === 'concluido' || e.por === 'ZapSign' ? '' : ' <button class="pv-link" data-deldoc="' + e.id + '">apagar</button>') + '</li>'; h += '</ul>'; }
     h += '</div></div><div class="pv-doc-acoes">';
     if (d.gerado) h += '<a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=' + esc(d.gerado) + (compId ? '&c=' + compId : '') + '">Ver PDF</a>' + zapHtml(d, compId);
     if (!encerrado()) h += '<label class="btn sec pv-up">' + (d.gerado ? 'Subir assinado' : n ? 'Enviar outro' : 'Enviar') + '<input type="file" accept="image/*,application/pdf"' + alvo + '></label>';

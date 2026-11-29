@@ -60,7 +60,7 @@ $estado = function () use (&$c, $proc) {
     $docs = pv_documentos((int)$proc['id'])[(int)$c['id']] ?? [];
     $lista = Roteiro::documentosComprador($proc, $resp, pv_tem_fgts($d));
     foreach ($lista as &$i) {
-        $i['enviados'] = array_map(fn($x) => ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'meu' => $x['enviado_por'] === 'cliente', 'recusado' => ($x['conferencia'] ?? null) === 'recusado', 'motivo' => (string)($x['motivo'] ?? '')], $docs[$i['tipo']] ?? []);
+        $i['enviados'] = array_map(fn($x) => ['id' => (int)$x['id'], 'nome' => $x['nome_original'], 'meu' => $x['enviado_por'] === 'cliente', 'recusado' => ($x['conferencia'] ?? null) === 'recusado', 'conferido' => ($x['conferencia'] ?? null) === 'ok', 'motivo' => (string)($x['motivo'] ?? '')], $docs[$i['tipo']] ?? []);
     }
     unset($i);
     [$ok, $tot] = Roteiro::progresso($proc, $resp);
@@ -115,6 +115,7 @@ try {
             $validos = array_column(Roteiro::documentosComprador($proc, $c['resp'], pv_tem_fgts($proc['dados'])), 'tipo');
             if (!in_array($tp, $validos, true)) pv_json(['ok' => false, 'erro' => 'Documento inesperado.'], 400);
             if (empty($_FILES['arquivo'])) pv_json(['ok' => false, 'erro' => 'Nenhum arquivo chegou.'], 400);
+            if (pv_docs_fechados($proc)) pv_json(['ok' => false, 'erro' => 'Esta compra foi encerrada e não recebe mais arquivos. Fale com o seu corretor.'], 409);
             $n = count(pv_documentos((int)$proc['id'])[(int)$c['id']][$tp] ?? []);
             if ($n >= 12) pv_json(['ok' => false, 'erro' => 'Já há muitos arquivos neste item. Apague algum antes de enviar outro.'], 400);
             pv_guardar_upload((int)$proc['id'], (int)$c['id'], $tp, $_FILES['arquivo'], $quem);
@@ -125,6 +126,8 @@ try {
             $st->execute([(int)($in['doc'] ?? 0), (int)$proc['id'], (int)$c['id']]);
             $doc = $st->fetch();
             if (!$doc || (!$corretor && $doc['enviado_por'] !== 'cliente')) pv_json(['ok' => false, 'erro' => 'Não foi possível apagar este arquivo.'], 403);
+            if (pv_docs_fechados($proc) || $proc['status'] === 'concluido') pv_json(['ok' => false, 'erro' => 'Este arquivo não pode mais ser apagado.'], 409);
+            if (!$corretor && ($doc['conferencia'] ?? null) === 'ok') pv_json(['ok' => false, 'erro' => 'Este arquivo já foi conferido pelo seu corretor. Se precisar trocar, fale com ele.'], 409);
             pv_apagar_documento($doc);
             pv_json($estado());
 
