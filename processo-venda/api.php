@@ -282,7 +282,7 @@ try {
             [$anexos, $fora] = pv_juridico_anexos($proc, $cmp);
             $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $cmp));
             pv_email_enviar($para, array_filter(array_map('trim', explode(',', pv_config('interno_email')))), 'Pedido de contrato — ' . $nomes . ' — ' . $proc['obra'],
-                pv_juridico_texto($proc, $cmp, $anexos, $fora, $u), $anexos, (string)($u['email'] ?? ''));
+                pv_juridico_texto($proc, $cmp, $anexos, $fora, $u), $anexos, pv_email_do_usuario($u));
             $d = $proc['dados']; $d['pedido_email'] = ['por' => (string)$u['nome'], 'em' => pv_agora(), 'para' => implode(', ', $para), 'anexos' => array_column($anexos, 'nome'), 'fora' => $fora];
             pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
             pv_hist($id, 'juridico', 'Enviou o pedido de contrato por e-mail ao jurídico (' . count($anexos) . ' anexos' . ($fora ? ', ' . count($fora) . ' não couberam' : '') . ')', $u);

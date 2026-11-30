@@ -29,9 +29,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!empty($_POST['email_teste'])) {
         // manda um e-mail de teste só para o admin logado: mostra se o servidor consegue enviar, sem incomodar o jurídico
         try {
-            if (!filter_var((string)($u['email'] ?? ''), FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Seu usuário do portal não tem e-mail cadastrado.');
-            pv_email_enviar([(string)$u['email']], [], 'Teste de e-mail do Portal Camargo', "Este é um teste do envio de e-mails do módulo Processo de Venda.\r\n\r\nSe você recebeu, o pedido de contrato ao jurídico vai sair por este mesmo caminho.\r\nConfira também se caiu na caixa de entrada ou no spam.", [['nome' => 'anexo de teste.txt', 'mime' => 'text/plain', 'bytes' => 'Anexo de teste do Portal Camargo.']]);
-            $teste = 'ok|E-mail de teste enviado para ' . $u['email'] . '. Confira se chegou (olhe também o spam).';
+            $dest = $v('email_teste_para');
+            if (!filter_var($dest, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Digite um e-mail válido no campo "Enviar teste para".');
+            pv_email_enviar([$dest], [], 'Teste de e-mail do Portal Camargo', "Este é um teste do envio de e-mails do módulo Processo de Venda.\r\n\r\nSe você recebeu, o pedido de contrato ao jurídico vai sair por este mesmo caminho.\r\nConfira também se caiu na caixa de entrada ou no spam.", [['nome' => 'anexo de teste.txt', 'mime' => 'text/plain', 'bytes' => 'Anexo de teste do Portal Camargo.']], pv_email_do_usuario($u));
+            $teste = 'ok|E-mail de teste enviado para ' . $dest . '. Confira se chegou (olhe também o spam).';
         } catch (Throwable $e) { $teste = 'erro|' . $e->getMessage(); }
     }
     foreach (['email_remetente', 'imob_assina_email'] as $k) if ($erro === '' && $v($k) !== '' && !filter_var($v($k), FILTER_VALIDATE_EMAIL)) $erro = 'E-mail inválido: ' . $v($k);
@@ -63,7 +64,9 @@ echo pv_css();
   <div class="pv-linha"><label>E-mail do jurídico<input name="juridico_email" value="<?= $val('juridico_email') ?>"></label><label class="curto">WhatsApp do jurídico<input name="juridico_whatsapp" inputmode="tel" value="<?= $val('juridico_whatsapp') ?>"><small class="pv-ex">ex.: 47999990000</small></label></div>
   <div class="pv-linha"><label>E-mail em cópia (processos / financeiro)<input name="interno_email" value="<?= $val('interno_email') ?>"></label><label class="curto">WhatsApp interno<input name="interno_whatsapp" inputmode="tel" value="<?= $val('interno_whatsapp') ?>"><small class="pv-ex">ex.: 47999990000</small></label></div>
   <div class="pv-linha"><label>E-mail remetente do portal<input name="email_remetente" value="<?= $val('email_remetente') ?>"><small class="pv-ex">ex.: portal@imobcamargo.com.br · precisa ser uma caixa que existe no domínio do site, senão o e-mail cai no spam</small></label>
-  <?php if (pv_config('email_remetente') !== ''): ?><button class="btn sec" name="email_teste" value="1" formnovalidate>Enviar e-mail de teste para mim</button><?php endif; ?></div>
+  </div>
+  <?php if (pv_config('email_remetente') !== ''): ?><div class="pv-linha"><label>Enviar teste para<input name="email_teste_para" type="email" value="<?= h((string)($_POST['email_teste_para'] ?? pv_email_do_usuario($u))) ?>"><small class="pv-ex">o seu e-mail, para conferir se chega e se não cai no spam</small></label>
+  <button class="btn sec" name="email_teste" value="1" formnovalidate>Enviar e-mail de teste</button></div><?php endif; ?>
   <p class="pv-mini">Com o remetente cadastrado, o pedido de contrato sai do portal já com o protocolo, a proposta e os documentos anexados. As respostas do jurídico vão para o e-mail de quem pediu.</p>
   <h2>Assinatura do contrato</h2>
   <p class="pv-mini">O contrato é assinado pelos compradores, pelo vendedor e pela Imobiliária Camargo. Diga quem assina pela imobiliária: essa pessoa recebe o link de cada contrato.</p>

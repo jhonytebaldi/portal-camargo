@@ -14,6 +14,17 @@ const PV_EMAIL_MAX_ANEXOS = 17 * 1024 * 1024;      // soma dos anexos; acima dis
 
 /* ------------------------------------------------------------------ e-mail */
 
+/** E-mail de quem está logado: o próprio login, quando é um e-mail; senão o do corretor vinculado ao usuário. '' se não houver. */
+function pv_email_do_usuario(array $u): string
+{
+    $l = trim((string)($u['login'] ?? ''));
+    if (filter_var($l, FILTER_VALIDATE_EMAIL)) return mb_strtolower($l);
+    if (!empty($u['broker_id'])) {
+        try { $st = db()->prepare('SELECT email FROM brokers WHERE id = ?'); $st->execute([(string)$u['broker_id']]); $e = trim((string)$st->fetchColumn()); if (filter_var($e, FILTER_VALIDATE_EMAIL)) return mb_strtolower($e); } catch (Throwable $e) {}
+    }
+    return '';
+}
+
 /**
  * Envia um e-mail com anexos pelo mail() do servidor. $anexos: [['nome','mime','bytes'], …].
  * Em teste (PV_MAIL_ARQ = pasta), grava o .eml em vez de enviar.
