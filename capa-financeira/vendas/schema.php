@@ -123,6 +123,11 @@ function cv_migrar(PDO $pdo): array
         $feitos[] = 'tabela cv_construtoras (quem paga as parcelas)';
     }
     foreach (cv_migrar_valor_fixo($pdo) as $f) $feitos[] = $f;
+    // COD já usado liberado por administrador (trava de COD): {cod, chaves, usos, por, em, motivo}
+    if ($tem('cv_vendas') && !(int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cv_vendas' AND COLUMN_NAME = 'cod_liberacao'")->fetchColumn()) {
+        $pdo->exec("ALTER TABLE cv_vendas ADD COLUMN cod_liberacao TEXT NULL AFTER cod_imovel");
+        $feitos[] = 'coluna cv_vendas.cod_liberacao (trava de COD já usado)';
+    }
     // capas geradas pelo formulário antes da pergunta "quem pagou as parcelas": a resposta é a da etapa 3 (não vira pendência nem entra na lista das antigas)
     $temQP = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cf_capas' AND COLUMN_NAME = 'quem_paga'")->fetchColumn() > 0;
     if ($temQP && $tem('cv_vendas')) {

@@ -307,8 +307,21 @@ try {
         }
         if ($acao === 'salvar' && $concluida) $acao = 'concluir';   // etapa concluída: salvar = revalidar + conferir no Omie
 
+        // COD já usado em outra capa/venda/processo/Omie: trava (só admin libera — o token vem do modal)
+        require_once dirname(__DIR__) . '/_cod.php';
+        $codLib = null;
+        if (cf_cod_norm($v['cod_imovel'] ?? '') !== '') {
+            $ctxCod = cf_cod_ctx_venda(db(), $id, array_column($comp, 'nome'));
+            if ($bloq = cf_cod_conferir(db(), (string)$v['cod_imovel'], $ctxCod, $in['cod_token'] ?? null, $codLib))
+                $resp(['ok' => false, 'cod_em_uso' => $bloq, 'erros' => [$bloq['msg']], 'msg' => 'Nada foi gravado — o COD ' . $bloq['cod'] . ' já está em uso:']);
+        }
         $g = cv_gravar_e1($id, $rev, $v, $comp, $u);
         $id = $g['id']; $rev = $g['rev'];
+        if ($codLib) {
+            cf_cod_gravar_lib(db(), 'cv_vendas', $id, $codLib);
+            cv_hist($id, 1, 'cod_liberado', 'COD ' . $codLib['cod'], null, 'liberado por ' . $codLib['por'] . ' (admin) — ' . $codLib['motivo'], $u);
+            $rev = (int)db()->query('SELECT rev FROM cv_vendas WHERE id = ' . $id)->fetchColumn();
+        }
         if ($acao === 'salvar') $resp(['ok' => true, 'id' => $id, 'rev' => $rev, 'mudou' => $g['mudou'], 'msg' => 'Rascunho salvo.']);
 
         // ---- Omie: cada comprador precisa estar ligado a um cadastro da Vertical ----

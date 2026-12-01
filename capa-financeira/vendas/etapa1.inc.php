@@ -322,6 +322,16 @@ $e1ok = $v['e1_status'] !== 'rascunho';
   async function previa() { const n = ++seq; const j = await CV.api({acao:'previa', venda: coleta()}); if (n === seq && j.ok) render(j); }
   function mudou() { CV.sujo = true; clearTimeout(t); t = setTimeout(previa, 350); }
   form.addEventListener('input', mudou); form.addEventListener('change', mudou);
+  // COD: confere na hora (outra capa, outra venda, processo de venda ou Omie) — trava com modal; só admin libera
+  let codConferido = form.cod_imovel.value.replace(/\D+/g, '');
+  form.cod_imovel.addEventListener('change', async () => {
+    const cod = form.cod_imovel.value.replace(/\D+/g, '');
+    if (!cod || cod === codConferido || !window.CFCod) return;
+    const nomes = [...box.querySelectorAll('.cv-comp [data-c="nome"]')].map(i => i.value.trim()).filter(Boolean);
+    const r = await CFCod.conferir({cod, ctx: {tipo: 'venda', id: CV.id || 0, clientes: nomes}});
+    if (r.ok) { codConferido = cod; form.cod_imovel.classList.remove('cv-erro'); if (r.token) CV.codToken = r.token; }
+    else { form.cod_imovel.classList.add('cv-erro'); form.cod_imovel.focus(); form.cod_imovel.select(); }
+  });
   form.querySelectorAll('.cv-num').forEach(i => i.addEventListener('blur', () => CV.numBlur(i, /^pct_/.test(i.name))));
   // comissão / fundo: "% do VGV" ou "R$ fixo" — mostra só o campo do modo escolhido (o outro não é usado)
   form.querySelectorAll('select[data-fixo]').forEach(sel => sel.addEventListener('change', () => {
@@ -336,7 +346,15 @@ $e1ok = $v['e1_status'] !== 'rascunho';
   /* ---------- salvar / concluir ---------- */
   async function salvar(acao, confirmar) {
     document.querySelectorAll('.cv-botoes .btn').forEach(b => b.disabled = true);
-    const j = await CV.api({acao, venda: coleta(), confirmar_omie: confirmar || [], enderecos: CV.enderecos || {}});
+    const j = await CV.api({acao, venda: coleta(), confirmar_omie: confirmar || [], enderecos: CV.enderecos || {}, cod_token: CV.codToken || null});
+    // COD já usado: modal grave; admin pode liberar e a gravação é repetida com a liberação
+    if (!j.ok && j.cod_em_uso && window.CFCod) {
+      document.querySelectorAll('.cv-botoes .btn').forEach(b => b.disabled = false);
+      form.cod_imovel.classList.add('cv-erro');
+      const r = await CFCod.modal(j.cod_em_uso);
+      if (r.ok && r.token) { CV.codToken = r.token; form.cod_imovel.classList.remove('cv-erro'); return salvar(acao, confirmar); }
+      form.cod_imovel.focus(); return;
+    }
     document.querySelectorAll('.cv-botoes .btn').forEach(b => b.disabled = false);
     if (j.id) { CV.id = j.id; CV.rev = j.rev; history.replaceState(null, '', '/capa-financeira/vendas/editar.php?id=' + CV.id); }
     if (j.ok) return CV.vai(j.msg + (j.avisos && j.avisos.length ? ' Atenção: ' + j.avisos.join(' · ') : ''));
