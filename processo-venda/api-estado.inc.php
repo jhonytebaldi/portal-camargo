@@ -147,7 +147,9 @@ function pv_limpar_patch(array $p, array $d): array
                  'recebimento' => fn($v) => $em($v, array_keys(Roteiro::RECEBIMENTO)), 'recebimento_outro' => $txt, 'cod' => fn($v) => Roteiro::digitos((string)$v),
                  'entrega_contrato' => fn($v) => preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', (string)$v) ? (string)$v : '', 'obs' => fn($v) => $txt($v, 500)]);
 
-    if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_base'] ?? '') === '') $d['cub_base'] = 'saldo';   // o comum é sobre o saldo devedor
+    // padrão de onde o CUB incide ao escolher a correção: só CUB = saldo devedor; CUB com seguro de obra = parcelas da entrada (o seguro fica com o valor financiado)
+    if (isset($p['correcao']) && !isset($p['cub_base']) && in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true)) $d['cub_base'] = $d['correcao'] === 'cub_seguro' ? 'parcelas' : 'saldo';
+    if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_base'] ?? '') === '') $d['cub_base'] = 'saldo';
     if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_op'] ?? '') === '') $d['cub_op'] = '100';     // CUB: 100% é o padrão
     if (isset($p['visitas']) && is_array($p['visitas'])) {
         $out = [];

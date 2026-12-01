@@ -36,7 +36,7 @@ final class Roteiro
     /** Correção das parcelas: só CUB ou seguro de obra (Jhony, 01/12/2026). É definida na proposta, porque o cliente dá ciência dela. */
     public const CORRECAO = ['sem' => 'Sem correção', 'cub' => 'CUB (SINDUSCON)', 'seguro' => 'Seguro de obra', 'cub_seguro' => 'CUB e seguro de obra'];
     /** Onde o CUB incide: o comum é sobre o saldo devedor, cobrado acumulado no financiamento; às vezes é nas parcelas (Jhony, 01/12/2026). */
-    public const CUB_BASE = ['saldo' => 'Sobre o saldo devedor (cobrado acumulado no financiamento)', 'parcelas' => 'Nas parcelas, mês a mês'];
+    public const CUB_BASE = ['saldo' => 'Sobre o saldo devedor (cobrado acumulado no financiamento)', 'parcelas' => 'Nas parcelas da entrada, mês a mês'];
     public const CUB_PCT = ['25' => '25%', '50' => '50%', '75' => '75%', '100' => '100%', 'outro' => 'Outro'];
     /** Como o imóvel foi apresentado ao cliente (ficha de visita): na planta não há imóvel para visitar. */
     public const ATENDIMENTOS = ['imovel' => 'Visita ao imóvel', 'terreno' => 'Visita ao terreno ou à obra', 'projeto' => 'Apresentação do projeto (plantas, imagens ou vídeo)'];
@@ -548,11 +548,12 @@ final class Roteiro
     public static function correcaoTexto(array $dados): string
     {
         $c = (string)($dados['correcao'] ?? ''); if (!isset(self::CORRECAO[$c])) return '';
-        if ($c === 'seguro' || $c === 'sem') return self::CORRECAO[$c];
+        if ($c === 'sem') return self::CORRECAO[$c];
+        if ($c === 'seguro') return 'Seguro de obra sobre o valor financiado';
         $op = (string)($dados['cub_op'] ?? '100'); $n = $op === 'outro' ? (float)($dados['cub_outro'] ?? 0) : (float)$op;
         if ($n <= 0) return '';
         $pct = rtrim(rtrim(number_format($n, 2, ',', '.'), '0'), ',');
-        return 'CUB (SINDUSCON) — ' . $pct . '% do CUB ' . (($dados['cub_base'] ?? 'saldo') === 'parcelas' ? 'nas parcelas' : 'sobre o saldo devedor') . ($c === 'cub_seguro' ? ' e seguro de obra' : '');
+        return 'CUB (SINDUSCON) — ' . $pct . '% do CUB ' . (($dados['cub_base'] ?? 'saldo') === 'parcelas' ? 'nas parcelas da entrada' : 'sobre o saldo devedor') . ($c === 'cub_seguro' ? ' e seguro de obra sobre o valor financiado' : '');
     }
 
     /** Explicação da correção em linguagem simples: vai na proposta (cláusula que o cliente assina) e na última tela do roteiro. */
@@ -564,10 +565,10 @@ final class Roteiro
             $op = (string)($dados['cub_op'] ?? '100'); $n = $op === 'outro' ? (float)($dados['cub_outro'] ?? 0) : (float)$op; $pct = rtrim(rtrim(number_format($n, 2, ',', '.'), '0'), ',');
             $cub = 'variação positiva do CUB/SC (Custo Unitário Básico da construção civil, divulgado pelo SINDUSCON), aplicada em ' . $pct . '% dessa variação';
             $t[] = ($dados['cub_base'] ?? 'saldo') === 'parcelas'
-                ? 'CUB: as parcelas pagas até a entrega das chaves são corrigidas todo mês pela ' . $cub . '. Por isso o valor das parcelas pode aumentar durante a obra.'
+                ? 'CUB: as parcelas da entrada, pagas até a entrega das chaves, são corrigidas todo mês pela ' . $cub . '. Por isso o valor das parcelas pode aumentar durante a obra.'
                 : 'CUB: o saldo devedor (o que ainda falta pagar do preço do imóvel) é corrigido pela ' . $cub . ', desde a assinatura do contrato. A correção acumulada no período é cobrada no financiamento. Por isso o valor final pode ficar maior que o desta proposta.';
         }
-        if ($c !== 'cub') $t[] = 'Seguro de obra: durante a construção, depois da assinatura do financiamento, o banco cobra todo mês os encargos da fase de obra (seguro e juros sobre o valor já liberado à construtora). Esse valor é pago pelo comprador além das parcelas desta proposta e não abate o saldo do financiamento.';
+        if ($c !== 'cub') $t[] = 'Seguro de obra: incide sobre o valor financiado. Durante a construção, depois da assinatura do financiamento, o banco cobra todo mês os encargos da fase de obra (seguro e juros sobre o valor já liberado à construtora). Esse valor é pago pelo comprador além das parcelas desta proposta e não abate o saldo do financiamento.';
         return $t;
     }
 
