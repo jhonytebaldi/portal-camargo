@@ -125,7 +125,7 @@ function pv_limpar_patch(array $p, array $d): array
     foreach (['A1' => fn($v) => Roteiro::digitos((string)$v), 'A3' => fn($v) => $em($v, array_keys(Roteiro::TIPOS_IMOVEL)), 'A4' => fn($v) => $em($v, array_keys(Roteiro::SITUACOES)),
               'A8' => fn($v) => $em($v, ['sim', 'nao']), 'A8_revenda' => $txt, 'V4' => $din, 'V5' => fn($v) => $em($v, ['sim', 'nao']), 'V5_valor' => $din,
               'V6' => fn($v) => $em($v, ['construtor', 'cliente']), 'V7' => $din, 'V7_forma' => fn($v) => $em($v, array_keys(Roteiro::FORMAS_ARRAS)), 'V7_cartao_x' => fn($v) => ($x = (int)Roteiro::digitos((string)$v)) >= 1 && $x <= 24 ? $x : '', 'V7_cartao_original' => $din, 'V7_cartao_juros' => $din,
-              'V10' => fn($v) => $em($v, ['sim', 'nao']), 'correcao' => fn($v) => $em($v, array_keys(Roteiro::CORRECAO)), 'cub_op' => fn($v) => $em($v, array_keys(Roteiro::CUB_PCT)), 'cub_outro' => fn($v) => ($n = Roteiro::dinheiro($v)) === null || $n <= 0 || $n > 300 ? '' : $n, 'obs' => fn($v) => $txt($v, 1000)] as $k => $f)
+              'V10' => fn($v) => $em($v, ['sim', 'nao']), 'correcao' => fn($v) => $em($v, array_keys(Roteiro::CORRECAO)), 'cub_op' => fn($v) => $em($v, array_map('strval', array_keys(Roteiro::CUB_PCT))), 'cub_base' => fn($v) => $em($v, array_keys(Roteiro::CUB_BASE)), 'cub_outro' => fn($v) => ($n = Roteiro::dinheiro($v)) === null || $n <= 0 || $n > 300 ? '' : $n, 'obs' => fn($v) => $txt($v, 1000)] as $k => $f)
         if (array_key_exists($k, $p)) $d[$k] = $f($p[$k]);
 
     $grupo = function (string $k, array $campos) use (&$d, $p) {
@@ -147,6 +147,7 @@ function pv_limpar_patch(array $p, array $d): array
                  'recebimento' => fn($v) => $em($v, array_keys(Roteiro::RECEBIMENTO)), 'recebimento_outro' => $txt, 'cod' => fn($v) => Roteiro::digitos((string)$v),
                  'entrega_contrato' => fn($v) => preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', (string)$v) ? (string)$v : '', 'obs' => fn($v) => $txt($v, 500)]);
 
+    if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_base'] ?? '') === '') $d['cub_base'] = 'saldo';   // o comum é sobre o saldo devedor
     if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_op'] ?? '') === '') $d['cub_op'] = '100';     // CUB: 100% é o padrão
     if (isset($p['visitas']) && is_array($p['visitas'])) {
         $out = [];

@@ -34,7 +34,9 @@ final class Roteiro
     public const REBAIXO = ['nao' => 'Não tem', 'inferior' => 'Piso inferior', 'banheiro' => 'Banheiro', 'todos' => 'Todos os ambientes'];
     public const RECEBIMENTO = ['conforme' => 'Tudo conforme entrar', 'intercalado_imob' => 'Intercalado (primeira da imobiliária)', 'intercalado_constr' => 'Intercalado (primeira do construtor)', 'financiamento' => 'No financiamento', 'outro' => 'Outro'];
     /** Correção das parcelas: só CUB ou seguro de obra (Jhony, 01/12/2026). É definida na proposta, porque o cliente dá ciência dela. */
-    public const CORRECAO = ['cub' => 'CUB (SINDUSCON)', 'seguro' => 'Seguro de obra', 'cub_seguro' => 'CUB e seguro de obra'];
+    public const CORRECAO = ['sem' => 'Sem correção', 'cub' => 'CUB (SINDUSCON)', 'seguro' => 'Seguro de obra', 'cub_seguro' => 'CUB e seguro de obra'];
+    /** Onde o CUB incide: o comum é sobre o saldo devedor, cobrado acumulado no financiamento; às vezes é nas parcelas (Jhony, 01/12/2026). */
+    public const CUB_BASE = ['saldo' => 'Sobre o saldo devedor (cobrado acumulado no financiamento)', 'parcelas' => 'Nas parcelas, mês a mês'];
     public const CUB_PCT = ['25' => '25%', '50' => '50%', '75' => '75%', '100' => '100%', 'outro' => 'Outro'];
     /** Como o imóvel foi apresentado ao cliente (ficha de visita): na planta não há imóvel para visitar. */
     public const ATENDIMENTOS = ['imovel' => 'Visita ao imóvel', 'terreno' => 'Visita ao terreno ou à obra', 'projeto' => 'Apresentação do projeto (plantas, imagens ou vídeo)'];
@@ -424,7 +426,7 @@ final class Roteiro
         foreach (['rua' => 'a rua', 'bairro' => 'o bairro', 'cidade' => 'a cidade'] as $k => $rot)
             if (trim((string)($dados['V2'][$k] ?? '')) === '') { $add('imovel', 'bloqueia', 'Falta ' . $rot . ' do imóvel.'); break; }
         if ((float)($dados['V7'] ?? 0) <= 0) $add('arras', 'bloqueia', 'Falta o valor do sinal (arras).');
-        if (!isset(self::CORRECAO[$dados['correcao'] ?? ''])) $add('correcao', 'bloqueia', 'Falta escolher a correção das parcelas: CUB ou seguro de obra. O cliente dá ciência dela na proposta.');
+        if (!isset(self::CORRECAO[$dados['correcao'] ?? ''])) $add('correcao', 'bloqueia', 'Falta escolher a correção: sem correção, CUB ou seguro de obra. Havendo correção, o cliente dá ciência dela na proposta.');
         elseif (self::correcaoTexto($dados) === '') $add('correcao', 'bloqueia', 'Correção pelo CUB: informe o percentual.');
         if (($dados['V7_forma'] ?? '') === 'cartao') {
             if ((int)($dados['V7_cartao_x'] ?? 0) < 1 || (float)($dados['V7_cartao_original'] ?? 0) <= 0 || (float)($dados['V7_cartao_juros'] ?? 0) <= 0) $add('cartao', 'bloqueia', 'Sinal no cartão: informe em quantas vezes, o valor original e o valor com juros.');
@@ -535,7 +537,7 @@ final class Roteiro
                   'cod' => 'COD definitivo da unidade no Robust', 'entrega_contrato' => 'Data e hora da entrega do contrato'];
         foreach ($obrig as $k => $rot) if (trim((string)($R[$k] ?? '')) === '') $f[] = $rot;
         if (!isset($R['quartos']) || $R['quartos'] === '') $f[] = 'Cômodos';
-        if (self::correcaoTexto($dados) === '') $f[] = 'Correção das parcelas (CUB ou seguro de obra), na aba Proposta';
+        if (self::correcaoTexto($dados) === '') $f[] = 'Correção (sem correção, CUB ou seguro de obra), na aba Proposta';
         return $f;
     }
 
@@ -546,21 +548,24 @@ final class Roteiro
     public static function correcaoTexto(array $dados): string
     {
         $c = (string)($dados['correcao'] ?? ''); if (!isset(self::CORRECAO[$c])) return '';
-        if ($c === 'seguro') return self::CORRECAO[$c];
+        if ($c === 'seguro' || $c === 'sem') return self::CORRECAO[$c];
         $op = (string)($dados['cub_op'] ?? '100'); $n = $op === 'outro' ? (float)($dados['cub_outro'] ?? 0) : (float)$op;
         if ($n <= 0) return '';
         $pct = rtrim(rtrim(number_format($n, 2, ',', '.'), '0'), ',');
-        return 'CUB (SINDUSCON) — ' . $pct . '% do CUB' . ($c === 'cub_seguro' ? ' e seguro de obra' : '');
+        return 'CUB (SINDUSCON) — ' . $pct . '% do CUB ' . (($dados['cub_base'] ?? 'saldo') === 'parcelas' ? 'nas parcelas' : 'sobre o saldo devedor') . ($c === 'cub_seguro' ? ' e seguro de obra' : '');
     }
 
     /** Explicação da correção em linguagem simples: vai na proposta (cláusula que o cliente assina) e na última tela do roteiro. */
     public static function correcaoExplica(array $dados): array
     {
-        $c = (string)($dados['correcao'] ?? ''); if (self::correcaoTexto($dados) === '') return [];
+        $c = (string)($dados['correcao'] ?? ''); if (self::correcaoTexto($dados) === '' || $c === 'sem') return [];
         $t = [];
         if ($c !== 'seguro') {
             $op = (string)($dados['cub_op'] ?? '100'); $n = $op === 'outro' ? (float)($dados['cub_outro'] ?? 0) : (float)$op; $pct = rtrim(rtrim(number_format($n, 2, ',', '.'), '0'), ',');
-            $t[] = 'CUB: as parcelas pagas até a entrega das chaves são corrigidas todo mês pela variação positiva do CUB/SC (Custo Unitário Básico da construção civil, divulgado pelo SINDUSCON), aplicada em ' . $pct . '% dessa variação. Por isso o valor das parcelas pode aumentar durante a obra.';
+            $cub = 'variação positiva do CUB/SC (Custo Unitário Básico da construção civil, divulgado pelo SINDUSCON), aplicada em ' . $pct . '% dessa variação';
+            $t[] = ($dados['cub_base'] ?? 'saldo') === 'parcelas'
+                ? 'CUB: as parcelas pagas até a entrega das chaves são corrigidas todo mês pela ' . $cub . '. Por isso o valor das parcelas pode aumentar durante a obra.'
+                : 'CUB: o saldo devedor (o que ainda falta pagar do preço do imóvel) é corrigido pela ' . $cub . ', desde a assinatura do contrato. A correção acumulada no período é cobrada no financiamento. Por isso o valor final pode ficar maior que o desta proposta.';
         }
         if ($c !== 'cub') $t[] = 'Seguro de obra: durante a construção, depois da assinatura do financiamento, o banco cobra todo mês os encargos da fase de obra (seguro e juros sobre o valor já liberado à construtora). Esse valor é pago pelo comprador além das parcelas desta proposta e não abate o saldo do financiamento.';
         return $t;

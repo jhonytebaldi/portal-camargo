@@ -91,7 +91,7 @@ function pv_juridico_texto(array $proc, array $comps, array $anexos, array $fora
     $l = ['Olá,', '', 'Segue o pedido de contrato do processo nº ' . (int)$proc['id'] . '.', '',
           'Compradores: ' . $nomes, 'Vendedor: ' . (string)($d['V1']['nome'] ?? ''), 'Imóvel: ' . $proc['obra'] . ($proc['unidade'] !== '' ? ', unidade ' . $proc['unidade'] : ''),
           'Valor da proposta: ' . Roteiro::brl((float)($d['V4'] ?? 0))];
-    if (Roteiro::correcaoTexto($d) !== '') $l[] = 'Correção das parcelas: ' . Roteiro::correcaoTexto($d);
+    if (Roteiro::correcaoTexto($d) !== '') $l[] = 'Correção: ' . Roteiro::correcaoTexto($d);
     if (!empty($R['entrega_contrato'])) $l[] = 'Entrega combinada do contrato: ' . date('d/m/Y \à\s H:i', strtotime((string)$R['entrega_contrato']));
     if (trim((string)($R['obs'] ?? '')) !== '') $l[] = 'Observações: ' . trim((string)$R['obs']);
     $l[] = ''; $l[] = 'Em anexo (' . count($anexos) . '):'; foreach ($anexos as $a) $l[] = ' - ' . $a['nome'];

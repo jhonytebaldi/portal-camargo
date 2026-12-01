@@ -333,7 +333,7 @@
         : 'Você precisa ter <b>' + esc(S.custas.valor) + '</b> para as custas de documentação do imóvel até o dia do financiamento.')
       + ' Esse valor pode mudar para mais ou para menos conforme o ITBI, o FRJ e o valor financiado pelo banco.</div>'
       + '<label class="marca"><input type="checkbox" id="custas"' + (AUT.custas ? ' checked' : '') + '><span>Estou ciente.</span></label>';
-    if (S.correcao) h += '<h2>Correção das parcelas</h2><div class="clausula">' + S.correcao.textos.map(esc).join('<br><br>') + '</div>'
+    if (S.correcao) h += '<h2>Correção</h2><div class="clausula">' + S.correcao.textos.map(esc).join('<br><br>') + '</div>'
       + '<label class="marca"><input type="checkbox" id="correcao"' + (AUT.correcao ? ' checked' : '') + '><span>O corretor me explicou e eu compreendi.</span></label>';
     if (S.visitas && S.visitas.length) h += '<h2>Ficha de atendimento</h2><div class="clausula">A Imobiliária Camargo' + (S.corretor ? ', por ' + esc(S.corretor) + ',' : '') + ' apresentou a você ' + (S.visitas.length > 1 ? 'estes imóveis' : 'este imóvel') + ':<br>' + S.visitas.map(v => '<b>' + esc(v.desc) + '</b><br>' + esc(v.tipo) + (v.data ? ', em ' + esc(v.data) : '')).join('<br>') + '</div>'
       + '<label class="marca"><input type="checkbox" id="visita"' + (AUT.visita ? ' checked' : '') + '><span>Confirmo.</span></label>';
@@ -344,7 +344,7 @@
     document.getElementById('segue').onclick = () => {
       AUT.cl6 = document.getElementById('cl6').checked; const cu = document.getElementById('custas'); AUT.custas = cu ? cu.checked : false; const vi = document.getElementById('visita'); AUT.visita = vi ? vi.checked : false; const co = document.getElementById('correcao'); AUT.correcao = co ? co.checked : false;
       const err = document.getElementById('err');
-      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : (co && !AUT.correcao) ? 'Marque que o corretor explicou a correção das parcelas. Se ficou dúvida, peça para ele explicar de novo.' : (vi && !AUT.visita) ? 'Confirme o atendimento. Se a lista estiver errada, fale com o corretor.' : '';
+      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : (co && !AUT.correcao) ? 'Marque que o corretor explicou a correção. Se ficou dúvida, peça para ele explicar de novo.' : (vi && !AUT.visita) ? 'Confirme o atendimento. Se a lista estiver errada, fale com o corretor.' : '';
       if (msg) { err.textContent = msg; err.hidden = false; return; }
       proximo();
     };

@@ -304,8 +304,8 @@
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
-      + '<div class="pv-linha">' + campo('Correção das parcelas', 'correcao', 'sel', {ops: L.correcao, dica: 'explique ao cliente: ele confirma no roteiro e na proposta que entendeu'})
-      + (['cub', 'cub_seguro'].includes(d.correcao) ? campo('Quanto do CUB', 'cub_op', 'sel', {ops: L.cub, cls: 'curto'}) + (d.cub_op === 'outro' ? campo('Percentual do CUB (%)', 'cub_outro', 'dec', {cls: 'curto', ex: '60'}) : '') : '') + '</div>'
+      + '<div class="pv-linha">' + campo('Correção', 'correcao', 'sel', {ops: L.correcao, dica: 'havendo correção, explique ao cliente: ele confirma no roteiro e na proposta que entendeu'})
+      + (['cub', 'cub_seguro'].includes(d.correcao) ? campo('Onde o CUB incide', 'cub_base', 'sel', {ops: L.cub_base}) + campo('Quanto do CUB', 'cub_op', 'sel', {ops: L.cub, cls: 'curto'}) + (d.cub_op === 'outro' ? campo('Percentual do CUB (%)', 'cub_outro', 'dec', {cls: 'curto', ex: '60'}) : '') : '') + '</div>'
       + '<h3>Parcelas</h3><div id="pv-parc">' + tabelaParcelas() + '</div><div id="pv-soma">' + bannerSoma() + '</div></section>';
     if (fin) h += '<section class="pv-card pv-form"><h2>Simulação</h2><p class="pv-mini">Copie os números da simulação da Caixa. Eles servem para a conferência com a proposta; o arquivo assinado sobe na aba Documentos.</p>'
       + '<h3>Com a renda atual</h3><div class="pv-linha">' + campo('Valor do imóvel (R$)', 'V9.imovel', 'din') + campo('Renda usada (R$)', 'V9.renda', 'din') + campo('Valor financiado (R$)', 'V9.financiado', 'din') + campo('1ª prestação (R$)', 'V9.prestacao', 'din') + '</div>'
@@ -493,7 +493,7 @@
         + '<p class="pv-mini">Quando não tiver o cômodo, preencha zero.</p>'
         + '<h3>Acabamento</h3><div class="pv-linha">' + campo('Paredes', 'R.paredes', 'sel', {ops: L.paredes}) + campo('Piso do 1º pavimento', 'R.piso1', 'sel', {ops: L.pisos}) + campo('Piso do 2º pavimento', 'R.piso2', 'sel', {ops: Object.assign({nao: 'Não tem 2º pavimento'}, L.pisos)}) + campo('Rebaixo em gesso', 'R.rebaixo', 'sel', {ops: L.rebaixo}) + '</div>'
         + '<h3>Comissão</h3><div class="pv-linha">' + campo('Percentual (%)', 'R.comissao_pct', 'dec', {cls: 'curto'}) + campo('Valor-base (R$)', 'R.comissao_base', 'din') + campo('Forma de recebimento', 'R.recebimento', 'sel', {ops: L.recebimento}) + campo('Se outro, qual', 'R.recebimento_outro') + '</div>'
-        + '<h3>Correção das parcelas</h3><p>' + (E.correcao_texto ? '<b>' + esc(E.correcao_texto) + '</b> <span class="pv-mini">definida na proposta, com a ciência do cliente</span>' : '<span class="pv-falta">não definida: escolha na aba Proposta, em Valores</span>') + '</p>'
+        + '<h3>Correção</h3><p>' + (E.correcao_texto ? '<b>' + esc(E.correcao_texto) + '</b> <span class="pv-mini">definida na proposta, com a ciência do cliente</span>' : '<span class="pv-falta">não definida: escolha na aba Proposta, em Valores</span>') + '</p>'
         + '<h3>Entrega do contrato</h3><div class="pv-linha">' + campo('Data e hora combinadas', 'R.entrega_contrato', 'dh', {cls: 'curto'}) + campo('Observações para o jurídico', 'R.obs') + '</div>'
         + '<p class="pv-mini">É o horário em que o contrato será enviado por e-mail. Programe uns 30 minutos antes da assinatura.</p>'
         + '<div id="pv-pend">' + pendProtocolo() + '</div></section>';
@@ -716,7 +716,7 @@
       if (t === 'doc') el.value = fmtDoc(el.value);
       if (t === 'cep') { el.value = fmtCep(el.value); await salvar(patchDe(el.dataset.k, el.value)); return enderecoPeloCep(el); }
       if (t === 'fone') el.value = fmtFone(el.value);
-      if (/^(R\.vend_|correcao$|cub_op$)/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
+      if (/^(R\.vend_|correcao$|cub_op$|cub_base$)/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
       return salvar(patchDe(el.dataset.k, el.value));
     }
     if (el.dataset.vis) {

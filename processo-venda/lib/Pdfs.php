@@ -216,7 +216,7 @@ final class Pdfs
         $forma = Roteiro::FORMAS_ARRAS[$d['V7_forma'] ?? ''] ?? '';
         if (($d['V7_forma'] ?? '') === 'cartao' && (int)($d['V7_cartao_x'] ?? 0) > 0) $forma .= ' em ' . (int)$d['V7_cartao_x'] . 'x (' . Roteiro::brl($d['V7_cartao_juros'] ?? '') . ' com juros)';
         self::linhaForm($p, [['CORRETOR:', mb_strtoupper((string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '')), 1.6], ['Sinal pago por:', $forma, 1.5], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
-        if (Roteiro::correcaoTexto($d) !== '') self::linhaForm($p, [['CORREÇÃO DAS PARCELAS:', Roteiro::correcaoTexto($d), 1]], $p->margemEsq, $p->larguraUtil());
+        if (Roteiro::correcaoTexto($d) !== '') self::linhaForm($p, [['CORREÇÃO:', Roteiro::correcaoTexto($d), 1]], $p->margemEsq, $p->larguraUtil());
         if (trim((string)($d['obs'] ?? '')) !== '') { $p->espaco(4); self::par($p, 'Observações: ' . $d['obs']); }
         $p->espaco(8);
 
@@ -238,7 +238,7 @@ final class Pdfs
         self::par($p, $cl9, 8.6, true);
         if ($exp = Roteiro::correcaoExplica($d)) {
             $ja = array_filter(array_map(fn($c) => ($c['resp']['X_corr'] ?? '') === Roteiro::correcaoTexto($d) ? Roteiro::nomeComprador($c['resp'], (string)$c['nome']) . (!empty($c['resp']['X_corr_em']) ? ' em ' . date('d/m/Y H:i', strtotime((string)$c['resp']['X_corr_em'])) : '') : null, $comps));
-            self::par($p, '10. CORREÇÃO DAS PARCELAS — ' . implode(' ', $exp) . ' O(s) COMPRADOR(ES) declara(m) que o corretor explicou como funciona ' . (count($exp) > 1 ? 'o CUB e o seguro de obra' : (($d['correcao'] ?? '') === 'seguro' ? 'o seguro de obra' : 'o CUB')) . ' e que compreendeu(ram) a explicação.' . ($ja ? ' Ciência registrada no portal: ' . implode('; ', $ja) . '.' : ''), 8.6, true);
+            self::par($p, '10. CORREÇÃO — ' . implode(' ', $exp) . ' O(s) COMPRADOR(ES) declara(m) que o corretor explicou como funciona ' . (count($exp) > 1 ? 'o CUB e o seguro de obra' : (($d['correcao'] ?? '') === 'seguro' ? 'o seguro de obra' : 'o CUB')) . ' e que compreendeu(ram) a explicação.' . ($ja ? ' Ciência registrada no portal: ' . implode('; ', $ja) . '.' : ''), 8.6, true);
         }
         self::par($p, 'A presente Proposta de Compra e Venda substitui qualquer negociação ou acerto que possa ter ocorrido entre as partes, portanto, qualquer alteração ou aditamento aos seus termos só terão validade se forem realizados por escrito.');
         self::par($p, 'Na falta de cumprimento, ou desistência do(a) comprador(a), o(a) mesmo(a) perderá os valores pagos a título de sinal de negócio e princípio de pagamento – ARRAS PENITENCIAIS.');
@@ -385,7 +385,7 @@ final class Pdfs
         $valor = ($R['comissao_pct'] ?? '') !== '' && ($R['comissao_base'] ?? '') !== '' ? Roteiro::brl((float)$R['comissao_pct'] / 100 * (float)$R['comissao_base']) : '';
         self::linhaForm($p, [['Comissão:', $pct, 1.2], ['Valor:', $valor, 0.8]], $x, $w, $a, $t);
         self::linhaForm($p, [['Forma de recebimento:', (Roteiro::RECEBIMENTO[$R['recebimento'] ?? ''] ?? '') . (($R['recebimento'] ?? '') === 'outro' ? ': ' . ($R['recebimento_outro'] ?? '') : ''), 1]], $x, $w, $a, $t);
-        self::linhaForm($p, [['Correção das parcelas:', Roteiro::correcaoTexto($d), 1]], $x, $w, $a, $t);
+        self::linhaForm($p, [['Correção:', Roteiro::correcaoTexto($d), 1]], $x, $w, $a, $t);
         $eq = (array)($d['A7'] ?? []);
         self::linhaForm($p, [['Corretor:', (string)($eq['corretor1']['nome'] ?? ''), 1], ['Captador:', (string)($eq['captador']['nome'] ?? ''), 1]], $x, $w, $a, $t);
         $ec = (string)($R['entrega_contrato'] ?? ''); $dt = $ec !== '' ? DateTime::createFromFormat('Y-m-d\TH:i', $ec) : null;
