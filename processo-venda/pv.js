@@ -41,7 +41,7 @@
       else op = {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify(Object.assign({id: E.id, rev: E.rev}, corpo))};
       let r, j;
       try { r = await fetch('api.php', op); j = await r.json(); } catch (e) { throw new Error('Sem resposta do servidor. Confira a internet e tente de novo.'); }
-      if (!j.ok) { const e = new Error(j.erro || 'Algo deu errado.'); e.recarregar = j.recarregar; e.confirmar = j.confirmar; if (j.login) sessaoExpirou(); throw e; }
+      if (!j.ok) { const e = new Error(j.erro || 'Algo deu errado.'); e.recarregar = j.recarregar; e.confirmar = j.confirmar; e.codEmUso = j.cod_em_uso; if (j.login) sessaoExpirou(); throw e; }
       E = j; if (j.aviso) setTimeout(() => aviso(j.aviso, true), 50); return j;
     });
     fila = p.catch(() => {});
@@ -51,9 +51,18 @@
     try { await api(corpo, form); if (msgOk) aviso(msgOk); desenhar(); return true; }
     catch (e) { aviso(e.message, true); if (e.recarregar) setTimeout(() => location.reload(), 1800); return false; }
   }
-  async function salvar(patch) {
-    try { await api({acao: 'salvar', patch}); aviso('Salvo'); atualizarCalculados(); }
-    catch (e) { aviso(e.message, true); if (e.recarregar) setTimeout(() => location.reload(), 1800); }
+  async function salvar(patch, codToken) {
+    try { await api({acao: 'salvar', patch, cod_token: codToken || null}); aviso('Salvo'); atualizarCalculados(); }
+    catch (e) {
+      // COD definitivo já usado: modal grave; admin libera e grava de novo com a liberação; senão volta o valor anterior
+      if (e.codEmUso && window.CFCod) {
+        const m = await CFCod.modal(e.codEmUso);
+        if (m.ok && m.token) return salvar(patch, m.token);
+        const el = app.querySelector('[data-k="R.cod"]'); if (el) { el.value = pega('R.cod'); el.focus(); el.select(); }
+        aviso('COD não gravado: já está em uso em outra venda.', true); return;
+      }
+      aviso(e.message, true); if (e.recarregar) setTimeout(() => location.reload(), 1800);
+    }
   }
 
   /* ---------------- campos ---------------- */

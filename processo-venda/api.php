@@ -44,6 +44,16 @@ try {
             $livres = ['R', 'V3', 'V9', 'V10', 'V10d', 'justificativas', 'termo_ir', 'A7', 'A1'];
             if (pv_proposta_enviada($proc) && array_diff(array_keys($patch), $livres)) pv_json(['ok' => false, 'erro' => PV_MSG_TRAVADA], 409);
             $d = pv_limpar_patch($patch, $proc['dados']);
+            // COD definitivo já usado em outra capa/venda/processo/Omie: trava (só admin libera, com o token do modal)
+            if (isset($patch['R']) && is_array($patch['R']) && array_key_exists('cod', $patch['R'])) {
+                require_once __DIR__ . '/../capa-financeira/_cod.php';
+                $codNovo = cf_cod_norm($d['R']['cod'] ?? '');
+                if ($codNovo !== '' && $codNovo !== cf_cod_norm($proc['dados']['R']['cod'] ?? '')) {
+                    if ($bloq = cf_cod_conferir(db(), $codNovo, cf_cod_ctx_processo(db(), $id, $proc['dados']), $in['cod_token'] ?? null, $codLib))
+                        pv_json(['ok' => false, 'erro' => $bloq['msg'], 'cod_em_uso' => $bloq], 409);
+                    if ($codLib) { $d['cod_liberacao'] = $codLib; pv_hist($id, 'alterou', 'COD ' . $codLib['cod'] . ' (já em uso) liberado por ' . $codLib['por'] . ' (admin) — ' . $codLib['motivo'], $u); }
+                }
+            }
             $col = [];
             if (isset($patch['obra'])) $col['obra'] = mb_substr(trim((string)$patch['obra']), 0, 160);
             if (isset($patch['unidade'])) $col['unidade'] = mb_substr(trim((string)$patch['unidade']), 0, 80);

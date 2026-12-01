@@ -24,5 +24,6 @@ echo pv_css();
 <script src="/processo-venda/qrcode.js?v=1"></script>
 <script src="/processo-venda/pv-util.js?v=<?= @filemtime(__DIR__ . '/pv-util.js') ?: 1 ?>"></script>
 <script src="/processo-venda/pv-foto.js?v=<?= @filemtime(__DIR__ . '/pv-foto.js') ?: 1 ?>"></script>
+<script src="/capa-financeira/cf-cod.js?v=<?= @filemtime(__DIR__ . '/../capa-financeira/cf-cod.js') ?: 1 ?>" data-csrf="<?= h(csrf_token()) ?>"></script>
 <script src="/processo-venda/pv.js?v=<?= @filemtime(__DIR__ . '/pv.js') ?: 1 ?>"></script>
 <?php portal_footer();
