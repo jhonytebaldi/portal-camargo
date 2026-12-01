@@ -529,7 +529,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($acao === 'cadastrar_cliente') {
                 if (!OmieApi::disponivel() || !isset(OmieApi::contas()[$empresa])) $falha('API do Omie não configurada para esta empresa');
                 if (($resta = OmieApi::bloqueadoPor($empresa)) > 0) $falha('API do Omie bloqueada temporariamente (anti-abuso). Aguarde ' . ceil($resta / 60) . ' min.');
-                try { $r = OmieEnvio::incluirCadastro($empresa, (string)($in['nome'] ?? ''), (string)($in['doc'] ?? ''), (string)($in['email'] ?? '')); }
+                try { $r = OmieEnvio::incluirCadastro($empresa, (string)($in['nome'] ?? ''), (string)($in['doc'] ?? ''), (string)($in['email'] ?? ''), $in['endereco'] ?? null); }
                 catch (Throwable $e) { $falha('não cadastrei no Omie: ' . $e->getMessage() . (OmieEnvio::erroTemporario($e->getMessage()) ? ' — aguarde alguns minutos e tente de novo' : '')); }
                 $cad = $r['cadastro'];
                 cf_exp_log_envio($pdo, $l['exportacao_id'] ? (int)$l['exportacao_id'] : null, $l, $empresa, $l['tipo'] === 'R' ? 'R' : 'P', 'incluir', 'ok', (int)$cad['codigo_cliente_omie'], $r['pedido'], $cad, 'cliente/fornecedor ' . $r['msg'], (int)$u['id'], true);
@@ -835,6 +835,7 @@ portal_header('Exportar para o Omie', $u);
         <label>Nome (até 60 caracteres)<input type="text" id="cli-nome" class="cf-in" maxlength="60" style="width:100%"><small class="cf-raw"><span id="cli-nome-n">0</span>/60</small></label>
         <label>CPF ou CNPJ<input type="text" id="cli-doc" class="cf-in" style="width:100%" placeholder="só números ou com pontuação"></label>
         <label style="grid-column:1/3">E-mail (opcional)<input type="email" id="cli-email" class="cf-in" style="width:100%"></label>
+        <div style="grid-column:1/3"><b style="font-size:.93em">Endereço</b> <small class="cf-raw">— obrigatório: o Omie precisa dele para emitir boleto. Digite o CEP: rua, bairro, cidade e UF vêm sozinhos.</small><div id="cli-end"></div></div>
       </div>
       <p><button type="button" class="btn" id="cli-cadastrar">Cadastrar no Omie e usar nesta linha</button> <span class="cf-raw" id="cli-novo-msg"></span></p>
     </details>
@@ -1013,7 +1014,8 @@ document.getElementById('exp-forcar').onclick = async () => {
       document.getElementById('cli-todas-n').textContent = iguais.length; document.getElementById('cli-todas-nome').textContent = (b.dataset.nome || '').slice(0, 50);
       document.getElementById('cli-busca').value = b.dataset.nome || ''; document.getElementById('cli-lista').innerHTML = '';
       document.getElementById('cli-nome').value = (b.dataset.nome || '').slice(0, 60); document.getElementById('cli-nome-n').textContent = document.getElementById('cli-nome').value.length;
-      document.getElementById('cli-doc').value = fmtDoc(b.dataset.doc || ''); document.getElementById('cli-email').value = ''; document.getElementById('cli-novo-msg').textContent = ''; document.getElementById('cli-novo').open = false;
+      document.getElementById('cli-doc').value = fmtDoc(b.dataset.doc || ''); document.getElementById('cli-email').value = '';
+      { const eb = document.getElementById('cli-end'); if (window.CFEndereco) { eb.innerHTML = CFEndereco.html(); CFEndereco.ligar(eb, null); } else eb.innerHTML = '<div class="cf-flag cf-grave">não carregou os campos de endereço — atualize a página (Ctrl+F5)</div>'; } document.getElementById('cli-novo-msg').textContent = ''; document.getElementById('cli-novo').open = false;
       modal.style.display = 'flex'; requestAnimationFrame(() => modal.classList.add('on')); buscar(false);
     }));
     function fecharCli(){ modal.classList.remove('on'); setTimeout(() => modal.style.display = 'none', 180); }
@@ -1042,10 +1044,13 @@ document.getElementById('exp-forcar').onclick = async () => {
       const nome = document.getElementById('cli-nome').value.trim(), doc = document.getElementById('cli-doc').value.trim(), email = document.getElementById('cli-email').value.trim(); const msg = document.getElementById('cli-novo-msg');
       if (!nome) { msg.textContent = 'informe o nome'; return; } if (nome.length > 60) { msg.textContent = 'nome com ' + nome.length + ' caracteres — abrevie até 60'; return; }
       const dig = doc.replace(/\D/g,''); if (dig.length !== 11 && dig.length !== 14) { msg.textContent = 'CPF/CNPJ deve ter 11 ou 14 dígitos'; return; }
-      if (!await pergunta('O cadastro é criado no Omie da ' + empresa.toUpperCase() + ' agora e passa a ser o cliente' + (alvos().length > 1 ? ' de ' + alvos().length + ' linhas' + quantas().replace(/^ \(\d+ linhas: /, ' (') : ' desta linha') + '.\n\nNome: ' + nome + '\nCPF/CNPJ: ' + fmtDoc(dig) + '\nE-mail: ' + (email || '—'), 'Cadastrar cliente novo no Omie?', 'Sim, cadastrar')) return;
+      const eb = document.getElementById('cli-end'); if (!window.CFEndereco) { msg.textContent = 'os campos de endereço não carregaram — atualize a página (Ctrl+F5) e tente de novo'; return; }
+      const endereco = CFEndereco.ler(eb), faltaEnd = CFEndereco.faltas(endereco, eb);
+      if (faltaEnd.length) { msg.textContent = 'Falta no endereço: ' + faltaEnd.join(', ') + '. O Omie precisa do endereço completo para emitir boleto — digite o CEP para preencher a maior parte sozinho.'; return; }
+      if (!await pergunta('O cadastro é criado no Omie da ' + empresa.toUpperCase() + ' agora e passa a ser o cliente' + (alvos().length > 1 ? ' de ' + alvos().length + ' linhas' + quantas().replace(/^ \(\d+ linhas: /, ' (') : ' desta linha') + '.\n\nNome: ' + nome + '\nCPF/CNPJ: ' + fmtDoc(dig) + '\nE-mail: ' + (email || '—') + '\nEndereço: ' + endereco.logradouro + ', ' + endereco.numero + (endereco.complemento ? ' - ' + endereco.complemento : '') + ' - ' + endereco.bairro + ' - ' + endereco.cidade + '/' + endereco.uf + ' - CEP ' + endereco.cep, 'Cadastrar cliente novo no Omie?', 'Sim, cadastrar')) return;
       const b = document.getElementById('cli-cadastrar'); b.disabled = true; msg.textContent = 'cadastrando no Omie…';
       const pg = window.CFModal ? CFModal.progresso({titulo: 'Cadastrando no Omie', etapas: ['validando os dados', 'incluindo o cadastro no Omie', 'vinculando às linhas'], tau: 4}).faixa(0, 92) : null;
-      const r = await post({acao:'cadastrar_cliente', ids: alvos(), nome, doc: dig, email}); b.disabled = false;
+      const r = await post({acao:'cadastrar_cliente', ids: alvos(), nome, doc: dig, email, endereco}); b.disabled = false;
       if (!r) { if (pg) pg.fechar(); msg.textContent = ''; return; }
       fecharCli(); if (pg) await pg.resultado({tipo: 'ok', titulo: 'Cliente cadastrado', texto: r.msg}); else toast(r.msg); location.reload();
     });
