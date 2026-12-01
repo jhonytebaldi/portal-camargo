@@ -60,6 +60,15 @@ try {
                 foreach (pv_compradores($id) as $cx) { [$okx, $totx] = Roteiro::progresso($novo, $cx['resp']); if (!empty($cx['concluido_em']) && $okx < $totx) { db()->prepare('UPDATE pv_compradores SET concluido_em = NULL WHERE id = ?')->execute([(int)$cx['id']]); pv_desconferir($id, (int)$cx['id'], 'A forma de pagamento mudou: ' . $cx['nome'] . ' tem perguntas novas a responder'); } }
                 pv_hist($id, 'alterou', 'Forma de pagamento: ' . (Roteiro::PAGAMENTOS[$proc['pagamento']] ?? '') . ' → ' . Roteiro::PAGAMENTOS[$col['pagamento']], $u);
             }
+            // pré-análise dispensada com justificativa: as perguntas de análise saem do roteiro daquele comprador (e voltam se a justificativa for apagada)
+            if (isset($patch['justificativas']) && !pv_proposta_enviada($proc)) foreach (pv_compradores($id) as $cx) {
+                $quer = (string)($col['pagamento'] ?? $proc['pagamento']) === 'financiamento' && trim((string)($d['justificativas']['sem_pre_' . $cx['id']] ?? '')) !== '';
+                if ($quer === ((($cx['resp']['X_sem_pre'] ?? '') === 'sim'))) continue;
+                $rx = $cx['resp']; if ($quer) $rx['X_sem_pre'] = 'sim'; else unset($rx['X_sem_pre']);
+                db()->prepare('UPDATE pv_compradores SET respostas = ?' . ($quer ? '' : ', concluido_em = NULL') . ' WHERE id = ?')->execute([json_encode($rx, JSON_UNESCAPED_UNICODE), (int)$cx['id']]);
+                if (!$quer) pv_desconferir($id, (int)$cx['id'], 'A pré-análise de ' . $cx['nome'] . ' voltou a ser pedida');
+                pv_hist($id, 'alterou', $quer ? 'Dispensou a pré-análise de ' . $cx['nome'] . ': ' . $d['justificativas']['sem_pre_' . $cx['id']] : 'A pré-análise de ' . $cx['nome'] . ' voltou a ser pedida', $u);
+            }
             if (isset($patch['R'])) pv_obra_salvar((string)($col['obra'] ?? $proc['obra']), (array)($d['R'] ?? []));
             pv_json(pv_estado($id, $u));
 
@@ -143,20 +152,27 @@ try {
         case 'zapsign_atualizar':
             require_once __DIR__ . '/lib/ZapSign.php'; require_once __DIR__ . '/lib/Pdfs.php';
             $qual = (string)($in['doc'] ?? ''); $cid = (int)($in['comprador'] ?? 0);
-            if (!in_array($qual, ['proposta', 'pre_analise', 'termo_quitacao', 'termo_ir', 'contrato'], true)) pv_json(['ok' => false, 'erro' => 'Documento desconhecido.'], 400);
-            $doProc = in_array($qual, ['proposta', 'contrato'], true);            // documento do processo (não de um comprador)
+            if (!in_array($qual, ['proposta', 'pre_analise', 'termo_quitacao', 'termo_ir', 'contrato', 'ficha_visita'], true)) pv_json(['ok' => false, 'erro' => 'Documento desconhecido.'], 400);
+            $doProc = in_array($qual, ['proposta', 'contrato', 'ficha_visita'], true);            // documento do processo (não de um comprador)
             $comps = pv_compradores($id); $comp = null;
             foreach ($comps as $x) if ((int)$x['id'] === $cid) $comp = $x;
             if (!$doProc && !$comp) pv_json(['ok' => false, 'erro' => 'Comprador não encontrado.'], 404);
-            $chave = $qual . ($doProc ? '_v' . (int)$proc['versao'] : '_' . $cid);
+            if ($doProc) $cid = 0;
+            $chave = $qual === 'ficha_visita' ? 'ficha_visita_0' : $qual . ($doProc ? '_v' . (int)$proc['versao'] : '_' . $cid);
             $d = $proc['dados']; $d['zapsign'] = is_array($d['zapsign'] ?? null) ? $d['zapsign'] : [];
             $z = ZapSign::doConfig();
             if ($acao === 'zapsign_enviar') {
                 if ((int)($in['rev'] ?? 0) !== (int)$proc['rev']) throw new RuntimeException('rev');       // confere ANTES de criar o documento na ZapSign, para não deixar envio órfão
                 if (!empty($d['zapsign'][$chave]) && ($d['zapsign'][$chave]['status'] ?? '') !== 'refused') pv_json(['ok' => false, 'erro' => 'Este documento já foi enviado para assinatura.'], 400);
                 $quem = $doProc ? $comps : [$comp];
+                $pk = ['pre' => [], 'ficha' => false];
+                if ($qual === 'ficha_visita') {
+                    if (!Roteiro::visitas($d)) pv_json(['ok' => false, 'erro' => 'Informe na aba Proposta o imóvel que o cliente visitou.'], 400);
+                    foreach (Roteiro::visitas($d) as $vx) if (trim((string)($vx['desc'] ?? '')) === '' || (string)($vx['data'] ?? '') === '') pv_json(['ok' => false, 'erro' => 'Cada imóvel visitado precisa da descrição e da data da visita.'], 400);
+                }
                 if ($qual === 'proposta') {
-                    $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos(pv_documentos($id)), pv_docs_sem_conferir(pv_documentos($id)));
+                    $pk = pv_pacote($proc, $comps, pv_documentos($id));
+                    $conf = Roteiro::conferencias($proc, $d, array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp'], 'concluido' => !empty($c['concluido_em'])], $comps), pv_docs_tipos(pv_documentos($id)), pv_docs_sem_conferir(pv_documentos($id)));
                     if (!Roteiro::liberado($conf)) pv_json(['ok' => false, 'erro' => 'A proposta ainda tem pendências na conferência.'], 400);
                 }
                 $sig = []; $pdfContrato = null;
@@ -173,17 +189,17 @@ try {
                 }
                 foreach ($qual === 'contrato' ? [] : $quem as $c) {
                     $r = $c['resp']; $nomeC = Roteiro::nomeComprador($r, (string)$c['nome']);
-                    if (empty($c['concluido_em'])) pv_json(['ok' => false, 'erro' => "$nomeC ainda não concluiu o roteiro."], 400);
+                    if (empty($c['concluido_em']) && $qual !== 'ficha_visita') pv_json(['ok' => false, 'erro' => "$nomeC ainda não concluiu o roteiro."], 400);
                     if (empty($r['C14'])) pv_json(['ok' => false, 'erro' => "Falta o e-mail de $nomeC."], 400);
                     $pj = strlen((string)($r['C1'] ?? '')) === 14;
                     $sig[] = ['nome' => $pj ? (string)($r['J3'] ?? $nomeC) : $nomeC, 'email' => (string)$r['C14'], 'celular' => (string)($r['C13'] ?? ''), 'cpf' => $pj ? (string)($r['J4'] ?? '') : (string)($r['C1'] ?? '')];
                 }
-                $pdf = match ($qual) { 'contrato' => $pdfContrato, 'proposta' => Pdfs::proposta($proc, $comps, false), 'pre_analise' => Pdfs::preAnalise($proc, $comp), 'termo_quitacao' => Pdfs::termoQuitacao($proc, $comp), default => Pdfs::termoIr($proc, $comp) };
-                $rot = ['contrato' => 'Contrato', 'proposta' => 'Proposta', 'pre_analise' => 'Pré-análise', 'termo_quitacao' => 'Termo de quitação de restrição', 'termo_ir' => 'Termo de ciência de IR'][$qual];
+                $pdf = match ($qual) { 'contrato' => $pdfContrato, 'proposta' => Pdfs::pacote($proc, $comps, $pk['pre'], $pk['ficha'], false), 'ficha_visita' => Pdfs::fichaVisita($proc, $comps), 'pre_analise' => Pdfs::preAnalise($proc, $comp), 'termo_quitacao' => Pdfs::termoQuitacao($proc, $comp), default => Pdfs::termoIr($proc, $comp) };
+                $rot = ['contrato' => 'Contrato', 'ficha_visita' => 'Ficha de visita', 'proposta' => 'Proposta' . ($pk['pre'] ? ($pk['ficha'] ? ', pré-análise e ficha de visita' : ' e pré-análise') : ($pk['ficha'] ? ' e ficha de visita' : '')), 'pre_analise' => 'Pré-análise', 'termo_quitacao' => 'Termo de quitação de restrição', 'termo_ir' => 'Termo de ciência de IR'][$qual];
                 $nomes = implode(' e ', array_map(fn($c) => Roteiro::nomeComprador($c['resp'], (string)$c['nome']), $quem));
                 $res = $z->criar("$rot - $nomes - " . $proc['obra'], $pdf, $sig, 'pv' . $id . '-' . $chave);
                 if (empty($res['token'])) throw new RuntimeException('A ZapSign não devolveu o identificador do documento.');
-                $d['zapsign'][$chave] = ['token' => (string)$res['token'], 'status' => (string)($res['status'] ?? 'pending'), 'doc' => $qual, 'comprador' => $cid ?: null, 'por' => (string)$u['nome'], 'em' => pv_agora(),
+                $d['zapsign'][$chave] = ['token' => (string)$res['token'], 'status' => (string)($res['status'] ?? 'pending'), 'doc' => $qual, 'pacote' => $pk, 'comprador' => $cid ?: null, 'por' => (string)$u['nome'], 'em' => pv_agora(),
                     'signers' => array_map(fn($s) => ['nome' => (string)($s['name'] ?? ''), 'status' => (string)($s['status'] ?? ''), 'link' => (string)($s['sign_url'] ?? '')], (array)($res['signers'] ?? []))];
                 pv_gravar($proc, (int)($in['rev'] ?? 0), $d, $u);
                 pv_hist($id, 'assinatura', "Enviou para assinatura na ZapSign: $rot ($nomes)", $u);
@@ -199,6 +215,15 @@ try {
                     $GLOBALS['PV_TESTE'] = true;                 // o arquivo vem da ZapSign, não de um upload do navegador
                     try { pv_guardar_upload($id, $doProc ? null : $cid, $qual, ['error' => UPLOAD_ERR_OK, 'size' => strlen($bytes), 'tmp_name' => $tmp, 'name' => $qual . '-assinado.pdf'], 'ZapSign', 'ok'); }
                     finally { unset($GLOBALS['PV_TESTE']); @unlink($tmp); }
+                    // pacote: o mesmo arquivo assinado vale como pré-análise de cada comprador incluído e como ficha de visita
+                    $extra = []; foreach ((array)($reg['pacote']['pre'] ?? []) as $pc) $extra[] = [(int)$pc, 'pre_analise'];
+                    if (!empty($reg['pacote']['ficha'])) $extra[] = [null, 'ficha_visita'];
+                    foreach ($qual === 'proposta' ? $extra : [] as [$pc, $tp]) {
+                        $tmp = tempnam(sys_get_temp_dir(), 'pvz'); file_put_contents($tmp, $bytes); $GLOBALS['PV_TESTE'] = true;
+                        try { pv_guardar_upload($id, $pc, $tp, ['error' => UPLOAD_ERR_OK, 'size' => strlen($bytes), 'tmp_name' => $tmp, 'name' => $tp . '-assinado-com-a-proposta.pdf'], 'ZapSign', 'ok'); }
+                        catch (Throwable $e) { error_log('processo-venda/pacote: ' . $e->getMessage()); }
+                        finally { unset($GLOBALS['PV_TESTE']); @unlink($tmp); }
+                    }
                     $reg['guardado'] = pv_agora();
                     pv_hist($id, 'assinatura', 'Documento assinado recebido da ZapSign: ' . $qual, $u);
                 }
@@ -249,7 +274,7 @@ try {
             if ($proc['status'] !== 'aberto') pv_json(['ok' => false, 'erro' => 'A resposta do construtor para esta versão já foi registrada (' . pv_status_rotulo($proc['status']) . ').'], 409);
             if ($resp === 'aceita' && empty($in['ciente'])) {
                 $cmp = pv_compradores($id); $dcs = pv_documentos($id);
-                $blq = array_values(array_filter(Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $cmp), pv_docs_tipos($dcs), pv_docs_sem_conferir($dcs)), fn($c) => $c['nivel'] === 'bloqueia'));
+                $blq = array_values(array_filter(Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp'], 'concluido' => !empty($c['concluido_em'])], $cmp), pv_docs_tipos($dcs), pv_docs_sem_conferir($dcs)), fn($c) => $c['nivel'] === 'bloqueia'));
                 if ($blq) pv_json(['ok' => false, 'confirmar' => true, 'erro' => 'A proposta ainda tem ' . count($blq) . ' pendência' . (count($blq) > 1 ? 's' : '') . ' que bloqueia' . (count($blq) > 1 ? 'm' : '') . ' a assinatura: ' . implode(' ', array_map(fn($c) => $c['msg'], array_slice($blq, 0, 3)))], 409);
             }
             if ($resp === 'recusada' && $obs === '') pv_json(['ok' => false, 'erro' => 'Escreva o motivo da recusa.'], 400);

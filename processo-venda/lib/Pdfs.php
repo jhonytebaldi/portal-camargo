@@ -16,15 +16,20 @@ final class Pdfs
     private const CINZA = [0.93, 0.93, 0.95];
     /** Cor de fundo de cada documento (tons claros, que imprimem bem em preto e branco). */
     public const CORES = ['proposta' => [0.84, 0.90, 0.98], 'pre_analise' => [0.84, 0.94, 0.85], 'protocolo' => [0.91, 0.86, 0.97], 'capa' => [1.00, 0.95, 0.55],
-                          'termo_ir' => [0.99, 0.83, 0.64], 'termo_quitacao' => [0.86, 0.86, 0.88]];   // azul, verde, lilás, amarelo, laranja, cinza: uma cor por documento, sem vermelho e sem dois tons parecidos (Jhony)
+                          'termo_ir' => [0.99, 0.83, 0.64], 'termo_quitacao' => [0.86, 0.86, 0.88], 'ficha_visita' => [0.98, 0.84, 0.92]];   // azul, verde, lilás, amarelo, laranja, cinza: uma cor por documento, sem vermelho e sem dois tons parecidos (Jhony)
     /** '' = tudo cinza (como era) · 'A' = faixa colorida no título · 'B' = etiquetas e cabeçalhos de tabela coloridos · 'C' = os dois */
     public static string $tema = 'C';
     private static string $doc = '';
     private static function corAreas(): array { return in_array(self::$tema, ['B', 'C'], true) && isset(self::CORES[self::$doc]) ? self::CORES[self::$doc] : self::CINZA; }
 
+    /** quando preenchido, os documentos são desenhados um atrás do outro no mesmo PDF (pacote para uma assinatura só) */
+    private static ?Pdf $alvo = null;
+    private static bool $alvoUsado = false;
+
     private static function novo(): Pdf
     {
-        $p = new Pdf();
+        if (self::$alvo) { $p = self::$alvo; if (self::$alvoUsado) $p->novaPagina(); self::$alvoUsado = true; }
+        else $p = new Pdf();
         $p->margemEsq = 42.5; $p->margemDir = 42.5; $p->margemTopo = 34; $p->margemBase = 48;
         $p->setY($p->margemTopo);
         return $p;
@@ -178,7 +183,7 @@ final class Pdfs
                     self::linhaForm($p, [['CNPJ:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1], ['Representante:', mb_strtoupper((string)($r['J3'] ?? '')), 1.4], ['CPF:', Roteiro::fmtDoc((string)($r['J4'] ?? '')), 0.9]], $x, $w);
                     self::linhaForm($p, [['E-mail:', (string)($r['C14'] ?? ''), 1.6], ['Celular:', Roteiro::fmtFone((string)($r['C13'] ?? '')), 1]], $x, $w);
                 } else {
-                    self::linhaForm($p, [['CPF:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1], [(($r['C4'] ?? '') === 'cnh' ? 'CNH:' : 'RG:'), (string)($r['C4_num'] ?? ''), 1], ['Nacionalidade:', mb_strtoupper(($r['C5'] ?? '') === 'outra' ? (string)($r['C5_qual'] ?? '') : 'Brasileira'), 1.1]], $x, $w);
+                    self::linhaForm($p, [['CPF:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1], ['Nacionalidade:', mb_strtoupper(($r['C5'] ?? '') === 'outra' ? (string)($r['C5_qual'] ?? '') : 'Brasileira'), 1.1]], $x, $w);
                     self::linhaForm($p, [['Profissão:', mb_strtoupper((string)($r['C10'] ?? '')), 1.3], ['Renda bruta:', Roteiro::brl($r['C12'] ?? ''), 0.9], ['Celular:', Roteiro::fmtFone((string)($r['C13'] ?? '')), 0.9]], $x, $w);
                     self::linhaForm($p, [['E-mail:', (string)($r['C14'] ?? ''), 1.6], ['Nascimento:', Roteiro::dataBr((string)($r['C3'] ?? '')), 0.8]], $x, $w);
                     self::linhaForm($p, [['Estado civil:', mb_strtoupper(self::rot('C6', $r['C6'] ?? '')), 1], ['Regime:', mb_strtoupper(($r['C6'] ?? '') === 'casado' ? self::rot('C7', $r['C7'] ?? '') : ''), 1.5]], $x, $w);
@@ -240,7 +245,7 @@ final class Pdfs
         $ass[] = ['Vendedor: ' . (string)($v['nome'] ?? ''), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($v['cnpj'] ?? ''))];
         $ass[] = ['Corretor: ' . (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? ''), 'CRECI'];
         self::assinaturas($p, $ass);
-        return $p->bytes();
+        return self::$alvo ? '' : $p->bytes();
     }
 
     /* --------------------------------------------------------- pré-análise */
@@ -292,7 +297,55 @@ final class Pdfs
         $p->espaco(4); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 9, 'D');
         $ass = [['Comprador(a): ' . $nome, 'CPF ' . Roteiro::fmtDoc((string)($r['C1'] ?? ''))], ['Corretor: ' . (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? ''), 'CRECI']];
         self::assinaturas($p, $ass);
-        return $p->bytes();
+        return self::$alvo ? '' : $p->bytes();
+    }
+
+    /* ------------------------------------------------------ ficha de visita */
+    public static function fichaVisita(array $proc, array $comps): string
+    {
+        self::$doc = 'ficha_visita';
+        $d = $proc['dados']; $p = self::novo(); $vis = Roteiro::visitas($d);
+        $corretor = (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '');
+        self::cabecalho($p, 'FICHA DE VISITA', 'Processo nº ' . $proc['id'], !$vis);
+        foreach ($comps as $i => $c) {
+            $r = $c['resp']; $pj = strlen((string)($r['C1'] ?? '')) === 14;
+            self::bloco($p, count($comps) > 1 ? 'VISITANTE ' . ($i + 1) : 'VISITANTE', function ($x, $w) use ($p, $r, $c, $pj) {
+                self::linhaForm($p, [['Nome:', mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])), 1.8], [$pj ? 'CNPJ:' : 'CPF:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1]], $x, $w);
+                self::linhaForm($p, [['E-mail:', (string)($r['C14'] ?? ''), 1.8], ['Celular:', Roteiro::fmtFone((string)($r['C13'] ?? $c['celular'] ?? '')), 1]], $x, $w);
+            }, 2);
+        }
+        self::linhaForm($p, [['Corretor(a) que acompanhou:', mb_strtoupper($corretor), 1.6], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
+        $p->espaco(8);
+        $p->linha('IMÓVEIS VISITADOS', self::B, 9); $p->espaco(2);
+        $linhas = array_map(fn($v) => [(string)($v['cod'] ?? ''), mb_strtoupper((string)($v['desc'] ?? '')), Roteiro::dataBr((string)($v['data'] ?? ''))], $vis);
+        self::tabela($p, [['CÓD.', 0.6, 'C'], ['IMÓVEL', 4.2, 'E'], ['DATA DA VISITA', 1.1, 'C']], $linhas ?: [['', '', '']]);
+        $p->espaco(10);
+        $pl = count($comps) > 1;
+        self::par($p, ($pl ? 'Declaramos que visitamos' : 'Declaro que visitei') . ' o(s) imóvel(is) relacionado(s) acima por intermédio da IMOBILIÁRIA CAMARGO – CRECI 4996 J, inscrita no CNPJ 28.987.418/0001-53, acompanhado(a)(s) pelo(a) corretor(a) ' . mb_strtoupper($corretor) . ', que apresentou o(s) imóvel(is) e prestou as informações sobre ele(s).', 9.5);
+        self::par($p, ($pl ? 'Estamos cientes' : 'Estou ciente') . ' de que, vindo a adquirir qualquer dos imóveis visitados, a negociação será feita por intermédio da Imobiliária Camargo, a quem são devidos os honorários de corretagem pela aproximação das partes, nos termos dos arts. 725 e 727 do Código Civil.', 9.5);
+        $conf = array_filter(array_map(fn($c) => ($c['resp']['X_visita'] ?? '') === 'sim' ? Roteiro::nomeComprador($c['resp'], (string)$c['nome']) . (!empty($c['resp']['X_visita_em']) ? ' em ' . date('d/m/Y H:i', strtotime((string)$c['resp']['X_visita_em'])) : '') : null, $comps));
+        if ($conf) $p->linha('Visita confirmada no portal por: ' . implode('; ', $conf) . '.', self::N, 7.5);
+        $p->espaco(4); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 9, 'D');
+        $ass = [];
+        foreach ($comps as $c) $ass[] = ['Visitante: ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($c['resp']['C1'] ?? ''))];
+        $ass[] = ['Corretor: ' . $corretor, 'CRECI'];
+        self::assinaturas($p, $ass);
+        return self::$alvo ? '' : $p->bytes();
+    }
+
+    /**
+     * Um PDF só com a proposta, a pré-análise dos compradores em $preIds e a ficha de visita:
+     * é o que vai para a ZapSign, para o cliente assinar tudo de uma vez.
+     */
+    public static function pacote(array $proc, array $comps, array $preIds, bool $comFicha, bool $rascunho): string
+    {
+        self::$alvo = new Pdf(); self::$alvoUsado = false;
+        try {
+            self::proposta($proc, $comps, $rascunho);
+            foreach ($comps as $c) if (in_array((int)$c['id'], $preIds, true)) self::preAnalise($proc, $c);
+            if ($comFicha) self::fichaVisita($proc, $comps);
+            return self::$alvo->bytes();
+        } finally { self::$alvo = null; self::$alvoUsado = false; }
     }
 
     /* ----------------------------------------------------------- protocolo */
@@ -325,6 +378,7 @@ final class Pdfs
         $valor = ($R['comissao_pct'] ?? '') !== '' && ($R['comissao_base'] ?? '') !== '' ? Roteiro::brl((float)$R['comissao_pct'] / 100 * (float)$R['comissao_base']) : '';
         self::linhaForm($p, [['Comissão:', $pct, 1.2], ['Valor:', $valor, 0.8]], $x, $w, $a, $t);
         self::linhaForm($p, [['Forma de recebimento:', (Roteiro::RECEBIMENTO[$R['recebimento'] ?? ''] ?? '') . (($R['recebimento'] ?? '') === 'outro' ? ': ' . ($R['recebimento_outro'] ?? '') : ''), 1]], $x, $w, $a, $t);
+        self::linhaForm($p, [['Correção das parcelas:', Roteiro::correcaoTexto($R), 1]], $x, $w, $a, $t);
         $eq = (array)($d['A7'] ?? []);
         self::linhaForm($p, [['Corretor:', (string)($eq['corretor1']['nome'] ?? ''), 1], ['Captador:', (string)($eq['captador']['nome'] ?? ''), 1]], $x, $w, $a, $t);
         $ec = (string)($R['entrega_contrato'] ?? ''); $dt = $ec !== '' ? DateTime::createFromFormat('Y-m-d\TH:i', $ec) : null;
@@ -333,7 +387,7 @@ final class Pdfs
         $p->espaco(4);
         self::par($p, 'Este é o horário em que o contrato será enviado por e-mail. Programar uns 30 minutos antes da ASSINATURA no cartório.', 8.5);
         self::assinaturas($p, [['CAPTADOR', (string)($eq['captador']['nome'] ?? '')], ['CORRETOR', (string)($eq['corretor1']['nome'] ?? '')], ['COORDENADOR', (string)($eq['coordenador']['nome'] ?? '')]], 3);
-        return $p->bytes();
+        return self::$alvo ? '' : $p->bytes();
     }
 
     /* -------------------------------------------------------------- termos */
@@ -345,7 +399,7 @@ final class Pdfs
         foreach ($paragrafos as $par) { $p->paragrafo($par, 11.5, 1.6); $p->espaco(12); }
         $p->espaco(6); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 11.5); $p->espaco(8); $p->linha('Sem mais,', self::N, 11.5);
         self::assinaturas($p, [['NOME: ' . $nome, 'CPF: ' . $cpf]], 1);
-        return $p->bytes();
+        return self::$alvo ? '' : $p->bytes();
     }
 
     public static function termoQuitacao(array $proc, array $c): string
@@ -353,7 +407,7 @@ final class Pdfs
         self::$doc = 'termo_quitacao';
         $r = $c['resp']; $nome = mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])); $cpf = Roteiro::fmtDoc((string)($r['C1'] ?? ''));
         return self::termo('TERMO DE QUITAÇÃO DE RESTRIÇÃO', [[
-            ['Eu, ', false], [$nome, true], [', devidamente inscrito(a) no CPF sob nº ', false], [$cpf, true], [', ' . (($r['C4'] ?? '') === 'cnh' ? 'CNH' : 'RG') . ' nº ', false], [(string)($r['C4_num'] ?? '____________'), true],
+            ['Eu, ', false], [$nome, true], [', devidamente inscrito(a) no CPF sob nº ', false], [$cpf, true],
             [', declaro para os devidos fins que me comprometo a quitar todas as restrições atuais constantes em meu nome, nos órgãos SPC e SERASA, em até 30 dias da assinatura do Contrato de Compra e Venda, para estar de acordo com o financiamento habitacional referente ao contrato de compra e venda de imóvel.', false],
         ]], $nome, $cpf);
     }
@@ -422,6 +476,6 @@ final class Pdfs
         self::tabela($p, $cols, $linhas, 8, 13.8);
         $p->espaco(6); $p->linha('X = arquivo recebido no portal.   — = não se aplica a este comprador.   Gerado em ' . date('d/m/Y H:i') . '.', self::N, 7.5);
         self::assinaturas($p, [['COORDENADOR', ''], ['RECEPÇÃO', ''], ['QUALIDADE', ''], ['PROCESSOS', '']], 4);
-        return $p->bytes();
+        return self::$alvo ? '' : $p->bytes();
     }
 }

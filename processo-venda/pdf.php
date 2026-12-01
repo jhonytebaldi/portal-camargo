@@ -15,8 +15,14 @@ $docs = pv_documentos((int)$proc['id']);
 try {
     switch ($doc) {
         case 'proposta':
-            $conf = Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp']], $comps), pv_docs_tipos($docs), pv_docs_sem_conferir($docs));
+            $conf = Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp'], 'concluido' => !empty($c['concluido_em'])], $comps), pv_docs_tipos($docs), pv_docs_sem_conferir($docs));
             $bytes = Pdfs::proposta($proc, $comps, !Roteiro::liberado($conf)); $nome = 'Proposta'; break;
+        case 'pacote':                                  // exatamente o que vai para a ZapSign: proposta + pré-análises + ficha de visita
+            $conf = Roteiro::conferencias($proc, $proc['dados'], array_map(fn($c) => ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'resp' => $c['resp'], 'concluido' => !empty($c['concluido_em'])], $comps), pv_docs_tipos($docs), pv_docs_sem_conferir($docs));
+            $pk = pv_pacote($proc, $comps, $docs);
+            $bytes = Pdfs::pacote($proc, $comps, $pk['pre'], $pk['ficha'], !Roteiro::liberado($conf)); $nome = 'Proposta e anexos para assinatura'; break;
+        case 'ficha_visita':
+            $bytes = Pdfs::fichaVisita($proc, $comps); $nome = 'Ficha de visita'; break;
         case 'protocolo':
             $bytes = Pdfs::protocolo($proc, $comps, (bool)Roteiro::pendenciasProtocolo($proc['dados'])); $nome = 'Protocolo de contrato'; break;
         case 'capa':

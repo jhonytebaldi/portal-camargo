@@ -33,6 +33,9 @@ final class Roteiro
     public const PISOS = ['retificado' => 'Retificado', 'porcelanato' => 'Porcelanato', 'laminado' => 'Laminado'];
     public const REBAIXO = ['nao' => 'Não tem', 'inferior' => 'Piso inferior', 'banheiro' => 'Banheiro', 'todos' => 'Todos os ambientes'];
     public const RECEBIMENTO = ['conforme' => 'Tudo conforme entrar', 'intercalado_imob' => 'Intercalado (primeira da imobiliária)', 'intercalado_constr' => 'Intercalado (primeira do construtor)', 'financiamento' => 'No financiamento', 'outro' => 'Outro'];
+    /** Correção das parcelas até a entrega (protocolo). Os contratos-padrão trazem "sem correção" ou CUB/SINDUSCON; os demais índices aparecem em minutas de construtor. */
+    public const CORRECAO = ['sem' => 'Sem correção', 'cub' => 'CUB (SINDUSCON)', 'incc' => 'INCC', 'ipca' => 'IPCA', 'igpm' => 'IGP-M', 'outro' => 'Outro'];
+    public const CUB_PCT = ['25' => '25%', '50' => '50%', '75' => '75%', '100' => '100%', 'outro' => 'Outro'];
     public const ACEITE = ['aceita' => 'Aceita', 'recusada' => 'Recusada', 'contraproposta' => 'Contraproposta'];
 
     /* ------------------------------------------------------------------
@@ -48,7 +51,7 @@ final class Roteiro
     public static function perguntas(): array
     {
         $pf = ['_pj' => [false]];
-        $fin = ['_pj' => [false], '_pag' => ['financiamento']];
+        $fin = ['_pj' => [false], '_pre' => [true]];   // pré-análise: só financiamento, e só enquanto o corretor não a dispensou (X_sem_pre)
         $parcela = [['id' => 'parcela', 'rotulo' => 'Valor da parcela', 'tipo' => 'dinheiro'], ['id' => 'faltam', 'rotulo' => 'Parcelas que faltam', 'tipo' => 'numero']];
         $op = fn(array $m) => array_map(fn($k, $v) => [$k, $v], array_keys($m), $m);
         return [
@@ -59,8 +62,6 @@ final class Roteiro
             ['id' => 'J3', 'bloco' => 'pessoal', 'tipo' => 'nome', 'titulo' => 'Quem assina pela empresa?', 'ajuda' => 'Nome completo do sócio ou representante que vai assinar.', 'obrig' => true, 'se' => ['_pj' => [true]]],
             ['id' => 'J4', 'bloco' => 'pessoal', 'tipo' => 'doc', 'so' => 'cpf', 'titulo' => 'Qual é o CPF de quem assina?', 'obrig' => true, 'se' => ['_pj' => [true]]],
             ['id' => 'C3', 'bloco' => 'pessoal', 'tipo' => 'data', 'titulo' => 'Qual é a sua data de nascimento?', 'obrig' => true, 'se' => $pf],
-            ['id' => 'C4', 'bloco' => 'pessoal', 'tipo' => 'escolha', 'titulo' => 'Qual documento você vai usar?', 'ajuda' => 'Pode ser qualquer um dos dois, desde que esteja legível e dentro da validade.', 'opcoes' => [['rg', 'RG'], ['cnh', 'CNH']], 'obrig' => true, 'se' => $pf,
-                'sempre' => [['id' => 'num', 'rotulo' => 'Número do documento', 'tipo' => 'texto']]],
             ['id' => 'C5', 'bloco' => 'pessoal', 'tipo' => 'escolha', 'titulo' => 'Qual é a sua nacionalidade?', 'opcoes' => [['brasileira', 'Brasileira'], ['outra', 'Outra']], 'padrao' => 'brasileira', 'obrig' => true, 'se' => $pf,
                 'quando' => ['outra' => [['id' => 'qual', 'rotulo' => 'Qual?', 'tipo' => 'texto']]]],
             ['id' => 'C6', 'bloco' => 'pessoal', 'tipo' => 'escolha', 'titulo' => 'Qual é o seu estado civil?', 'ajuda' => 'Responda como está no cartório hoje. Se mora junto sem papel, marque Solteiro(a) e avise o corretor.', 'opcoes' => $op(self::ESTADO_CIVIL), 'obrig' => true, 'se' => $pf],
@@ -108,7 +109,8 @@ final class Roteiro
     /** Contexto usado nas condições: tipo de pagamento do processo + pessoa jurídica (pelo C1). */
     public static function contexto(array $proc, array $resp): array
     {
-        return ['_pag' => (string)($proc['pagamento'] ?? ''), '_pj' => strlen(self::digitos((string)($resp['C1'] ?? ''))) === 14];
+        $pag = (string)($proc['pagamento'] ?? '');
+        return ['_pag' => $pag, '_pj' => strlen(self::digitos((string)($resp['C1'] ?? ''))) === 14, '_pre' => $pag === 'financiamento' && ($resp['X_sem_pre'] ?? '') !== 'sim'];
     }
 
     public static function visivel(array $q, array $resp, array $ctx): bool
@@ -151,6 +153,19 @@ final class Roteiro
         }
         if ($q['tipo'] === 'cep') foreach (['rua', 'numero', 'bairro', 'cidade', 'uf'] as $k) if (trim((string)($resp[$q['id'] . '_' . $k] ?? '')) === '') return false;
         return true;
+    }
+
+    /** [respondidas, total] só de um bloco (pessoal | analise) */
+    public static function progressoBloco(array $proc, array $resp, string $bloco): array
+    {
+        $vis = array_values(array_filter(self::visiveis($proc, $resp), fn($q) => $q['bloco'] === $bloco));
+        return [count(array_filter($vis, fn($q) => self::respondida($q, $resp))), count($vis)];
+    }
+
+    /** Imóveis visitados informados pelo corretor (ficha de visita): só as linhas com algo preenchido. */
+    public static function visitas(array $dados): array
+    {
+        return array_values(array_filter((array)($dados['visitas'] ?? []), fn($v) => is_array($v) && (trim((string)($v['cod'] ?? '')) !== '' || trim((string)($v['desc'] ?? '')) !== '')));
     }
 
     /** [respondidas, total] das perguntas visíveis */
@@ -295,11 +310,11 @@ final class Roteiro
             // A DEFINIR com a equipe: documentos de comprador pessoa jurídica
             $add('pj_contrato', 'Contrato social (última alteração)');
             $add('pj_cnpj', 'Cartão do CNPJ');
-            $add('rg_cnh', 'RG e CPF, ou CNH, de quem assina pela empresa', 'Frente e verso, bem legível.');
+            $add('rg_cnh', 'Documento com foto de quem assina pela empresa (RG e CPF, ou CNH)', 'Frente e verso, bem legível.');
             $add('residencia', 'Comprovante de endereço da empresa');
             return $d;
         }
-        $add('rg_cnh', ($resp['C4'] ?? '') === 'cnh' ? 'CNH' : 'RG e CPF', 'Frente e verso, bem legível. Pode ser foto.');
+        $add('rg_cnh', 'Documento com foto (RG e CPF, ou CNH)', 'Frente e verso, bem legível. Pode ser foto.');
         switch ($resp['C6'] ?? '') {
             case 'solteiro': $add('certidao', 'Certidão de nascimento'); break;
             case 'casado': $add('certidao', 'Certidão de casamento'); break;
@@ -328,7 +343,7 @@ final class Roteiro
             if (($resp['P13_quitou'] ?? '') === 'sim') $add('quitacao', 'Comprovante de quitação da restrição (SPC/Serasa)', 'A carta ou o comprovante de pagamento da dívida.');
             else $add('termo_quitacao', 'Termo de quitação de restrição', 'O portal monta o termo; você só assina.', true, 'termo_quitacao');
         }
-        $add('pre_analise', 'Pré-análise assinada', 'O portal monta com as suas respostas; você só assina.', true, 'pre_analise');
+        if ($ctx['_pre']) $add('pre_analise', 'Pré-análise assinada', 'O portal monta com as suas respostas; você assina junto com a proposta.', true, 'pre_analise');
         return $d;
     }
 
@@ -346,7 +361,7 @@ final class Roteiro
             $add('aprovacao', 'Aprovação de crédito', 'O e-mail ou a carta de aprovação.', true, '', true);
         }
         $add('arras', 'Comprovante do arras (sinal)');
-        $add('ficha_visita', 'Ficha de visita assinada');
+        $add('ficha_visita', 'Ficha de visita assinada', 'O portal monta com os imóveis visitados; vai para assinatura junto com a proposta, ou imprima, assine e suba aqui.', true, 'ficha_visita');
         $add('posicao', 'Posição e andar da unidade, assinado');
         $add('reserva', 'Print da reserva da unidade');
         $add('projeto', 'Projeto arquitetônico da obra');
@@ -439,12 +454,26 @@ final class Roteiro
         $vistos = [];
         foreach ($compradores as $cp) {
             $r = $cp['resp']; $nome = self::nomeComprador($r, (string)$cp['nome']);
-            [$ok, $tot] = self::progresso($proc, $r);
-            if ($ok < $tot) $add('incompleto_' . $cp['id'], 'bloqueia', "$nome ainda não terminou de responder ($ok de $tot).");
+            [$ok, $tot] = self::progresso($proc, $r); [$okP, $totP] = self::progressoBloco($proc, $r, 'pessoal');
+            if ($okP < $totP) $add('incompleto_' . $cp['id'], 'bloqueia', "$nome ainda não terminou de responder ($ok de $tot).");
+            elseif ($ok < $tot) $add('sem_pre_' . $cp['id'], 'avisa', "$nome ainda não terminou a pré-análise ($ok de $tot respostas). Peça para concluir pelo link. Se o cliente se negou a passar esses dados, justifique: a proposta segue sem a pré-análise dele e as perguntas saem do roteiro.");
+            elseif ($fin && ($r['X_sem_pre'] ?? '') === 'sim') $add('sem_pre_' . $cp['id'], 'avisa', "A proposta segue sem a pré-análise de $nome. Para as perguntas voltarem ao roteiro dele, apague a justificativa.");
             $doc = (string)($r['C1'] ?? '');
             if ($doc !== '' && isset($vistos[$doc])) $add('cpf_rep', 'bloqueia', "O mesmo CPF/CNPJ está em dois compradores ($nome e {$vistos[$doc]}).");
             if ($doc !== '') $vistos[$doc] = $nome;
-            if (empty(($dados['V11'] ?? [])[$cp['id']]) && $ok === $tot) $add('conferir_' . $cp['id'], 'bloqueia', "Confira os dados de $nome e marque \"Está certo\".");
+            if ($ok === $tot && isset($cp['concluido']) && !$cp['concluido']) $add('concluir_' . $cp['id'], 'bloqueia', "$nome respondeu tudo, mas falta confirmar as declarações da última tela do roteiro. Peça para abrir o link de novo, ou use \"preencher pelo cliente\".");
+            elseif (empty(($dados['V11'] ?? [])[$cp['id']]) && $ok === $tot) $add('conferir_' . $cp['id'], 'bloqueia', "Confira os dados de $nome e marque \"Está certo\".");
+            if (!in_array('rg_cnh', $docs[$cp['id']] ?? [], true)) $add('doc_id_' . $cp['id'], 'bloqueia', "Falta o documento com foto de $nome (RG e CPF, ou CNH). O cliente envia pelo link, ou suba na aba Documentos.");
+        }
+        // ficha de visita: assinada à mão (arquivo na aba Documentos), já enviada à parte para assinatura, ou montada aqui para ir junto com a proposta
+        $zf = $dados['zapsign']['ficha_visita_0'] ?? null;
+        if (!in_array('ficha_visita', $docs[0] ?? [], true) && !(is_array($zf) && ($zf['status'] ?? '') !== 'refused')) {
+            $vis = self::visitas($dados);
+            if (!$vis) $add('ficha_visita', 'bloqueia', 'Falta a ficha de visita: informe na aba Proposta o imóvel que o cliente visitou (a ficha é assinada junto com a proposta), ou suba a ficha assinada à mão na aba Documentos.');
+            else foreach ($vis as $v) {
+                if (trim((string)($v['desc'] ?? '')) === '' || (string)($v['data'] ?? '') === '') { $add('ficha_visita', 'bloqueia', 'Ficha de visita: cada imóvel visitado precisa da descrição e da data da visita.'); break; }
+                if ((string)$v['data'] > date('Y-m-d')) { $add('ficha_visita', 'bloqueia', 'Ficha de visita: há visita com data no futuro (' . self::dataBr((string)$v['data']) . ').'); break; }
+            }
         }
         if (!$compradores) $add('sem_comprador', 'bloqueia', 'O processo não tem comprador.');
 
@@ -502,12 +531,24 @@ final class Roteiro
                   'cod' => 'COD definitivo da unidade no Robust', 'entrega_contrato' => 'Data e hora da entrega do contrato'];
         foreach ($obrig as $k => $rot) if (trim((string)($R[$k] ?? '')) === '') $f[] = $rot;
         if (!isset($R['quartos']) || $R['quartos'] === '') $f[] = 'Cômodos';
+        if (!isset(self::CORRECAO[$R['correcao'] ?? ''])) $f[] = 'Tipo de correção das parcelas';
+        elseif ($R['correcao'] === 'cub' && ($R['cub_op'] ?? '100') === 'outro' && (float)($R['cub_outro'] ?? 0) <= 0) $f[] = 'Percentual do CUB';
+        elseif ($R['correcao'] === 'outro' && trim((string)($R['correcao_outro'] ?? '')) === '') $f[] = 'Qual é a correção';
         return $f;
     }
 
     /* ------------------------------------------------------------------
        utilitários
        ------------------------------------------------------------------ */
+    /** "CUB (SINDUSCON) — 100%", "Sem correção"… para o protocolo e o e-mail ao jurídico. */
+    public static function correcaoTexto(array $R): string
+    {
+        $c = (string)($R['correcao'] ?? ''); if (!isset(self::CORRECAO[$c])) return '';
+        if ($c === 'cub') { $op = (string)($R['cub_op'] ?? '100'); $pct = $op === 'outro' ? rtrim(rtrim(number_format((float)($R['cub_outro'] ?? 0), 2, ',', '.'), '0'), ',') : $op; return self::CORRECAO[$c] . ' — ' . $pct . '% do CUB'; }
+        if ($c === 'outro') return 'Outro: ' . trim((string)($R['correcao_outro'] ?? ''));
+        return self::CORRECAO[$c];
+    }
+
     public static function digitos(string $s): string { return preg_replace('/\D+/', '', $s) ?? ''; }
 
     /** "3.500,00", "3500", "R$ 3.500" → 3500.0 ; null se não for número */

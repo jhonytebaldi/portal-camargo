@@ -505,6 +505,26 @@ function pv_resumo_comprador(array $proc, array $c, array $docsDoComprador, bool
 }
 
 /** Registro do envio da proposta ATUAL para assinatura (null se não foi enviada ou se o signatário recusou). */
+/**
+ * O que vai junto com a proposta num envio só para assinatura: a pré-análise de quem já respondeu tudo
+ * e ainda não a assinou, e a ficha de visita (se há imóvel visitado e ela ainda não foi assinada).
+ * Devolve ['pre' => [ids de comprador], 'ficha' => bool].
+ */
+function pv_pacote(array $proc, array $comps, array $docs): array
+{
+    $z = (array)($proc['dados']['zapsign'] ?? []);
+    $ativo = fn(string $k) => isset($z[$k]) && ($z[$k]['status'] ?? '') !== 'refused';
+    $pre = [];
+    foreach ($comps as $c) {
+        $cid = (int)$c['id'];
+        if (!Roteiro::contexto($proc, $c['resp'])['_pre']) continue;
+        [$ok, $tot] = Roteiro::progresso($proc, $c['resp']);
+        if ($ok < $tot || !empty(pv_docs_validos($docs[$cid] ?? [])['pre_analise']) || $ativo('pre_analise_' . $cid)) continue;
+        $pre[] = $cid;
+    }
+    $ficha = (bool)Roteiro::visitas($proc['dados']) && empty(pv_docs_validos($docs[0] ?? [])['ficha_visita']) && !$ativo('ficha_visita_0');
+    return ['pre' => $pre, 'ficha' => $ficha];
+}
 function pv_proposta_enviada(array $proc): ?array
 {
     $z = $proc['dados']['zapsign']['proposta_v' . (int)$proc['versao']] ?? null;

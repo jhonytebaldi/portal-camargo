@@ -84,6 +84,88 @@
     return raiz;
   }
 
+
+  /* ---------------- guia: o próximo passo, da abertura até a proposta assinada ---------------- */
+  const PASSOS = ['Dados do cliente', 'Documentos', 'Ficha de visita', 'Proposta', 'Assinatura'];
+  const CAMPO = {total: '[data-k="V4"]', soma: '#pv-parc', vendedor: '[data-k="V1.nome"]', imovel: '[data-k="A1"]', arras: '[data-k="V7"]', cartao: '[data-k="V7_cartao_x"]', sinal_maior: '[data-k="V7"]',
+    doc_valor: '[data-k="V5_valor"]', doc_maior: '[data-k="V5_valor"]', sem_venc: '#pv-parc', linha_zero: '#pv-parc', venc: '#pv-parc', vendedor_doc: '[data-k="V1.cnpj"]'};
+  const linkEnviado = id => { try { return localStorage.getItem('pv-link-' + id) === '1'; } catch (x) { return false; } };
+  const listaPacote = () => { const pk = E.pacote || {pre: [], ficha: false}; return 'proposta' + (pk.pre.length ? ', pré-análise de ' + pk.pre.join(' e ') : '') + (pk.ficha ? ' e ficha de visita' : ''); };
+  /** tudo que falta até a proposta poder ir para assinatura, na ordem em que o corretor resolve. espera = depende do cliente */
+  function pendencias() {
+    const out = [], abertas = E.conferencias.filter(c => c.nivel === 'bloqueia' || !c.justificativa);
+    const tem = ch => abertas.find(x => x.chave === ch);
+    const add = (p, tit, txt, rot, alvo, espera) => out.push({p, tit, txt, rot, alvo, espera: !!espera});
+    for (const c of E.compradores) {
+      const cartao = {aba: 'compradores', sel: '.pv-comp[data-c="' + c.id + '"]'};
+      if (tem('incompleto_' + c.id) && !c.comecou && !linkEnviado(c.id)) add(0, 'Envie o link para ' + c.nome, 'O cliente preenche os dados e manda os documentos pelo celular. Mostre o QR code ou envie o link pelo WhatsApp.', 'Ver o QR code e o link', cartao);
+      else if (tem('incompleto_' + c.id)) add(0, c.nome + (c.comecou ? ' está respondendo' : ' ainda não abriu o link'), c.comecou ? c.ok + ' de ' + c.total + ' respostas até agora. Esta tela atualiza sozinha.' : 'O link já foi enviado. Se demorar, reenvie pelo WhatsApp ou preencha com o cliente.', c.comecou ? 'Acompanhar as respostas' : 'Ver o QR code e o link', cartao, true);
+      else if (tem('sem_pre_' + c.id)) add(0, c.nome + ' não terminou a pré-análise', 'Peça para concluir pelo link. Se o cliente se negou a passar esses dados, escreva a justificativa: a proposta segue sem a pré-análise dele.', 'Justificar a falta da pré-análise', {aba: 'proposta', sel: '[data-just="sem_pre_' + c.id + '"]', foco: true}, true);
+      if (tem('concluir_' + c.id)) add(0, 'Falta ' + c.nome + ' concluir o roteiro', 'Respondeu tudo, mas não confirmou as declarações da última tela. Peça para abrir o link de novo, ou conclua com ele em "preencher pelo cliente".', 'Abrir o comprador', cartao, true);
+      if (tem('conferir_' + c.id)) add(0, 'Confira as respostas de ' + c.nome, 'Leia com o cliente e marque "Está certo". Se houver erro, use "Corrigir".', 'Conferir as respostas', Object.assign({abrir: true}, cartao));
+    }
+    for (const c of E.compradores) if (tem('doc_id_' + c.id)) add(1, 'Falta o documento com foto de ' + c.nome, 'RG e CPF, ou CNH. O cliente envia pelo link; se o documento estiver com você, suba aqui.', 'Enviar o documento', {aba: 'documentos', sel: '[data-docs="' + c.id + '"]'}, !c.concluido);
+    const pend = pendentes().length;
+    if (pend) add(1, 'Confira ' + (pend > 1 ? pend + ' arquivos enviados' : 'o arquivo enviado'), 'Veja cada um grande na tela e confirme se está legível e no item certo.', 'Conferir agora', {visor: true});
+    if (tem('ficha_visita')) add(2, 'Ficha de visita', tem('ficha_visita').msg, 'Informar o imóvel visitado', {aba: 'proposta', sel: '#pv-visitas', foco: true});
+    const conhecidas = /^(incompleto_|sem_pre_|concluir_|conferir_|doc_id_|docs_conferir$|ficha_visita$)/;
+    const resto = abertas.filter(c => !conhecidas.test(c.chave)), blq = resto.filter(c => c.nivel === 'bloqueia'), av = resto.filter(c => c.nivel !== 'bloqueia');
+    if (blq.length) add(3, 'Complete a proposta', blq[0].msg + (blq.length > 1 ? ' Depois, mais ' + (blq.length - 1) + (blq.length > 2 ? ' itens.' : ' item.') : ''), 'Preencher a proposta', {aba: 'proposta', sel: CAMPO[blq[0].chave] || '#pv-conf', foco: true});
+    if (av.length) add(3, av.length > 1 ? 'Justifique os ' + av.length + ' avisos da conferência' : 'Justifique o aviso da conferência', av[0].msg, 'Ver ' + (av.length > 1 ? 'os avisos' : 'o aviso'), {aba: 'proposta', sel: '[data-just="' + av[0].chave + '"]', foco: true});
+    return out;
+  }
+  function guiaEstado() {
+    if (E.status !== 'aberto') return null;
+    const pend = pendencias(), acao = pend.find(x => !x.espera), esperas = pend.filter(x => x.espera), z = (E.zapsign || {})['proposta_v' + E.versao];
+    const naMao = (E.docs.find(d => d.tipo === 'proposta') || {enviados: []}).enviados.some(e => e.conf !== 'recusado');
+    let atual;
+    if (z && z.status === 'signed' && z.guardado || (!z && naMao && !pend.length)) atual = {p: 5, tit: 'Proposta assinada', txt: 'Leve a proposta ao construtor e registre aqui a resposta dele.', rot: 'Registrar a resposta do construtor', alvo: {aba: 'aceite'}};
+    else if (z) { const t = (z.signers || []).length, n = (z.signers || []).filter(s => s.status === 'signed').length; atual = {p: 4, espera: true, tit: 'Aguardando as assinaturas', txt: (t ? n + ' de ' + t + ' já assinaram. ' : '') + 'Cada comprador recebeu o link por e-mail. Os links também ficam no fim da aba Proposta, para você reenviar.', rot: 'Atualizar as assinaturas', alvo: {zapat: true}}; }
+    else if (acao) atual = acao;
+    else if (esperas.length) atual = esperas[0];
+    else if (E.zapsign_ok) atual = {p: 4, tit: 'Envie para assinatura', txt: 'Vai tudo num envio só: ' + listaPacote() + '. Cada comprador recebe o link no e-mail que informou.', rot: 'Enviar para assinatura', alvo: {zap: true}};
+    else atual = {p: 4, tit: 'Colha as assinaturas', txt: 'A assinatura digital está desligada (falta a chave da ZapSign). Abra o PDF, colha as assinaturas e suba o arquivo assinado na aba Documentos.', rot: 'Abrir o PDF para assinatura', alvo: {aba: 'proposta', sel: '#pv-pdfs'}};
+    const nota = atual === acao && esperas.length ? 'Enquanto isso, do lado do cliente: ' + esperas.map(e => e.tit).join('; ') + '.' : '';
+    return {atual, nota, pend};
+  }
+  function guiaHtml() {
+    const g = guiaEstado(); if (!g) return '';
+    let h = '<ol class="pv-passos">';
+    PASSOS.forEach((r, i) => { const falta = g.pend.some(x => x.p === i) || (i === 4 && g.atual.p < 5), cls = i === g.atual.p ? 'atual' : !falta && i < g.atual.p || g.atual.p === 5 ? 'feito' : !falta && i < 4 ? 'feito' : ''; h += '<li class="' + cls + '"><span aria-hidden="true">' + (cls === 'feito' ? '✓' : i + 1) + '</span>' + r + '</li>'; });
+    h += '</ol><div class="pv-guia-corpo"><div><p class="pv-guia-rot">' + (g.atual.espera ? 'Aguardando' : 'Próximo passo') + '</p><h2>' + esc(g.atual.tit) + '</h2><p>' + esc(g.atual.txt) + '</p>' + (g.nota ? '<p class="pv-mini">' + esc(g.nota) + '</p>' : '') + '</div>'
+      + '<button class="btn" id="guia-ir" type="button">' + esc(g.atual.rot) + ' →</button></div>';
+    return h;
+  }
+  function guiaIr() {
+    const g = guiaEstado(); if (!g) return; const a = g.atual.alvo;
+    if (a.visor) return abrirVisor(pendentes(), 0);
+    if (a.zapat) return acao({acao: 'zapsign_atualizar', doc: 'proposta', comprador: 0}, null, 'Situação atualizada');
+    aba = a.zap ? 'proposta' : a.aba; history.replaceState(null, '', '#' + aba); desenhar();
+    if (a.zap) { const b = app.querySelector('#pv-pdfs [data-zap="proposta"]'); if (b) { b.scrollIntoView({block: 'center'}); b.click(); } return; }
+    const el = a.sel && app.querySelector(a.sel); if (!el) return;
+    if (a.abrir) { const d = el.querySelector('details'); if (d) d.open = true; }
+    el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    const alvo = el.closest('label, li, tr') || el; alvo.classList.add('pv-pisca'); setTimeout(() => alvo.classList.remove('pv-pisca'), 2400);
+    if (a.foco) { const f = el.matches('input, select') ? el : el.querySelector('input:not([disabled]), select:not([disabled])'); if (f) f.focus({preventScroll: true}); }
+  }
+
+  /* ---------------- ficha de visita: imóveis visitados ---------------- */
+  const robust = cod => fetch('api.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify({acao: 'robust', codigo: cod})}).then(r => r.json());
+  const descImovel = i => i.obra || [i.titulo, [i.rua, i.numero].filter(Boolean).join(' '), i.bairro].filter(Boolean).join(' — ');
+  function visitasHtml() {
+    const vs = D().visitas || [], dis = encerrado() ? ' disabled' : '';
+    let h = '<table class="grid pv-parc pv-vis"><thead><tr><th>Código no Robust</th><th>Imóvel visitado</th><th>Data da visita</th><th></th></tr></thead><tbody>';
+    vs.forEach((v, i) => { h += '<tr data-vi="' + i + '"><td><input data-vis="cod" class="n" inputmode="numeric" aria-label="Código no Robust" value="' + esc(v.cod || '') + '"' + dis + '></td><td><input data-vis="desc" aria-label="Imóvel visitado" value="' + esc(v.desc || '') + '"' + dis + '></td>'
+      + '<td><input data-vis="data" type="date" aria-label="Data da visita" value="' + esc(v.data || '') + '"' + dis + '></td><td>' + (encerrado() ? '' : '<button type="button" class="pv-link" data-delvis="' + i + '">remover</button>') + '</td></tr>'; });
+    if (!vs.length) h += '<tr><td colspan="4"><span class="pv-mini">Nenhum imóvel informado ainda.</span></td></tr>';
+    h += '</tbody></table>';
+    if (!encerrado()) h += '<div class="pv-acoes esq">' + (D().A1 && !vs.some(v => String(v.cod) === String(D().A1)) ? '<button type="button" class="btn" data-addvis="prop">+ O imóvel desta proposta (cód. ' + esc(D().A1) + ')</button>' : '') + '<button type="button" class="btn sec" data-addvis="1">+ Outro imóvel visitado</button></div>';
+    return h;
+  }
+  const lerVisitas = () => [...app.querySelectorAll('.pv-vis tr[data-vi]')].map(tr => { const o = {}; tr.querySelectorAll('[data-vis]').forEach(i => { o[i.dataset.vis] = i.value; }); return o; });
+  let visSeq = 0;      // muda a cada inclusão/remoção de linha: uma busca no Robust que voltar depois disso não regrava a lista antiga
+  async function gravarVisitas(v) { visSeq++; try { await api({acao: 'salvar', patch: {visitas: v}}); } catch (x) { aviso(x.message, true); } const el = document.getElementById('pv-vis'); if (el) el.innerHTML = visitasHtml(); atualizarCalculados(); }
+
   /* ---------------- cabeçalho e abas ---------------- */
   function cabecalho() {
     const nomes = E.compradores.map(c => c.nome).join(' e ') || 'Sem comprador';
@@ -92,6 +174,7 @@
       + ' · aberto por ' + esc(E.criado_por) + ' em ' + esc(E.criado_em)
       + (E.origem ? ' · troca de imóvel: veio do <a href="processo.php?id=' + E.origem + '">processo #' + E.origem + '</a>' : '') + (E.trocado_por ? ' · o cliente seguiu no <a href="processo.php?id=' + E.trocado_por + '">processo #' + E.trocado_por + '</a>' : '') + '</p></div>'
       + '<div class="pv-status"><span class="pv-tag s-' + esc(E.status) + '" id="pv-st">' + esc(E.status_rotulo) + '</span>' + (E.versao > 1 ? '<span class="pv-mini">proposta v' + E.versao + '</span>' : '') + '</div></div>';
+    const gh = guiaHtml(); if (gh) h += '<section class="pv-guia" id="pv-guia" aria-label="Próximo passo">' + gh + '</section>';
     h += '<div class="pv-abas" role="tablist">';
     for (const [k, r] of Object.entries(ABAS)) h += '<button role="tab" aria-selected="' + (k === aba) + '" class="' + (k === aba ? 'on' : '') + '" data-aba="' + k + '">' + r + contador(k) + '</button>';
     return h + '</div>';
@@ -216,6 +299,8 @@
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
       + '</div></section>';
+    h += '<section class="pv-card pv-form" id="pv-visitas"><h2>Ficha de visita</h2><p class="pv-mini">Informe pelo código os imóveis que o cliente visitou. O portal monta a ficha e ela vai para assinatura junto com a proposta; o cliente também confirma a visita no roteiro dele.</p><div id="pv-vis">' + visitasHtml() + '</div>'
+      + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=ficha_visita">Ficha de visita (PDF)</a><span class="pv-mini">Prefere no papel? Imprima, colha a assinatura e suba em Documentos.</span></div></section>';
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
@@ -233,10 +318,11 @@
     return h;
   }
   function botoesPdf() {
-    const ok = E.liberado;
-    let h = '<a class="btn' + (ok ? '' : ' sec') + '" target="_blank" href="pdf.php?id=' + E.id + '&doc=proposta">' + (ok ? 'Proposta para assinatura (PDF)' : 'Ver rascunho da proposta (PDF)') + '</a>';
-    if (!ok) h += '<span class="pv-mini">Enquanto houver pendências, o PDF sai marcado como rascunho.</span>';
-    else h += zapHtml({gerado: 'proposta'}, 0);
+    const ok = E.liberado, pk = E.pacote || {pre: [], ficha: false}, junto = pk.pre.length || pk.ficha;
+    let h = '<a class="btn' + (ok ? '' : ' sec') + '" target="_blank" href="pdf.php?id=' + E.id + '&doc=' + (junto ? 'pacote' : 'proposta') + '">' + (ok ? (junto ? 'Tudo o que vai para assinatura (PDF)' : 'Proposta para assinatura (PDF)') : (junto ? 'Ver rascunho do que vai para assinatura (PDF)' : 'Ver rascunho da proposta (PDF)')) + '</a>';
+    if (junto) h += '<a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=proposta">Só a proposta (PDF)</a>';
+    if (ok) h += zapHtml({gerado: 'proposta'}, 0);
+    h += '<p class="pv-mini" style="flex:1 1 100%">' + (E.travada ? '' : 'Vai para assinatura num envio só: ' + esc(listaPacote()) + '. ') + (ok ? '' : 'Enquanto houver pendências, o PDF sai marcado como rascunho.') + '</p>';
     return h;
   }
 
@@ -371,7 +457,7 @@
     if (pend.length) h += '<div class="pv-soma falta pv-conferir"><span><b>' + pend.length + (pend.length > 1 ? ' arquivos aguardam' : ' arquivo aguarda') + ' a sua conferência.</b> Veja cada um grande na tela e confirme se está legível antes de liberar a proposta.</span><button class="btn" id="conferir-docs">Conferir agora</button></div>';
     if (!E.zapsign_ok) h += '<p class="pv-mini">Assinatura pela ZapSign desligada: falta cadastrar a chave' + (E.admin ? ' em <a href="configuracoes.php">Configurações</a>.' : ' (peça a um admin).') + '</p>';
     for (const c of E.compradores) {
-      h += '<section class="pv-card"><h2>' + esc(c.nome) + '</h2>';
+      h += '<section class="pv-card" data-docs="' + c.id + '"><h2>' + esc(c.nome) + '</h2>';
       if (c.p12 === 'futuro') h += '<div class="pv-linha pv-form"><label class="curto">Termo de IR: mês em que vai declarar<input type="month" data-termoir="' + c.id + '" value="' + esc((D().termo_ir || {})[c.id] || '') + '"></label><span class="pv-mini">Entra no termo de ciência da declaração de Imposto de Renda.</span></div>';
       h += '<ul class="pv-docs">' + c.docs.map(d => itemDoc(d, c.id)).join('') + '</ul></section>';
     }
@@ -405,6 +491,9 @@
         + '<p class="pv-mini">Quando não tiver o cômodo, preencha zero.</p>'
         + '<h3>Acabamento</h3><div class="pv-linha">' + campo('Paredes', 'R.paredes', 'sel', {ops: L.paredes}) + campo('Piso do 1º pavimento', 'R.piso1', 'sel', {ops: L.pisos}) + campo('Piso do 2º pavimento', 'R.piso2', 'sel', {ops: Object.assign({nao: 'Não tem 2º pavimento'}, L.pisos)}) + campo('Rebaixo em gesso', 'R.rebaixo', 'sel', {ops: L.rebaixo}) + '</div>'
         + '<h3>Comissão</h3><div class="pv-linha">' + campo('Percentual (%)', 'R.comissao_pct', 'dec', {cls: 'curto'}) + campo('Valor-base (R$)', 'R.comissao_base', 'din') + campo('Forma de recebimento', 'R.recebimento', 'sel', {ops: L.recebimento}) + campo('Se outro, qual', 'R.recebimento_outro') + '</div>'
+        + '<h3>Correção das parcelas</h3><div class="pv-linha">' + campo('Tipo de correção', 'R.correcao', 'sel', {ops: L.correcao, dica: 'como as parcelas são corrigidas até a entrega: é o que o jurídico põe no contrato'})
+        + (d.R && d.R.correcao === 'cub' ? campo('Quanto do CUB', 'R.cub_op', 'sel', {ops: L.cub, cls: 'curto'}) + (d.R.cub_op === 'outro' ? campo('Percentual do CUB (%)', 'R.cub_outro', 'dec', {cls: 'curto', ex: '60'}) : '') : '')
+        + (d.R && d.R.correcao === 'outro' ? campo('Qual correção', 'R.correcao_outro') : '') + '</div>'
         + '<h3>Entrega do contrato</h3><div class="pv-linha">' + campo('Data e hora combinadas', 'R.entrega_contrato', 'dh', {cls: 'curto'}) + campo('Observações para o jurídico', 'R.obs') + '</div>'
         + '<p class="pv-mini">É o horário em que o contrato será enviado por e-mail. Programe uns 30 minutos antes da assinatura.</p>'
         + '<div id="pv-pend">' + pendProtocolo() + '</div></section>';
@@ -478,7 +567,7 @@
   async function puxarRobust(bt) {
     const cod = dig((por('A1') || {}).value); if (!cod) return aviso('Digite o código do imóvel no Robust.', true);
     bt.disabled = true; let j;
-    try { const r = await fetch('api.php', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': C.csrf}, body: JSON.stringify({acao: 'robust', codigo: cod})}); j = await r.json(); }
+    try { j = await robust(cod); }
     catch (e) { bt.disabled = false; return aviso('Não foi possível consultar o Robust agora.', true); }
     bt.disabled = false; if (!j.ok) return aviso(j.erro, true);
     const i = j.imovel, v2 = {};
@@ -518,6 +607,7 @@
   function atualizarCalculados() {
     const st = document.getElementById('pv-st'); if (st) { st.textContent = E.status_rotulo; st.className = 'pv-tag s-' + E.status; }
     app.querySelectorAll('.pv-abas [data-aba]').forEach(b => { b.innerHTML = ABAS[b.dataset.aba] + contador(b.dataset.aba); });
+    const gu = document.getElementById('pv-guia'); if (gu && !gu.contains(document.activeElement)) { const gh = guiaHtml(); gu.innerHTML = gh; gu.hidden = !gh; }
     const so = document.getElementById('pv-soma'); if (so) so.innerHTML = bannerSoma();
     const sv = document.getElementById('sinal-v'); if (sv) { sv.textContent = rs(D().V7); document.getElementById('sinal-t').textContent = rs(D().V7); }
     const cf = document.getElementById('pv-conf'); if (cf && !cf.contains(document.activeElement)) cf.innerHTML = listaConf();
@@ -534,6 +624,10 @@
   /* ---------------- eventos ---------------- */
   app.addEventListener('click', async e => {
     const t = e.target.closest('button, a'); if (!t) return;
+    if (t.id === 'guia-ir') return guiaIr();
+    { const cp = t.closest('.pv-comp'); if (cp && (t.dataset.qr || t.dataset.copiar || t.target === '_blank')) { try { localStorage.setItem('pv-link-' + cp.dataset.c, '1'); } catch (x) { /* sem armazenamento */ } const gu = document.getElementById('pv-guia'); if (gu) gu.innerHTML = guiaHtml(); } }
+    if (t.dataset.addvis) { const v = lerVisitas(); v.push(t.dataset.addvis === 'prop' ? {cod: D().A1, desc: E.obra || [(D().V2 || {}).rua, (D().V2 || {}).bairro].filter(Boolean).join(' - '), data: ''} : {cod: '', desc: '', data: ''}); await gravarVisitas(v); const ult = app.querySelector('.pv-vis tbody tr:last-child [data-vis=' + (t.dataset.addvis === 'prop' ? 'data' : 'cod') + ']'); if (ult) ult.focus(); return; }
+    if (t.dataset.delvis !== undefined) { const v = lerVisitas(); v.splice(Number(t.dataset.delvis), 1); return gravarVisitas(v); }
     if (t.dataset.aba) { aba = t.dataset.aba; history.replaceState(null, '', '#' + aba); desenhar(); return; }
     if (t.dataset.qr) return ampliarQr(E.compradores.find(c => String(c.id) === t.dataset.qr));
     if (t.dataset.copiar) { try { await navigator.clipboard.writeText(t.dataset.copiar); aviso('Link copiado'); } catch (x) { prompt('Copie o link:', t.dataset.copiar); } return; }
@@ -548,7 +642,7 @@
     if (t.id === 'conferir-docs') return abrirVisor(pendentes(), 0);
     if (t.dataset.zap) {
       const ehContrato = t.dataset.zap === 'contrato', corpo = {acao: 'zapsign_enviar', doc: t.dataset.zap, comprador: Number(t.dataset.comp)};
-      if (!confirm(ehContrato ? 'Enviar o contrato para assinatura? Compradores, vendedor e Imobiliária Camargo recebem o link por e-mail.' : 'Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) return;
+      if (!confirm(ehContrato ? 'Enviar o contrato para assinatura? Compradores, vendedor e Imobiliária Camargo recebem o link por e-mail.' : t.dataset.zap === 'proposta' ? 'Enviar para assinatura? Vai num envio só: ' + listaPacote() + '. Cada comprador recebe o link no e-mail que informou.' : 'Enviar para assinatura? Cada comprador recebe o link no e-mail que informou.')) return;
       t.disabled = true; t.textContent = 'Enviando…';
       try { await api(corpo); }
       catch (x) {
@@ -622,8 +716,15 @@
       if (t === 'doc') el.value = fmtDoc(el.value);
       if (t === 'cep') { el.value = fmtCep(el.value); await salvar(patchDe(el.dataset.k, el.value)); return enderecoPeloCep(el); }
       if (t === 'fone') el.value = fmtFone(el.value);
-      if (/^R\.vend_/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
+      if (/^R\.(vend_|correcao$|cub_op$)/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
       return salvar(patchDe(el.dataset.k, el.value));
+    }
+    if (el.dataset.vis) {
+      const tr = el.closest('tr'), desc = tr.querySelector('[data-vis=desc]'), seq = visSeq;
+      if (el.dataset.vis === 'cod' && dig(el.value) && !desc.value.trim()) { try { const j = await robust(dig(el.value)); if (j.ok) desc.value = descImovel(j.imovel); else aviso('Não achei esse código no Robust. Escreva a descrição do imóvel à mão.', true); } catch (x) { /* sem Robust: descreve à mão */ } }
+      if (seq !== visSeq || !tr.isConnected) return;
+      try { await api({acao: 'salvar', patch: {visitas: lerVisitas()}}); aviso('Salvo'); } catch (x) { aviso(x.message, true); }
+      return atualizarCalculados();
     }
     if (el.dataset.col) return salvar({[el.dataset.col]: el.value});
     if (el.dataset.p) {

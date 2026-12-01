@@ -21,7 +21,7 @@
   }
 
   /* ---------- regras espelhadas do servidor (Roteiro::visivel / subcampos) ---------- */
-  function ctx() { return {_pag: S.pagamento, _pj: dig(S.resp.C1).length === 14}; }
+  function ctx() { return {_pag: S.pagamento, _pj: dig(S.resp.C1).length === 14, _pre: S.pagamento === 'financiamento' && S.resp.X_sem_pre !== 'sim'}; }
   function visivel(q) {
     const c = ctx();
     for (const [campo, valores] of Object.entries(q.se || {})) {
@@ -321,9 +321,9 @@
     document.getElementById('segue').onclick = () => S.concluido ? ir('fim') : proximo();
   }
 
-  const AUT = {cl6: false, cl9: '', custas: false, declaro: false};
+  const AUT = {cl6: false, cl9: '', custas: false, visita: false, declaro: false};
   function telaAut() {
-    let h = '<div class="cartao"><p class="passo">Quase lá</p><h1>Duas cláusulas da proposta pedem a sua resposta</h1>'
+    let h = '<div class="cartao"><p class="passo">Quase lá</p><h1>Antes de concluir, confirme estes pontos</h1>'
       + '<h2>Sinal de negócio (arras)</h2><div class="clausula">Se uma das partes desistir do negócio, o valor dado como sinal não pode ser cobrado da imobiliária, nem indenizações ou compensações. A imobiliária aproxima as partes e tem direito aos honorários pelo serviço (art. 725 do Código Civil).</div>'
       + '<label class="marca"><input type="checkbox" id="cl6"' + (AUT.cl6 ? ' checked' : '') + '><span>Li e estou ciente.</span></label>'
       + '<h2 id="t9">Uso de imagem</h2><div class="clausula">Você autoriza a Imobiliária Camargo a publicar nas redes sociais dela as fotos tiradas durante o atendimento (a entrega das chaves, por exemplo), sem custo?</div>'
@@ -333,14 +333,16 @@
         : 'Você precisa ter <b>' + esc(S.custas.valor) + '</b> para as custas de documentação do imóvel até o dia do financiamento.')
       + ' Esse valor pode mudar para mais ou para menos conforme o ITBI, o FRJ e o valor financiado pelo banco.</div>'
       + '<label class="marca"><input type="checkbox" id="custas"' + (AUT.custas ? ' checked' : '') + '><span>Estou ciente.</span></label>';
+    if (S.visitas && S.visitas.length) h += '<h2>Ficha de visita</h2><div class="clausula">Você visitou ' + (S.visitas.length > 1 ? 'estes imóveis' : 'este imóvel') + ' com a Imobiliária Camargo' + (S.corretor ? ', acompanhado(a) por ' + esc(S.corretor) : '') + ':<br>' + S.visitas.map(v => '<b>' + esc(v.desc) + '</b>' + (v.data ? ' — em ' + esc(v.data) : '')).join('<br>') + '</div>'
+      + '<label class="marca"><input type="checkbox" id="visita"' + (AUT.visita ? ' checked' : '') + '><span>Confirmo a visita.</span></label>';
     h += '<p class="erro" id="err" role="alert" hidden></p><div class="acoes"><button class="btn sec" id="volta" type="button">Voltar</button><button class="btn" id="segue" type="button">Continuar</button></div></div>';
     tela.innerHTML = h;
     tela.querySelectorAll('.opcoes .op').forEach(b => b.onclick = () => { AUT.cl9 = b.dataset.v; tela.querySelectorAll('.opcoes .op').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-checked', String(o === b)); }); });
     document.getElementById('volta').onclick = anterior;
     document.getElementById('segue').onclick = () => {
-      AUT.cl6 = document.getElementById('cl6').checked; const cu = document.getElementById('custas'); AUT.custas = cu ? cu.checked : false;
+      AUT.cl6 = document.getElementById('cl6').checked; const cu = document.getElementById('custas'); AUT.custas = cu ? cu.checked : false; const vi = document.getElementById('visita'); AUT.visita = vi ? vi.checked : false;
       const err = document.getElementById('err');
-      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : '';
+      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : (vi && !AUT.visita) ? 'Confirme a visita ao imóvel. Se a lista estiver errada, fale com o corretor.' : '';
       if (msg) { err.textContent = msg; err.hidden = false; return; }
       proximo();
     };
@@ -367,7 +369,7 @@
       const err = document.getElementById('err');
       if (!document.getElementById('declaro').checked) { err.textContent = 'Marque a confirmação acima para concluir.'; err.hidden = false; return; }
       this.disabled = true; this.textContent = 'Enviando…';
-      try { S = await api({acao: 'concluir', cl6: true, cl9: AUT.cl9, custas: AUT.custas, declaro: true}); ir('fim'); }
+      try { S = await api({acao: 'concluir', cl6: true, cl9: AUT.cl9, custas: AUT.custas, visita: AUT.visita, declaro: true}); ir('fim'); }
       catch (e) { this.disabled = false; this.textContent = 'Concluir'; err.textContent = e.message; err.hidden = false; }
     };
   }
@@ -388,7 +390,7 @@
     try {
       const r = await fetch(PV.api + '&acao=estado'); S = await r.json();
       if (!S.ok) throw new Error(S.erro);
-      if (S.resp.X_cl9) { AUT.cl6 = true; AUT.cl9 = S.resp.X_cl9; AUT.custas = !!S.resp.X_custas; }
+      if (S.resp.X_cl9) { AUT.cl6 = true; AUT.cl9 = S.resp.X_cl9; AUT.custas = !!S.resp.X_custas; AUT.visita = !!S.resp.X_visita; }
       ir(S.concluido ? 'fim' : (S.comecou || PV.corretor) ? primeiroPendente() : 'inicio');
     } catch (e) {
       tela.innerHTML = '<div class="cartao centro"><h1>Não foi possível abrir</h1><p>' + esc(e.message || 'Confira a internet e tente de novo.') + '</p></div>';
