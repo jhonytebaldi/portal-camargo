@@ -7,6 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 require_once __DIR__ . '/_quem_paga.php';
+require_once __DIR__ . '/_cod.php';
 
 /** Pendências que impedem a confirmação. */
 function cf_pendencias(PDO $pdo, array $capa): array
@@ -14,7 +15,11 @@ function cf_pendencias(PDO $pdo, array $capa): array
     $p = [];
     if ($capa['cod'] === null || $capa['cod'] === '') $p[] = 'Capa sem COD do imóvel — informe o código (Robust)';
     $ok = json_decode((string)($capa['capa_flags_ok'] ?? ''), true) ?: [];
-    foreach (json_decode((string)($capa['capa_flags'] ?? ''), true) ?: [] as $cf) if (str_starts_with($cf, 'GRAVE:') && !in_array(cf_flag_codigo($cf), $ok, true)) $p[] = 'Capa: ' . cf_flag_curto($cf) . ' — confirme no aviso da capa';
+    // COD_REPETIDO_OUTRO_CLIENTE: agora é a trava de COD abaixo (só admin libera) que decide
+    foreach (json_decode((string)($capa['capa_flags'] ?? ''), true) ?: [] as $cf) if (str_starts_with($cf, 'GRAVE:') && cf_flag_codigo($cf) !== 'COD_REPETIDO_OUTRO_CLIENTE' && !in_array(cf_flag_codigo($cf), $ok, true)) $p[] = 'Capa: ' . cf_flag_curto($cf) . ' — confirme no aviso da capa';
+    // COD já usado em outra capa/venda/processo/Omie, sem liberação de administrador
+    try { if ($b = cf_cod_bloqueio_capa($pdo, $capa)) $p[] = 'COD ' . $b['cod'] . ' já está em uso (' . implode('; ', array_map(fn($x) => $x['titulo'], array_slice($b['usos'], 0, 3))) . (count($b['usos']) > 3 ? '; …' : '') . ') — corrija o COD ou peça a um administrador para liberar'; }
+    catch (Throwable $e) { $p[] = 'Não consegui conferir se o COD já está em uso (' . $e->getMessage() . ') — tente de novo em instantes'; }
     if (!cf_qp_atual($capa) && cf_qp_linhas($pdo, (int)$capa['id'])) $p[] = 'Responda quem pagou as parcelas (cliente ou construtora) — quadro "Quem pagou as parcelas?"';
     $st = $pdo->prepare("SELECT * FROM cf_lancamentos WHERE capa_id = ? AND status = 'revisao' ORDER BY linha_xlsx");
     $st->execute([$capa['id']]);

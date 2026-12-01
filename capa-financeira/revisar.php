@@ -41,7 +41,15 @@ $qpCtx = cf_qp_contexto($pdo, $capa);
 $pend = [];
 if ($qpCtx['linhas'] && !$qpCtx['atual']) $pend[] = 'Responda quem pagou as parcelas (cliente ou construtora) — quadro "Quem pagou as parcelas?"';
 $capaOkIni = json_decode((string)($capa['capa_flags_ok'] ?? ''), true) ?: [];
-foreach ($capaFlags as $cf) if (str_starts_with($cf, 'GRAVE:') && !in_array(cf_flag_codigo($cf), $capaOkIni, true)) $pend[] = 'Capa: ' . cf_flag_curto($cf) . ' — confirme no aviso da capa';
+foreach ($capaFlags as $cf) if (str_starts_with($cf, 'GRAVE:') && cf_flag_codigo($cf) !== 'COD_REPETIDO_OUTRO_CLIENTE' && !in_array(cf_flag_codigo($cf), $capaOkIni, true)) $pend[] = 'Capa: ' . cf_flag_curto($cf) . ' — confirme no aviso da capa';
+// COD já usado em outra capa/venda/processo/Omie (sem liberação de administrador)
+require_once __DIR__ . '/_cod.php';
+$codBloq = null; $codLibAtual = null;
+if (in_array($capa['status'], ['revisao', 'confirmada'], true)) {
+    try { $codBloq = cf_cod_bloqueio_capa($pdo, $capa); } catch (Throwable $e) { $codBloq = null; }
+    foreach (cf_cod_ctx_capa($pdo, $capa)['libs'] as $l) if (cf_cod_norm($l['cod']) === cf_cod_norm($capa['cod'] ?? '')) $codLibAtual = $l;
+}
+if ($codBloq && $editavel) $pend[] = 'COD ' . $codBloq['cod'] . ' já está em uso — corrija o COD ou peça a um administrador para liberar (quadro vermelho no topo)';
 foreach ($linhas as $l) {
     if ($l['status'] !== 'revisao') continue;
     $fl = json_decode((string)$l['flags'], true) ?: [];
@@ -75,6 +83,16 @@ portal_header('Revisar capa', $u);
   <li class="<?= $grave ? 'cf-grave' : '' ?>" data-cod="<?= h($cod) ?>" style="<?= $grave && !$conf ? 'font-weight:600' : '' ?>"><?= h(cf_flag_texto($f)) ?>
     <?php if ($grave && $editavel): ?> <button type="button" class="cf-x cf-capa-ok" data-cod="<?= h($cod) ?>" data-desfazer="<?= $conf ? 1 : 0 ?>"><?= $conf ? '✔ confirmado (desfazer)' : '✔ confirmo, está certo' ?></button><?php elseif ($grave && $conf): ?> <span class="cf-tag">confirmado</span><?php endif; ?></li>
 <?php endforeach; ?></ul></div>
+<?php endif; ?>
+<?php if ($codBloq): ?>
+<div class="erro" style="font-size:15px;border-left:8px solid #b4321f"><b>⛔ COD <?= h($codBloq['cod']) ?> já está em uso em outra venda.</b> Um COD é de uma venda só: usar de novo mistura os títulos e os recibos no Omie.
+  <ul style="margin:6px 0"><?php foreach ($codBloq['usos'] as $us): ?><li><b><?= h($us['titulo']) ?></b><?php if ($us['link']): ?> · <a href="<?= h($us['link']) ?>" target="_blank">abrir</a><?php endif; ?><?= $us['detalhe'] !== '' ? '<br><small>' . h($us['detalhe']) . '</small>' : '' ?></li><?php endforeach; ?></ul>
+  <?= $capa['status'] === 'confirmada' ? 'Esta capa já foi confirmada antes da trava: as linhas dela <b>não vão para o Omie</b> enquanto o COD não for corrigido (reabra a capa) ou liberado. ' : '' ?>
+  <?php if ($editavel): ?>Corrija o COD: <input id="cf-cod" class="cf-in" value="<?= h((string)$capa['cod']) ?>" style="width:120px"> <button class="btn" id="btn-cod" type="button">Salvar COD</button><?php endif; ?>
+  <?php if (is_admin($u)): ?> <button class="btn cf-btn-sec cf-btn-perigo" id="btn-cod-lib" type="button" data-b="<?= h(json_encode($codBloq, JSON_UNESCAPED_UNICODE)) ?>">Liberar este COD (admin)</button><?php else: ?><br><small>Só um administrador do portal pode liberar seguir com este COD.</small><?php endif; ?>
+</div>
+<?php elseif ($codLibAtual): ?>
+<div class="aviso"><b>COD <?= h((string)$codLibAtual['cod']) ?> liberado por administrador</b> (<?= h((string)$codLibAtual['por']) ?>, <?= h(cf_data_br(substr((string)$codLibAtual['em'], 0, 10))) ?>): <?= h((string)$codLibAtual['motivo']) ?><?= !empty($codLibAtual['usos']) ? '<br><small>Já estava em: ' . h(implode(' · ', $codLibAtual['usos'])) . '</small>' : '' ?></div>
 <?php endif; ?>
 <?php if ($editavel && ($capa['cod'] === null || $capa['cod'] === '')): ?>
 <div class="aviso"><b>Capa sem COD do imóvel.</b> Informe o código do imóvel no Robust para continuar:
@@ -271,6 +289,8 @@ $receber = array_filter($linhas, fn($l) => $l['tipo'] === 'R');
     body.csrf = csrf; body.capa_id = capaId;
     const r = await fetch('/capa-financeira/acao.php', {method:'POST', headers:{'Content-Type':'application/json','X-CSRF':csrf}, body: JSON.stringify(body)});
     let j = null; try { j = await r.json(); } catch(e) {}
+    // COD já usado: modal grave; admin libera e a ação é repetida com a liberação
+    if (j && !j.ok && j.cod_em_uso && window.CFCod) { const m = await CFCod.modal(j.cod_em_uso); return m.ok && m.token ? acao({...body, cod_token: m.token}) : null; }
     if (!r.ok || !j || !j.ok) { const t = j && j.erro ? j.erro : 'erro ' + r.status; if (window.CFModal) await CFModal.aviso({tipo: 'erro', titulo: 'Não salvou', texto: t}); else alert('Não salvou: ' + t); return null; }
     return j;
   }
@@ -414,6 +434,11 @@ $receber = array_filter($linhas, fn($l) => $l['tipo'] === 'R');
     if (!v) { toast(campo === 'data_venda' ? 'Informe a data' : 'Digite o nome'); return; }
     const j = await acao({acao:'editar_capa', campo, valor: v}); if (j) { toast(campo === 'data_venda' ? 'Data da venda padronizada' : 'Nome padronizado'); location.reload(); }
   }));
+  const blib = document.getElementById('btn-cod-lib');
+  if (blib && window.CFCod) blib.addEventListener('click', async () => {
+    const m = await CFCod.modal(JSON.parse(blib.dataset.b)); if (!m.ok || !m.token) return;
+    const j = await acao({acao: 'cod_liberar', cod_token: m.token}); if (j) location.reload();
+  });
   const bcod = document.getElementById('btn-cod');
   if (bcod) bcod.addEventListener('click', async () => { const j = await acao({acao:'editar_capa', campo:'cod', valor: document.getElementById('cf-cod').value}); if (j) location.reload(); });
   const bd = document.getElementById('btn-descartar');

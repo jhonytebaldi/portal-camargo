@@ -59,6 +59,16 @@ if ($acao === 'quem_paga') {   // vale para capa em revisão e para capa já con
     exit(json_encode(['ok' => true] + $r + ['pendencias' => $capa['status'] === 'revisao' ? cf_pendencias($pdo, $capa) : [], 'quem_paga' => cf_qp_atual($capa)], JSON_UNESCAPED_UNICODE));
 }
 
+// liberação de COD já usado (só admin): vale para capa em revisão e também para capa já confirmada (destrava a exportação)
+if ($acao === 'cod_liberar') {
+    require_once __DIR__ . '/_cod.php';
+    if (!is_admin($u)) falha('Só um administrador do portal pode liberar um COD que já está em uso.', 403);
+    if (cf_cod_norm($capa['cod'] ?? '') === '') falha('a capa está sem COD — nada para liberar');
+    $b = cf_cod_conferir($pdo, (string)$capa['cod'], cf_cod_ctx_capa($pdo, $capa), $in['cod_token'] ?? null, $lib);
+    if ($b) exit(json_encode(['ok' => false, 'erro' => 'A liberação não cobre todos os usos de agora (surgiu outro?) — confira de novo.', 'cod_em_uso' => $b], JSON_UNESCAPED_UNICODE));
+    if ($lib) cf_cod_gravar_lib($pdo, 'cf_capas', $capaId, $lib);
+    exit(json_encode(['ok' => true], JSON_UNESCAPED_UNICODE));
+}
 if ($capa['status'] !== 'revisao') falha('esta capa não está mais em revisão');
 
 function cf_linha(PDO $pdo, int $id, int $capaId): array
@@ -180,8 +190,16 @@ case 'editar_capa':
     if ($campo === 'cod') {
         $v = preg_replace('/\D+/', '', (string)($in['valor'] ?? '')) ?: null;
         $mudou = (string)$v !== (string)$capa['cod'];
+        // COD já usado em outra capa/venda/processo/Omie: trava (só admin libera, com o token do modal)
+        $codLib = null;
+        if ($mudou && $v !== null) {
+            require_once __DIR__ . '/_cod.php';
+            if ($b = cf_cod_conferir($pdo, $v, cf_cod_ctx_capa($pdo, ['cod' => $v, 'cod_liberacao' => null] + $capa), $in['cod_token'] ?? null, $codLib))
+                exit(json_encode(['ok' => false, 'erro' => $b['msg'], 'cod_em_uso' => $b], JSON_UNESCAPED_UNICODE));
+        }
         $pdo->prepare('UPDATE cf_capas SET cod = ? WHERE id = ?')->execute([$v, $capaId]);
         $capa['cod'] = $v;
+        if ($codLib) { cf_cod_gravar_lib($pdo, 'cf_capas', $capaId, $codLib); $capa['cod_liberacao'] = json_encode($codLib, JSON_UNESCAPED_UNICODE); }
         if ($mudou) {   // COD corrigido: o aviso "COD repetido em capa de outro cliente" deixa de valer
             $cfl = json_decode((string)($capa['capa_flags'] ?? ''), true) ?: [];
             $novo = array_values(array_filter($cfl, fn($f) => cf_flag_codigo($f) !== 'COD_REPETIDO_OUTRO_CLIENTE'));

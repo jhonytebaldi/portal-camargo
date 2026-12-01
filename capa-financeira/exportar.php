@@ -75,6 +75,17 @@ function cf_exp_conferir_api(PDO $pdo, string $empresa, string $tipo, array $l, 
     $p = $l['pessoa_id'] ? ($pessoas[(int)$l['pessoa_id']] ?? null) : null;
     $m = Exportacao::montar($l, cf_exp_capa($l), $p, $emp, $opts);
     $r = OmieEnvio::conferir($empresa, $tipo, $l, cf_exp_capa($l), $p, $emp, $m, $opts, $cat, $porQuem);
+    // COD da capa já usado em outra venda (capa/venda/processo/Omie) sem liberação de administrador: não envia (última barreira)
+    if (($l['status'] ?? '') === 'confirmado' && !empty($l['capa_id'])) {
+        static $codBloq = [];
+        $cid = (int)$l['capa_id'];
+        if (!array_key_exists($cid, $codBloq)) {
+            require_once __DIR__ . '/_cod.php';
+            $q = $pdo->prepare('SELECT * FROM cf_capas WHERE id = ?'); $q->execute([$cid]); $cr = $q->fetch();
+            try { $codBloq[$cid] = $cr ? cf_cod_bloqueio_capa($pdo, $cr) : null; } catch (Throwable $e) { $codBloq[$cid] = null; }
+        }
+        if ($b = $codBloq[$cid]) $r['erros'][] = 'COD ' . $b['cod'] . ' desta capa já está em uso em outra venda (' . implode('; ', array_map(fn($x) => $x['titulo'], array_slice($b['usos'], 0, 2))) . ') — abra a capa #' . $cid . ': corrija o COD ou um administrador libera';
+    }
     // linha ainda não enviada: já está no Omie lançada à mão (sem o nosso código)? — processos antigos
     $r['dup'] = null;
     $forn = (int)($r['pedido']['codigo_cliente_fornecedor'] ?? 0);

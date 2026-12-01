@@ -51,7 +51,7 @@ portal_header('Capa Financeira', $u);
     <button class="btn" type="submit">Enviar e revisar</button>
   </form>
   <p class="cf-dica">Reenviar a capa de uma venda já enviada (mesmo COD) cria uma nova versão e mostra o que mudou linha a linha.</p>
-  <p class="cf-dica">Dá para selecionar <b>várias capas de uma vez</b> (até 20, da mesma empresa): todas entram em revisão e você resolve os alertas repetidos em <a href="/capa-financeira/lote.php">Resolver em lote</a>. Capa com COD de uma venda do formulário, ou com COD que já é de outro cliente, fica de fora e precisa ser enviada sozinha.</p>
+  <p class="cf-dica">Dá para selecionar <b>várias capas de uma vez</b> (até 20, da mesma empresa): todas entram em revisão e você resolve os alertas repetidos em <a href="/capa-financeira/lote.php">Resolver em lote</a>. Capa com COD que já está em uso (outra capa, venda do formulário, processo de venda ou títulos no Omie) fica de fora: corrija o COD na planilha, ou um administrador libera.</p>
 </section>
 <section class="card cf-upload" id="drv">
  <details id="drv-det">
@@ -247,13 +247,22 @@ portal_header('Capa Financeira', $u);
     while (fila.length && voltas++ < 60) {
       pg.pct(Math.round(100 * res.length / ids.length), res.length + ' de ' + ids.length + ' arquivo(s)…');
       let j = null;
-      try { const r = await fetch('/capa-financeira/drive.php', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({acao: 'importar', csrf, empresa: emp, ids: fila, unico: ids.length === 1 ? 1 : 0})}); j = await r.json(); } catch (e) { j = null; }
+      try { const r = await fetch('/capa-financeira/drive.php', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({acao: 'importar', csrf, empresa: emp, ids: fila})}); j = await r.json(); } catch (e) { j = null; }
       if (!j || !j.ok) { erro = j && j.erro ? j.erro : 'O portal não respondeu no meio da importação. O que já foi importado está na lista de capas; atualize a página e importe de novo as que faltaram.'; break; }
       res = res.concat(j.resultados); if (!j.resultados.length && j.restantes.length === fila.length) { erro = 'A importação não avançou (o servidor está lento). Tente de novo com menos arquivos.'; break; }
       fila = j.restantes;
     }
+    // COD já usado: modal grave por arquivo; se um administrador liberar, importa de novo aquele arquivo com a liberação
+    for (const r of res.filter(x => x.st === 'cod' && x.bloqueio)) {
+      if (!window.CFCod) break;
+      const m = await CFCod.modal(Object.assign({}, r.bloqueio, {cod: r.bloqueio.cod}));
+      if (!m.ok || !m.token) continue;
+      let j = null;
+      try { const q = await fetch('/capa-financeira/drive.php', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({acao: 'importar', csrf, empresa: emp, ids: [r.drive_id], tokens: {[r.drive_id]: m.token}})}); j = await q.json(); } catch (e) { j = null; }
+      if (j && j.ok && j.resultados && j.resultados[0]) Object.assign(r, j.resultados[0]); else r.msg += ' (a liberação foi dada, mas a importação falhou: ' + (j && j.erro ? j.erro : 'sem resposta') + ' — importe este arquivo de novo)';
+    }
     ocupado = false;
-    const ROT = {ok: ['cf-ok', 'importada'], sozinha: ['cf-leve', 'ficou de fora'], ja: ['cf-ok', 'já importada'], erro: ['cf-grave', 'erro']}, nOk = res.filter(r => r.st === 'ok').length;
+    const ROT = {ok: ['cf-ok', 'importada'], cod: ['cf-grave', 'COD já usado'], sozinha: ['cf-leve', 'ficou de fora'], ja: ['cf-ok', 'já importada'], erro: ['cf-grave', 'erro']}, nOk = res.filter(r => r.st === 'ok').length;
     const html = (erro ? '<p><b>' + esc(erro) + '</b></p>' : '') + '<div style="text-align:left;max-height:50vh;overflow:auto">' + res.map(r => '<div style="margin:6px 0"><span class="cf-flag ' + ROT[r.st][0] + '">' + ROT[r.st][1] + '</span> <b>' + esc(r.nome) + '</b><br><small>' + (r.id ? '<a href="/capa-financeira/revisar.php?id=' + r.id + '">capa #' + r.id + '</a> · ' : '') + esc(r.msg) + '</small></div>').join('') + '</div>' +
       (nOk > 1 ? '<p style="margin-top:10px"><a class="btn" href="/capa-financeira/lote.php">Resolver alertas repetidos em lote</a></p>' : '');
     await pg.resultado({tipo: erro ? 'erro' : (nOk === res.length ? 'ok' : 'parcial'), titulo: nOk + ' de ' + ids.length + ' capa(s) importadas', html});
@@ -264,7 +273,7 @@ portal_header('Capa Financeira', $u);
   setInterval(() => { if (!document.hidden && $('drv-on').style.display !== 'none') ler(false); }, 45000);
 })();
 </script>
-<p style="margin:10px 0"><a class="btn cf-btn-sec" href="/capa-financeira/lote.php" title="resolve de uma vez os alertas que se repetem nas capas em revisão: data da venda com ano arrastado, grafia parecida e condições fora do dicionário">⚡ Resolver alertas repetidos em lote</a></p>
+<p style="margin:10px 0"><a class="btn cf-btn-sec" href="/capa-financeira/lote.php" title="resolve de uma vez os alertas que se repetem nas capas em revisão: data da venda com ano arrastado, grafia parecida e condições fora do dicionário">⚡ Resolver alertas repetidos em lote</a><?php if (is_admin($u)): ?> <a class="btn cf-btn-sec" href="/capa-financeira/cod-conflitos.php" title="capas, vendas e processos cujo COD está em mais de uma venda (inclusive títulos no Omie), sem liberação">⛔ CODs em conflito</a><?php endif; ?></p>
 
 <div class="admin-tabs">
   <?php foreach (['' => 'Todas', 'revisao' => 'Em revisão', 'confirmada' => 'Confirmadas', 'substituida' => 'Substituídas', 'descartada' => 'Descartadas'] as $k => $n): ?>

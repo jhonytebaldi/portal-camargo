@@ -2,7 +2,7 @@
 /* =====================================================================
    capa-financeira/drive.php — capas direto da pasta do Google Drive.
      GET  ?acao=listar            lista os .xlsx da pasta (lida na hora, sem cópia) com a situação de cada um no portal
-     POST {acao:'importar', ids, empresa, unico}   baixa e importa (mesmas regras do envio de vários arquivos)
+     POST {acao:'importar', ids, empresa, tokens?}   baixa e importa (mesmas regras do envio de vários arquivos; tokens = liberação de COD por admin, por arquivo)
    Ao listar, o arquivo de uma capa que já foi toda ao Omie ganha "ok - " no nome (a conta do portal precisa ser editora).
    ===================================================================== */
 declare(strict_types=1);
@@ -144,7 +144,7 @@ try {
     if (!isset($empresas[$empresa])) $falha('Escolha a empresa da importação (Vertical ou Camargo) antes de importar.');
     $ids = array_values(array_unique(array_filter(array_map('strval', (array)($in['ids'] ?? [])), fn($i) => (bool)preg_match('/^[A-Za-z0-9_-]{10,80}$/', $i))));
     if (!$ids) $falha('Nenhum arquivo marcado — marque pelo menos um na lista do Drive.');
-    $unico = !empty($in['unico']) && count($ids) === 1;
+    $tokens = array_map('strval', array_filter((array)($in['tokens'] ?? []), 'is_string'));   // liberações de COD dadas por admin no modal, por arquivo
 
     @set_time_limit(110);
     $t0 = microtime(true); $res = []; $restantes = [];
@@ -164,23 +164,10 @@ try {
             $seguro = preg_replace('/[^A-Za-z0-9._ -]+/u', '_', $nome) ?: 'capa.xlsx';
             $destino = $dir . '/' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(3)), 0, 6) . '-' . $seguro;
             CfDrive::baixar($id, $destino);
-            if ($unico || CfDrive::venda($nome)['aditivo']) {   // aditivo substitui a capa da mesma venda: entra como nova versão mesmo num lote
-                // um arquivo só: pode virar nova versão de uma capa do mesmo cliente; o que pede decisão continua indo pelo campo de arquivo
-                $capaUp = cf_parser()->parse($destino)['capa']; $codUp = $capaUp['cod'] ?? null; $r = null;
-                if ($codUp !== null && $codUp !== '') {
-                    $q = $pdo->prepare("SELECT COUNT(*) FROM cv_vendas WHERE cod_imovel = ? AND status <> 'cancelada'"); $q->execute([(string)$codUp]);
-                    if ((int)$q->fetchColumn() > 0) $r = ['st' => 'sozinha', 'msg' => 'COD ' . $codUp . ' é de uma venda feita pelo formulário. Baixe o arquivo e envie pelo campo de arquivo para ver o aviso e decidir.'];
-                    elseif ($conf = cf_cod_outro_cliente($pdo, $capaUp)) $r = ['st' => 'sozinha', 'msg' => 'COD ' . $codUp . ' já está na capa #' . (int)$conf['id'] . ' de OUTRO cliente (' . $conf['cliente'] . '). Corrija o COD na planilha do Drive; se for mesmo a mesma venda, baixe e envie pelo campo de arquivo para decidir.'];
-                }
-                if ($r) @unlink($destino);
-                else {
-                    $cid = cf_importar_capa($destino, $empresa, $nome, $u);
-                    $q = $pdo->prepare('SELECT cliente, cod, versao FROM cf_capas WHERE id = ?'); $q->execute([$cid]); $c = $q->fetch();
-                    $r = ['st' => 'ok', 'id' => $cid, 'msg' => ($c['cod'] ? 'COD ' . $c['cod'] : 'sem COD') . ' · ' . $c['cliente'] . ((int)$c['versao'] > 1 ? ' · versão ' . (int)$c['versao'] . ' (substitui a capa anterior deste COD)' : '')];
-                }
-            } else $r = cf_importar_item_lote($pdo, $destino, $empresa, $nome, $u);
+            // mesmas regras do envio de vários arquivos: COD já usado trava (o admin libera pelo modal e a tela manda o token deste arquivo)
+            $r = cf_importar_item_lote($pdo, $destino, $empresa, $nome, $u, $tokens[$id] ?? null);
             if ($r['st'] === 'ok') $liga->execute([$id, (string)($m['md5Checksum'] ?? '') ?: null, (int)$r['id']]);
-            $res[] = ['nome' => $nome] + $r;
+            $res[] = ['nome' => $nome, 'drive_id' => $id] + $r;
         } catch (Throwable $e) {
             $res[] = ['nome' => $nome, 'st' => 'erro', 'msg' => $e->getMessage()];
         }
