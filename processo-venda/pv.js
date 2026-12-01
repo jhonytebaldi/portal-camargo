@@ -87,7 +87,7 @@
 
   /* ---------------- guia: o próximo passo, da abertura até a proposta assinada ---------------- */
   const PASSOS = ['Dados do cliente', 'Documentos', 'Ficha de visita', 'Proposta', 'Assinatura'];
-  const CAMPO = {total: '[data-k="V4"]', soma: '#pv-parc', vendedor: '[data-k="V1.nome"]', imovel: '[data-k="A1"]', arras: '[data-k="V7"]', cartao: '[data-k="V7_cartao_x"]', sinal_maior: '[data-k="V7"]',
+  const CAMPO = {total: '[data-k="V4"]', soma: '#pv-parc', vendedor: '[data-k="V1.nome"]', imovel: '[data-k="A1"]', arras: '[data-k="V7"]', correcao: '[data-k="correcao"]', cartao: '[data-k="V7_cartao_x"]', sinal_maior: '[data-k="V7"]',
     doc_valor: '[data-k="V5_valor"]', doc_maior: '[data-k="V5_valor"]', sem_venc: '#pv-parc', linha_zero: '#pv-parc', venc: '#pv-parc', vendedor_doc: '[data-k="V1.cnpj"]'};
   const linkEnviado = id => { try { return localStorage.getItem('pv-link-' + id) === '1'; } catch (x) { return false; } };
   const listaPacote = () => { const pk = E.pacote || {pre: [], ficha: false}; return 'proposta' + (pk.pre.length ? ', pré-análise de ' + pk.pre.join(' e ') : '') + (pk.ficha ? ' e ficha de visita' : ''); };
@@ -107,7 +107,7 @@
     for (const c of E.compradores) if (tem('doc_id_' + c.id)) add(1, 'Falta o documento com foto de ' + c.nome, 'RG e CPF, ou CNH. O cliente envia pelo link; se o documento estiver com você, suba aqui.', 'Enviar o documento', {aba: 'documentos', sel: '[data-docs="' + c.id + '"]'}, !c.concluido);
     const pend = pendentes().length;
     if (pend) add(1, 'Confira ' + (pend > 1 ? pend + ' arquivos enviados' : 'o arquivo enviado'), 'Veja cada um grande na tela e confirme se está legível e no item certo.', 'Conferir agora', {visor: true});
-    if (tem('ficha_visita')) add(2, 'Ficha de visita', tem('ficha_visita').msg, 'Informar o imóvel visitado', {aba: 'proposta', sel: '#pv-visitas', foco: true});
+    if (tem('ficha_visita')) add(2, 'Ficha de visita', tem('ficha_visita').msg, 'Preencher a ficha de visita', {aba: 'proposta', sel: '#pv-visitas', foco: true});
     const conhecidas = /^(incompleto_|sem_pre_|concluir_|conferir_|doc_id_|docs_conferir$|ficha_visita$)/;
     const resto = abertas.filter(c => !conhecidas.test(c.chave)), blq = resto.filter(c => c.nivel === 'bloqueia'), av = resto.filter(c => c.nivel !== 'bloqueia');
     if (blq.length) add(3, 'Complete a proposta', blq[0].msg + (blq.length > 1 ? ' Depois, mais ' + (blq.length - 1) + (blq.length > 2 ? ' itens.' : ' item.') : ''), 'Preencher a proposta', {aba: 'proposta', sel: CAMPO[blq[0].chave] || '#pv-conf', foco: true});
@@ -154,12 +154,12 @@
   const descImovel = i => i.obra || [i.titulo, [i.rua, i.numero].filter(Boolean).join(' '), i.bairro].filter(Boolean).join(' — ');
   function visitasHtml() {
     const vs = D().visitas || [], dis = encerrado() ? ' disabled' : '';
-    let h = '<table class="grid pv-parc pv-vis"><thead><tr><th>Código no Robust</th><th>Imóvel visitado</th><th>Data da visita</th><th></th></tr></thead><tbody>';
-    vs.forEach((v, i) => { h += '<tr data-vi="' + i + '"><td><input data-vis="cod" class="n" inputmode="numeric" aria-label="Código no Robust" value="' + esc(v.cod || '') + '"' + dis + '></td><td><input data-vis="desc" aria-label="Imóvel visitado" value="' + esc(v.desc || '') + '"' + dis + '></td>'
-      + '<td><input data-vis="data" type="date" aria-label="Data da visita" value="' + esc(v.data || '') + '"' + dis + '></td><td>' + (encerrado() ? '' : '<button type="button" class="pv-link" data-delvis="' + i + '">remover</button>') + '</td></tr>'; });
-    if (!vs.length) h += '<tr><td colspan="4"><span class="pv-mini">Nenhum imóvel informado ainda.</span></td></tr>';
+    let h = '<table class="grid pv-parc pv-vis"><thead><tr><th>Código no Robust</th><th>Imóvel</th><th>Como foi apresentado</th><th>Data</th><th></th></tr></thead><tbody>';
+    vs.forEach((v, i) => { h += '<tr data-vi="' + i + '"><td><input data-vis="cod" class="n" inputmode="numeric" aria-label="Código no Robust" value="' + esc(v.cod || '') + '"' + dis + '></td><td><input data-vis="desc" aria-label="Imóvel" value="' + esc(v.desc || '') + '"' + dis + '></td><td><select data-vis="tipo" aria-label="Como foi apresentado"' + dis + '>' + Object.entries(L.atendimentos).map(([k, r]) => '<option value="' + k + '"' + ((v.tipo || 'imovel') === k ? ' selected' : '') + '>' + esc(r) + '</option>').join('') + '</select></td>'
+      + '<td><input data-vis="data" type="date" aria-label="Data do atendimento" value="' + esc(v.data || '') + '"' + dis + '></td><td>' + (encerrado() ? '' : '<button type="button" class="pv-link" data-delvis="' + i + '">remover</button>') + '</td></tr>'; });
+    if (!vs.length) h += '<tr><td colspan="5"><span class="pv-mini">Nenhum imóvel informado ainda.</span></td></tr>';
     h += '</tbody></table>';
-    if (!encerrado()) h += '<div class="pv-acoes esq">' + (D().A1 && !vs.some(v => String(v.cod) === String(D().A1)) ? '<button type="button" class="btn" data-addvis="prop">+ O imóvel desta proposta (cód. ' + esc(D().A1) + ')</button>' : '') + '<button type="button" class="btn sec" data-addvis="1">+ Outro imóvel visitado</button></div>';
+    if (!encerrado()) h += '<div class="pv-acoes esq">' + (D().A1 && !vs.some(v => String(v.cod) === String(D().A1)) ? '<button type="button" class="btn" data-addvis="prop">+ O imóvel desta proposta (cód. ' + esc(D().A1) + ')</button>' : '') + '<button type="button" class="btn sec" data-addvis="1">+ Outro imóvel apresentado</button></div>';
     return h;
   }
   const lerVisitas = () => [...app.querySelectorAll('.pv-vis tr[data-vi]')].map(tr => { const o = {}; tr.querySelectorAll('[data-vis]').forEach(i => { o[i.dataset.vis] = i.value; }); return o; });
@@ -299,11 +299,13 @@
       + campo('Tipo', 'A3', 'sel', {ops: L.tipos, cls: 'curto'}) + campo('Situação', 'A4', 'sel', {ops: L.situacoes, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha">' + campo('CEP', 'V2.cep', 'cep', {cls: 'curto', ex: '89201-000'}) + campo('Rua', 'V2.rua') + campo('Número', 'V2.numero', 'texto', {cls: 'mini'}) + campo('Bairro', 'V2.bairro') + campo('Cidade', 'V2.cidade', 'sel', {ops: Object.fromEntries(L.cidades.map(c => [c, c])), cls: 'curto'}) + '</div>'
       + '</div></section>';
-    h += '<section class="pv-card pv-form" id="pv-visitas"><h2>Ficha de visita</h2><p class="pv-mini">Informe pelo código os imóveis que o cliente visitou. O portal monta a ficha e ela vai para assinatura junto com a proposta; o cliente também confirma a visita no roteiro dele.</p><div id="pv-vis">' + visitasHtml() + '</div>'
+    h += '<section class="pv-card pv-form" id="pv-visitas"><h2>Ficha de visita</h2><p class="pv-mini">Informe pelo código os imóveis apresentados ao cliente e como foi: visita ao imóvel, visita ao terreno ou à obra, ou apresentação do projeto (o caso da planta). O portal monta a ficha e ela vai para assinatura junto com a proposta; o cliente também confirma no roteiro dele.</p><div id="pv-vis">' + visitasHtml() + '</div>'
       + '<div class="pv-acoes esq"><a class="btn sec" target="_blank" href="pdf.php?id=' + E.id + '&doc=ficha_visita">Ficha de visita (PDF)</a><span class="pv-mini">Prefere no papel? Imprima, colha a assinatura e suba em Documentos.</span></div></section>';
     h += '<section class="pv-card pv-form"><h2>Valores</h2><div class="pv-linha">' + campo('Valor total da proposta (R$)', 'V4', 'din') + campo('Sinal — arras (R$)', 'V7', 'din') + campo('Forma do sinal', 'V7_forma', 'sel', {ops: L.formas, cls: 'curto'}) + '</div>'
       + '<div class="pv-linha" id="cartx"' + (d.V7_forma === 'cartao' ? '' : ' hidden') + '>' + campo('Cartão: em quantas vezes', 'V7_cartao_x', 'num', {cls: 'curto'}) + campo('Valor original (R$)', 'V7_cartao_original', 'din') + campo('Valor com juros (R$)', 'V7_cartao_juros', 'din') + '</div>'
       + '<div class="pv-linha">' + radios('O total inclui documentação?', 'V5', {nao: 'Não', sim: 'Sim'}) + '<span id="v5x"' + (d.V5 === 'sim' ? '' : ' hidden') + '>' + campo('Quanto de documentação (R$)', 'V5_valor', 'din') + '</span>' + (fin ? radios('Quem paga a documentação?', 'V6', {construtor: 'Construtor', cliente: 'Cliente'}) : '') + '</div>'
+      + '<div class="pv-linha">' + campo('Correção das parcelas', 'correcao', 'sel', {ops: L.correcao, dica: 'explique ao cliente: ele confirma no roteiro e na proposta que entendeu'})
+      + (['cub', 'cub_seguro'].includes(d.correcao) ? campo('Quanto do CUB', 'cub_op', 'sel', {ops: L.cub, cls: 'curto'}) + (d.cub_op === 'outro' ? campo('Percentual do CUB (%)', 'cub_outro', 'dec', {cls: 'curto', ex: '60'}) : '') : '') + '</div>'
       + '<h3>Parcelas</h3><div id="pv-parc">' + tabelaParcelas() + '</div><div id="pv-soma">' + bannerSoma() + '</div></section>';
     if (fin) h += '<section class="pv-card pv-form"><h2>Simulação</h2><p class="pv-mini">Copie os números da simulação da Caixa. Eles servem para a conferência com a proposta; o arquivo assinado sobe na aba Documentos.</p>'
       + '<h3>Com a renda atual</h3><div class="pv-linha">' + campo('Valor do imóvel (R$)', 'V9.imovel', 'din') + campo('Renda usada (R$)', 'V9.renda', 'din') + campo('Valor financiado (R$)', 'V9.financiado', 'din') + campo('1ª prestação (R$)', 'V9.prestacao', 'din') + '</div>'
@@ -491,9 +493,7 @@
         + '<p class="pv-mini">Quando não tiver o cômodo, preencha zero.</p>'
         + '<h3>Acabamento</h3><div class="pv-linha">' + campo('Paredes', 'R.paredes', 'sel', {ops: L.paredes}) + campo('Piso do 1º pavimento', 'R.piso1', 'sel', {ops: L.pisos}) + campo('Piso do 2º pavimento', 'R.piso2', 'sel', {ops: Object.assign({nao: 'Não tem 2º pavimento'}, L.pisos)}) + campo('Rebaixo em gesso', 'R.rebaixo', 'sel', {ops: L.rebaixo}) + '</div>'
         + '<h3>Comissão</h3><div class="pv-linha">' + campo('Percentual (%)', 'R.comissao_pct', 'dec', {cls: 'curto'}) + campo('Valor-base (R$)', 'R.comissao_base', 'din') + campo('Forma de recebimento', 'R.recebimento', 'sel', {ops: L.recebimento}) + campo('Se outro, qual', 'R.recebimento_outro') + '</div>'
-        + '<h3>Correção das parcelas</h3><div class="pv-linha">' + campo('Tipo de correção', 'R.correcao', 'sel', {ops: L.correcao, dica: 'como as parcelas são corrigidas até a entrega: é o que o jurídico põe no contrato'})
-        + (d.R && d.R.correcao === 'cub' ? campo('Quanto do CUB', 'R.cub_op', 'sel', {ops: L.cub, cls: 'curto'}) + (d.R.cub_op === 'outro' ? campo('Percentual do CUB (%)', 'R.cub_outro', 'dec', {cls: 'curto', ex: '60'}) : '') : '')
-        + (d.R && d.R.correcao === 'outro' ? campo('Qual correção', 'R.correcao_outro') : '') + '</div>'
+        + '<h3>Correção das parcelas</h3><p>' + (E.correcao_texto ? '<b>' + esc(E.correcao_texto) + '</b> <span class="pv-mini">definida na proposta, com a ciência do cliente</span>' : '<span class="pv-falta">não definida: escolha na aba Proposta, em Valores</span>') + '</p>'
         + '<h3>Entrega do contrato</h3><div class="pv-linha">' + campo('Data e hora combinadas', 'R.entrega_contrato', 'dh', {cls: 'curto'}) + campo('Observações para o jurídico', 'R.obs') + '</div>'
         + '<p class="pv-mini">É o horário em que o contrato será enviado por e-mail. Programe uns 30 minutos antes da assinatura.</p>'
         + '<div id="pv-pend">' + pendProtocolo() + '</div></section>';
@@ -626,7 +626,7 @@
     const t = e.target.closest('button, a'); if (!t) return;
     if (t.id === 'guia-ir') return guiaIr();
     { const cp = t.closest('.pv-comp'); if (cp && (t.dataset.qr || t.dataset.copiar || t.target === '_blank')) { try { localStorage.setItem('pv-link-' + cp.dataset.c, '1'); } catch (x) { /* sem armazenamento */ } const gu = document.getElementById('pv-guia'); if (gu) gu.innerHTML = guiaHtml(); } }
-    if (t.dataset.addvis) { const v = lerVisitas(); v.push(t.dataset.addvis === 'prop' ? {cod: D().A1, desc: E.obra || [(D().V2 || {}).rua, (D().V2 || {}).bairro].filter(Boolean).join(' - '), data: ''} : {cod: '', desc: '', data: ''}); await gravarVisitas(v); const ult = app.querySelector('.pv-vis tbody tr:last-child [data-vis=' + (t.dataset.addvis === 'prop' ? 'data' : 'cod') + ']'); if (ult) ult.focus(); return; }
+    if (t.dataset.addvis) { const v = lerVisitas(); const tp = D().A4 === 'planta' ? 'projeto' : 'imovel'; v.push(t.dataset.addvis === 'prop' ? {tipo: tp, cod: D().A1, desc: E.obra || [(D().V2 || {}).rua, (D().V2 || {}).bairro].filter(Boolean).join(' - '), data: ''} : {tipo: tp, cod: '', desc: '', data: ''}); await gravarVisitas(v); const ult = app.querySelector('.pv-vis tbody tr:last-child [data-vis=' + (t.dataset.addvis === 'prop' ? 'data' : 'cod') + ']'); if (ult) ult.focus(); return; }
     if (t.dataset.delvis !== undefined) { const v = lerVisitas(); v.splice(Number(t.dataset.delvis), 1); return gravarVisitas(v); }
     if (t.dataset.aba) { aba = t.dataset.aba; history.replaceState(null, '', '#' + aba); desenhar(); return; }
     if (t.dataset.qr) return ampliarQr(E.compradores.find(c => String(c.id) === t.dataset.qr));
@@ -716,7 +716,7 @@
       if (t === 'doc') el.value = fmtDoc(el.value);
       if (t === 'cep') { el.value = fmtCep(el.value); await salvar(patchDe(el.dataset.k, el.value)); return enderecoPeloCep(el); }
       if (t === 'fone') el.value = fmtFone(el.value);
-      if (/^R\.(vend_|correcao$|cub_op$)/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
+      if (/^(R\.vend_|correcao$|cub_op$)/.test(el.dataset.k)) { await salvar(patchDe(el.dataset.k, el.value)); return desenhar(); }   // muda quem assina: refaz a lista e o botão de enviar
       return salvar(patchDe(el.dataset.k, el.value));
     }
     if (el.dataset.vis) {

@@ -321,7 +321,7 @@
     document.getElementById('segue').onclick = () => S.concluido ? ir('fim') : proximo();
   }
 
-  const AUT = {cl6: false, cl9: '', custas: false, visita: false, declaro: false};
+  const AUT = {cl6: false, cl9: '', custas: false, visita: false, correcao: false, declaro: false};
   function telaAut() {
     let h = '<div class="cartao"><p class="passo">Quase lá</p><h1>Antes de concluir, confirme estes pontos</h1>'
       + '<h2>Sinal de negócio (arras)</h2><div class="clausula">Se uma das partes desistir do negócio, o valor dado como sinal não pode ser cobrado da imobiliária, nem indenizações ou compensações. A imobiliária aproxima as partes e tem direito aos honorários pelo serviço (art. 725 do Código Civil).</div>'
@@ -333,16 +333,18 @@
         : 'Você precisa ter <b>' + esc(S.custas.valor) + '</b> para as custas de documentação do imóvel até o dia do financiamento.')
       + ' Esse valor pode mudar para mais ou para menos conforme o ITBI, o FRJ e o valor financiado pelo banco.</div>'
       + '<label class="marca"><input type="checkbox" id="custas"' + (AUT.custas ? ' checked' : '') + '><span>Estou ciente.</span></label>';
-    if (S.visitas && S.visitas.length) h += '<h2>Ficha de visita</h2><div class="clausula">Você visitou ' + (S.visitas.length > 1 ? 'estes imóveis' : 'este imóvel') + ' com a Imobiliária Camargo' + (S.corretor ? ', acompanhado(a) por ' + esc(S.corretor) : '') + ':<br>' + S.visitas.map(v => '<b>' + esc(v.desc) + '</b>' + (v.data ? ' — em ' + esc(v.data) : '')).join('<br>') + '</div>'
-      + '<label class="marca"><input type="checkbox" id="visita"' + (AUT.visita ? ' checked' : '') + '><span>Confirmo a visita.</span></label>';
+    if (S.correcao) h += '<h2>Correção das parcelas</h2><div class="clausula">' + S.correcao.textos.map(esc).join('<br><br>') + '</div>'
+      + '<label class="marca"><input type="checkbox" id="correcao"' + (AUT.correcao ? ' checked' : '') + '><span>O corretor me explicou e eu compreendi.</span></label>';
+    if (S.visitas && S.visitas.length) h += '<h2>Ficha de atendimento</h2><div class="clausula">A Imobiliária Camargo' + (S.corretor ? ', por ' + esc(S.corretor) + ',' : '') + ' apresentou a você ' + (S.visitas.length > 1 ? 'estes imóveis' : 'este imóvel') + ':<br>' + S.visitas.map(v => '<b>' + esc(v.desc) + '</b><br>' + esc(v.tipo) + (v.data ? ', em ' + esc(v.data) : '')).join('<br>') + '</div>'
+      + '<label class="marca"><input type="checkbox" id="visita"' + (AUT.visita ? ' checked' : '') + '><span>Confirmo.</span></label>';
     h += '<p class="erro" id="err" role="alert" hidden></p><div class="acoes"><button class="btn sec" id="volta" type="button">Voltar</button><button class="btn" id="segue" type="button">Continuar</button></div></div>';
     tela.innerHTML = h;
     tela.querySelectorAll('.opcoes .op').forEach(b => b.onclick = () => { AUT.cl9 = b.dataset.v; tela.querySelectorAll('.opcoes .op').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-checked', String(o === b)); }); });
     document.getElementById('volta').onclick = anterior;
     document.getElementById('segue').onclick = () => {
-      AUT.cl6 = document.getElementById('cl6').checked; const cu = document.getElementById('custas'); AUT.custas = cu ? cu.checked : false; const vi = document.getElementById('visita'); AUT.visita = vi ? vi.checked : false;
+      AUT.cl6 = document.getElementById('cl6').checked; const cu = document.getElementById('custas'); AUT.custas = cu ? cu.checked : false; const vi = document.getElementById('visita'); AUT.visita = vi ? vi.checked : false; const co = document.getElementById('correcao'); AUT.correcao = co ? co.checked : false;
       const err = document.getElementById('err');
-      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : (vi && !AUT.visita) ? 'Confirme a visita ao imóvel. Se a lista estiver errada, fale com o corretor.' : '';
+      const msg = !AUT.cl6 ? 'Marque que você leu a cláusula do sinal.' : !AUT.cl9 ? 'Responda se autoriza o uso da sua imagem.' : (cu && !AUT.custas) ? 'Marque que está ciente das custas de documentação.' : (co && !AUT.correcao) ? 'Marque que o corretor explicou a correção das parcelas. Se ficou dúvida, peça para ele explicar de novo.' : (vi && !AUT.visita) ? 'Confirme o atendimento. Se a lista estiver errada, fale com o corretor.' : '';
       if (msg) { err.textContent = msg; err.hidden = false; return; }
       proximo();
     };
@@ -369,7 +371,7 @@
       const err = document.getElementById('err');
       if (!document.getElementById('declaro').checked) { err.textContent = 'Marque a confirmação acima para concluir.'; err.hidden = false; return; }
       this.disabled = true; this.textContent = 'Enviando…';
-      try { S = await api({acao: 'concluir', cl6: true, cl9: AUT.cl9, custas: AUT.custas, visita: AUT.visita, declaro: true}); ir('fim'); }
+      try { S = await api({acao: 'concluir', cl6: true, cl9: AUT.cl9, custas: AUT.custas, visita: AUT.visita, correcao: AUT.correcao, declaro: true}); ir('fim'); }
       catch (e) { this.disabled = false; this.textContent = 'Concluir'; err.textContent = e.message; err.hidden = false; }
     };
   }
@@ -390,7 +392,7 @@
     try {
       const r = await fetch(PV.api + '&acao=estado'); S = await r.json();
       if (!S.ok) throw new Error(S.erro);
-      if (S.resp.X_cl9) { AUT.cl6 = true; AUT.cl9 = S.resp.X_cl9; AUT.custas = !!S.resp.X_custas; AUT.visita = !!S.resp.X_visita; }
+      if (S.resp.X_cl9) { AUT.cl6 = true; AUT.cl9 = S.resp.X_cl9; AUT.custas = !!S.resp.X_custas; AUT.visita = !!S.resp.X_visita; AUT.correcao = !!S.correcao && S.resp.X_corr === S.correcao.titulo; }
       ir(S.concluido ? 'fim' : (S.comecou || PV.corretor) ? primeiroPendente() : 'inicio');
     } catch (e) {
       tela.innerHTML = '<div class="cartao centro"><h1>Não foi possível abrir</h1><p>' + esc(e.message || 'Confira a internet e tente de novo.') + '</p></div>';

@@ -109,6 +109,7 @@ function pv_estado(int $id, array $u): array
         })(),
         'contatos' => ['juridico_email' => pv_config('juridico_email'), 'juridico_whatsapp' => Roteiro::digitos(pv_config('juridico_whatsapp')), 'interno_email' => pv_config('interno_email'), 'interno_whatsapp' => Roteiro::digitos(pv_config('interno_whatsapp'))],
         'pacote' => (function () use ($proc, $comps, $docs) { $pk = pv_pacote($proc, $comps, $docs); $n = []; foreach ($comps as $c) if (in_array((int)$c['id'], $pk['pre'], true)) $n[] = Roteiro::nomeComprador($c['resp'], (string)$c['nome']); return ['pre' => $n, 'ficha' => $pk['ficha']]; })(),
+        'correcao_texto' => Roteiro::correcaoTexto($d),
         'admin' => is_admin($u), 'travada' => (bool)pv_proposta_enviada($proc), 'limite' => pv_limite_upload(), 'drive' => pv_drive_resumo($proc),
     ];
 }
@@ -124,7 +125,7 @@ function pv_limpar_patch(array $p, array $d): array
     foreach (['A1' => fn($v) => Roteiro::digitos((string)$v), 'A3' => fn($v) => $em($v, array_keys(Roteiro::TIPOS_IMOVEL)), 'A4' => fn($v) => $em($v, array_keys(Roteiro::SITUACOES)),
               'A8' => fn($v) => $em($v, ['sim', 'nao']), 'A8_revenda' => $txt, 'V4' => $din, 'V5' => fn($v) => $em($v, ['sim', 'nao']), 'V5_valor' => $din,
               'V6' => fn($v) => $em($v, ['construtor', 'cliente']), 'V7' => $din, 'V7_forma' => fn($v) => $em($v, array_keys(Roteiro::FORMAS_ARRAS)), 'V7_cartao_x' => fn($v) => ($x = (int)Roteiro::digitos((string)$v)) >= 1 && $x <= 24 ? $x : '', 'V7_cartao_original' => $din, 'V7_cartao_juros' => $din,
-              'V10' => fn($v) => $em($v, ['sim', 'nao']), 'obs' => fn($v) => $txt($v, 1000)] as $k => $f)
+              'V10' => fn($v) => $em($v, ['sim', 'nao']), 'correcao' => fn($v) => $em($v, array_keys(Roteiro::CORRECAO)), 'cub_op' => fn($v) => $em($v, array_keys(Roteiro::CUB_PCT)), 'cub_outro' => fn($v) => ($n = Roteiro::dinheiro($v)) === null || $n <= 0 || $n > 300 ? '' : $n, 'obs' => fn($v) => $txt($v, 1000)] as $k => $f)
         if (array_key_exists($k, $p)) $d[$k] = $f($p[$k]);
 
     $grupo = function (string $k, array $campos) use (&$d, $p) {
@@ -138,7 +139,7 @@ function pv_limpar_patch(array $p, array $d): array
     $sim = ['imovel' => $din, 'renda' => $din, 'financiado' => $din, 'prestacao' => $din];
     $grupo('V9', $sim); $grupo('V10d', $sim);
     $num = fn($v) => ($x = Roteiro::digitos((string)$v)) === '' ? '' : (string)min(99, (int)$x);
-    $grupo('R', ['correcao' => fn($v) => $em($v, array_keys(Roteiro::CORRECAO)), 'cub_op' => fn($v) => $em($v, array_keys(Roteiro::CUB_PCT)), 'cub_outro' => fn($v) => ($n = Roteiro::dinheiro($v)) === null || $n <= 0 || $n > 300 ? '' : $n, 'correcao_outro' => $txt, 'contrato' => fn($v) => $em($v, array_keys(Roteiro::CONTRATOS)), 'vend_assina' => $txt, 'vend_email' => fn($v) => mb_strtolower($txt($v)), 'minuta' => $txt, 'm2' => fn($v) => ($n = Roteiro::dinheiro($v)) === null ? '' : $n, 'vagas' => $num,
+    $grupo('R', ['contrato' => fn($v) => $em($v, array_keys(Roteiro::CONTRATOS)), 'vend_assina' => $txt, 'vend_email' => fn($v) => mb_strtolower($txt($v)), 'minuta' => $txt, 'm2' => fn($v) => ($n = Roteiro::dinheiro($v)) === null ? '' : $n, 'vagas' => $num,
                  'cozinha' => $num, 'lavabo' => $num, 'sala' => $num, 'quartos' => $num, 'suite' => fn($v) => $em($v, ['sim', 'nao']), 'banheiro' => $num, 'outros' => fn($v) => $txt($v, 200),
                  'paredes' => fn($v) => $em($v, array_keys(Roteiro::PAREDES)), 'piso1' => fn($v) => $em($v, array_keys(Roteiro::PISOS)), 'piso2' => fn($v) => $em($v, array_merge(array_keys(Roteiro::PISOS), ['nao'])),
                  'rebaixo' => fn($v) => $em($v, array_keys(Roteiro::REBAIXO)), 'entrega' => fn($v) => preg_match('/^\d{4}-\d{2}$/', (string)$v) ? (string)$v : '',
@@ -146,10 +147,10 @@ function pv_limpar_patch(array $p, array $d): array
                  'recebimento' => fn($v) => $em($v, array_keys(Roteiro::RECEBIMENTO)), 'recebimento_outro' => $txt, 'cod' => fn($v) => Roteiro::digitos((string)$v),
                  'entrega_contrato' => fn($v) => preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', (string)$v) ? (string)$v : '', 'obs' => fn($v) => $txt($v, 500)]);
 
-    if (($d['R']['correcao'] ?? '') === 'cub' && ($d['R']['cub_op'] ?? '') === '') $d['R']['cub_op'] = '100';     // CUB: 100% é o padrão
+    if (in_array($d['correcao'] ?? '', ['cub', 'cub_seguro'], true) && ($d['cub_op'] ?? '') === '') $d['cub_op'] = '100';     // CUB: 100% é o padrão
     if (isset($p['visitas']) && is_array($p['visitas'])) {
         $out = [];
-        foreach (array_slice(array_values($p['visitas']), 0, 12) as $v) { if (!is_array($v)) continue; $out[] = ['cod' => mb_substr(Roteiro::digitos((string)($v['cod'] ?? '')), 0, 8), 'desc' => $txt($v['desc'] ?? '', 200), 'data' => $data($v['data'] ?? '')]; }
+        foreach (array_slice(array_values($p['visitas']), 0, 12) as $v) { if (!is_array($v)) continue; $out[] = ['tipo' => $em($v['tipo'] ?? '', array_keys(Roteiro::ATENDIMENTOS)) ?: 'imovel', 'cod' => mb_substr(Roteiro::digitos((string)($v['cod'] ?? '')), 0, 8), 'desc' => $txt($v['desc'] ?? '', 200), 'data' => $data($v['data'] ?? '')]; }
         $d['visitas'] = $out;
     }
     if (isset($p['A7']) && is_array($p['A7'])) {

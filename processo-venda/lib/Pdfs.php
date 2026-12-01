@@ -216,6 +216,7 @@ final class Pdfs
         $forma = Roteiro::FORMAS_ARRAS[$d['V7_forma'] ?? ''] ?? '';
         if (($d['V7_forma'] ?? '') === 'cartao' && (int)($d['V7_cartao_x'] ?? 0) > 0) $forma .= ' em ' . (int)$d['V7_cartao_x'] . 'x (' . Roteiro::brl($d['V7_cartao_juros'] ?? '') . ' com juros)';
         self::linhaForm($p, [['CORRETOR:', mb_strtoupper((string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '')), 1.6], ['Sinal pago por:', $forma, 1.5], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
+        if (Roteiro::correcaoTexto($d) !== '') self::linhaForm($p, [['CORREÇÃO DAS PARCELAS:', Roteiro::correcaoTexto($d), 1]], $p->margemEsq, $p->larguraUtil());
         if (trim((string)($d['obs'] ?? '')) !== '') { $p->espaco(4); self::par($p, 'Observações: ' . $d['obs']); }
         $p->espaco(8);
 
@@ -235,6 +236,10 @@ final class Pdfs
         if ($sim && $nao) $cl9 .= ' ' . implode(' e ', $nao) . ' NÃO AUTORIZA(M) o uso de sua imagem.';
         if (!$sim && !$nao) $cl9 .= ' Assinatura específica: ______________________________';
         self::par($p, $cl9, 8.6, true);
+        if ($exp = Roteiro::correcaoExplica($d)) {
+            $ja = array_filter(array_map(fn($c) => ($c['resp']['X_corr'] ?? '') === Roteiro::correcaoTexto($d) ? Roteiro::nomeComprador($c['resp'], (string)$c['nome']) . (!empty($c['resp']['X_corr_em']) ? ' em ' . date('d/m/Y H:i', strtotime((string)$c['resp']['X_corr_em'])) : '') : null, $comps));
+            self::par($p, '10. CORREÇÃO DAS PARCELAS — ' . implode(' ', $exp) . ' O(s) COMPRADOR(ES) declara(m) que o corretor explicou como funciona ' . (count($exp) > 1 ? 'o CUB e o seguro de obra' : (($d['correcao'] ?? '') === 'seguro' ? 'o seguro de obra' : 'o CUB')) . ' e que compreendeu(ram) a explicação.' . ($ja ? ' Ciência registrada no portal: ' . implode('; ', $ja) . '.' : ''), 8.6, true);
+        }
         self::par($p, 'A presente Proposta de Compra e Venda substitui qualquer negociação ou acerto que possa ter ocorrido entre as partes, portanto, qualquer alteração ou aditamento aos seus termos só terão validade se forem realizados por escrito.');
         self::par($p, 'Na falta de cumprimento, ou desistência do(a) comprador(a), o(a) mesmo(a) perderá os valores pagos a título de sinal de negócio e princípio de pagamento – ARRAS PENITENCIAIS.');
         self::par($p, 'As partes declaram que conferiram todos os itens e observações apontadas no presente instrumento, razão pela qual firmam suas assinaturas sem ressalvas ou restrições, pois a mesma representa exatamente o desejo das partes das quais firmam a negociação.');
@@ -306,28 +311,30 @@ final class Pdfs
         self::$doc = 'ficha_visita';
         $d = $proc['dados']; $p = self::novo(); $vis = Roteiro::visitas($d);
         $corretor = (string)($d['A7']['corretor1']['nome'] ?? $proc['criado_nome'] ?? '');
-        self::cabecalho($p, 'FICHA DE VISITA', 'Processo nº ' . $proc['id'], !$vis);
+        self::cabecalho($p, 'FICHA DE ATENDIMENTO E VISITA', 'Processo nº ' . $proc['id'], !$vis);
         foreach ($comps as $i => $c) {
             $r = $c['resp']; $pj = strlen((string)($r['C1'] ?? '')) === 14;
-            self::bloco($p, count($comps) > 1 ? 'VISITANTE ' . ($i + 1) : 'VISITANTE', function ($x, $w) use ($p, $r, $c, $pj) {
+            self::bloco($p, count($comps) > 1 ? 'CLIENTE ' . ($i + 1) : 'CLIENTE', function ($x, $w) use ($p, $r, $c, $pj) {
                 self::linhaForm($p, [['Nome:', mb_strtoupper(Roteiro::nomeComprador($r, (string)$c['nome'])), 1.8], [$pj ? 'CNPJ:' : 'CPF:', Roteiro::fmtDoc((string)($r['C1'] ?? '')), 1]], $x, $w);
                 self::linhaForm($p, [['E-mail:', (string)($r['C14'] ?? ''), 1.8], ['Celular:', Roteiro::fmtFone((string)($r['C13'] ?? $c['celular'] ?? '')), 1]], $x, $w);
             }, 2);
         }
-        self::linhaForm($p, [['Corretor(a) que acompanhou:', mb_strtoupper($corretor), 1.6], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
+        self::linhaForm($p, [['Corretor(a) que atendeu:', mb_strtoupper($corretor), 1.6], ['CRECI:', '', 0.6]], $p->margemEsq, $p->larguraUtil());
         $p->espaco(8);
-        $p->linha('IMÓVEIS VISITADOS', self::B, 9); $p->espaco(2);
-        $linhas = array_map(fn($v) => [(string)($v['cod'] ?? ''), mb_strtoupper((string)($v['desc'] ?? '')), Roteiro::dataBr((string)($v['data'] ?? ''))], $vis);
-        self::tabela($p, [['CÓD.', 0.6, 'C'], ['IMÓVEL', 4.2, 'E'], ['DATA DA VISITA', 1.1, 'C']], $linhas ?: [['', '', '']]);
+        $p->linha('IMÓVEIS APRESENTADOS', self::B, 9); $p->espaco(2);
+        $linhas = array_map(fn($v) => [(string)($v['cod'] ?? ''), mb_strtoupper((string)($v['desc'] ?? '')), Roteiro::atendimento($v), Roteiro::dataBr((string)($v['data'] ?? ''))], $vis);
+        self::tabela($p, [['CÓD.', 0.5, 'C'], ['IMÓVEL', 2.6, 'E'], ['COMO FOI APRESENTADO', 2.5, 'E'], ['DATA', 0.8, 'C']], $linhas ?: [['', '', '', '']], 8);
+        $temProjeto = (bool)array_filter($vis, fn($v) => in_array($v['tipo'] ?? '', ['projeto', 'terreno'], true));
         $p->espaco(10);
         $pl = count($comps) > 1;
-        self::par($p, ($pl ? 'Declaramos que visitamos' : 'Declaro que visitei') . ' o(s) imóvel(is) relacionado(s) acima por intermédio da IMOBILIÁRIA CAMARGO – CRECI 4996 J, inscrita no CNPJ 28.987.418/0001-53, acompanhado(a)(s) pelo(a) corretor(a) ' . mb_strtoupper($corretor) . ', que apresentou o(s) imóvel(is) e prestou as informações sobre ele(s).', 9.5);
-        self::par($p, ($pl ? 'Estamos cientes' : 'Estou ciente') . ' de que, vindo a adquirir qualquer dos imóveis visitados, a negociação será feita por intermédio da Imobiliária Camargo, a quem são devidos os honorários de corretagem pela aproximação das partes, nos termos dos arts. 725 e 727 do Código Civil.', 9.5);
+        self::par($p, ($pl ? 'Declaramos que fomos atendidos' : 'Declaro que fui atendido(a)') . ' pela IMOBILIÁRIA CAMARGO – CRECI 4996 J, inscrita no CNPJ 28.987.418/0001-53, por meio do(a) corretor(a) ' . mb_strtoupper($corretor) . ', que ' . ($pl ? 'nos' : 'me') . ' apresentou o(s) imóvel(is) relacionado(s) acima, na forma e na data indicadas em cada linha, e prestou as informações sobre ele(s).', 9.5);
+        if ($temProjeto) self::par($p, ($pl ? 'Estamos cientes' : 'Estou ciente') . ' de que o imóvel apresentado por projeto ou em visita ao terreno ou à obra ainda está em construção ou será construído, e de que plantas, imagens e vídeos são ilustrativos: valem as características do memorial descritivo e do contrato.', 9.5);
+        self::par($p, ($pl ? 'Estamos cientes' : 'Estou ciente') . ' de que, vindo a adquirir qualquer dos imóveis apresentados, a negociação será feita por intermédio da Imobiliária Camargo, a quem são devidos os honorários de corretagem pela aproximação das partes, nos termos dos arts. 725 e 727 do Código Civil.', 9.5);
         $conf = array_filter(array_map(fn($c) => ($c['resp']['X_visita'] ?? '') === 'sim' ? Roteiro::nomeComprador($c['resp'], (string)$c['nome']) . (!empty($c['resp']['X_visita_em']) ? ' em ' . date('d/m/Y H:i', strtotime((string)$c['resp']['X_visita_em'])) : '') : null, $comps));
-        if ($conf) $p->linha('Visita confirmada no portal por: ' . implode('; ', $conf) . '.', self::N, 7.5);
+        if ($conf) $p->linha('Atendimento confirmado no portal por: ' . implode('; ', $conf) . '.', self::N, 7.5);
         $p->espaco(4); $p->linha('Joinville, ' . Roteiro::dataExtenso() . '.', self::N, 9, 'D');
         $ass = [];
-        foreach ($comps as $c) $ass[] = ['Visitante: ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($c['resp']['C1'] ?? ''))];
+        foreach ($comps as $c) $ass[] = ['Cliente: ' . Roteiro::nomeComprador($c['resp'], (string)$c['nome']), 'CPF/CNPJ ' . Roteiro::fmtDoc((string)($c['resp']['C1'] ?? ''))];
         $ass[] = ['Corretor: ' . $corretor, 'CRECI'];
         self::assinaturas($p, $ass);
         return self::$alvo ? '' : $p->bytes();
@@ -378,7 +385,7 @@ final class Pdfs
         $valor = ($R['comissao_pct'] ?? '') !== '' && ($R['comissao_base'] ?? '') !== '' ? Roteiro::brl((float)$R['comissao_pct'] / 100 * (float)$R['comissao_base']) : '';
         self::linhaForm($p, [['Comissão:', $pct, 1.2], ['Valor:', $valor, 0.8]], $x, $w, $a, $t);
         self::linhaForm($p, [['Forma de recebimento:', (Roteiro::RECEBIMENTO[$R['recebimento'] ?? ''] ?? '') . (($R['recebimento'] ?? '') === 'outro' ? ': ' . ($R['recebimento_outro'] ?? '') : ''), 1]], $x, $w, $a, $t);
-        self::linhaForm($p, [['Correção das parcelas:', Roteiro::correcaoTexto($R), 1]], $x, $w, $a, $t);
+        self::linhaForm($p, [['Correção das parcelas:', Roteiro::correcaoTexto($d), 1]], $x, $w, $a, $t);
         $eq = (array)($d['A7'] ?? []);
         self::linhaForm($p, [['Corretor:', (string)($eq['corretor1']['nome'] ?? ''), 1], ['Captador:', (string)($eq['captador']['nome'] ?? ''), 1]], $x, $w, $a, $t);
         $ec = (string)($R['entrega_contrato'] ?? ''); $dt = $ec !== '' ? DateTime::createFromFormat('Y-m-d\TH:i', $ec) : null;

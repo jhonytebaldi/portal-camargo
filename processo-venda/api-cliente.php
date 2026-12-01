@@ -80,7 +80,8 @@ $estado = function () use (&$c, $proc) {
         'sugestao_p15' => Roteiro::sugestaoComprovacao($resp),
         'docs' => $lista,
         'custas' => $custas,
-        'visitas' => array_map(fn($v) => ['desc' => (string)($v['desc'] ?? ''), 'data' => Roteiro::dataBr((string)($v['data'] ?? ''))], array_values(array_filter(Roteiro::visitas($d), fn($v) => trim((string)($v['desc'] ?? '')) !== ''))),
+        'correcao' => Roteiro::correcaoExplica($d) ? ['titulo' => Roteiro::correcaoTexto($d), 'textos' => Roteiro::correcaoExplica($d)] : null,
+        'visitas' => array_map(fn($v) => ['tipo' => Roteiro::atendimento($v), 'desc' => (string)($v['desc'] ?? ''), 'data' => Roteiro::dataBr((string)($v['data'] ?? ''))], array_values(array_filter(Roteiro::visitas($d), fn($v) => trim((string)($v['desc'] ?? '')) !== ''))),
         'limite' => pv_limite_upload(),
     ];
 };
@@ -141,6 +142,7 @@ try {
             $resp = $c['resp'];
             $resp['X_cl6'] = 'sim'; $resp['X_cl9'] = (string)$in['cl9']; $resp['X_declaro'] = 'sim';
             if (!empty($in['custas'])) $resp['X_custas'] = 'sim';
+            if (!empty($in['correcao']) && Roteiro::correcaoTexto($proc['dados']) !== '') { $resp['X_corr'] = Roteiro::correcaoTexto($proc['dados']); $resp['X_corr_em'] = pv_agora(); }
             if (!empty($in['visita']) && Roteiro::visitas($proc['dados'])) { $resp['X_visita'] = 'sim'; $resp['X_visita_em'] = pv_agora(); }
             $gravar($resp, ['concluido_em' => pv_agora()]);
             pv_hist((int)$proc['id'], 'roteiro_concluido', $c['nome'] . ' concluiu o roteiro' . ($corretor ? ' (digitado pelo corretor)' : ''), $corretor, 'cliente');

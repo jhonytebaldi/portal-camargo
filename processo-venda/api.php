@@ -167,8 +167,8 @@ try {
                 $quem = $doProc ? $comps : [$comp];
                 $pk = ['pre' => [], 'ficha' => false];
                 if ($qual === 'ficha_visita') {
-                    if (!Roteiro::visitas($d)) pv_json(['ok' => false, 'erro' => 'Informe na aba Proposta o imóvel que o cliente visitou.'], 400);
-                    foreach (Roteiro::visitas($d) as $vx) if (trim((string)($vx['desc'] ?? '')) === '' || (string)($vx['data'] ?? '') === '') pv_json(['ok' => false, 'erro' => 'Cada imóvel visitado precisa da descrição e da data da visita.'], 400);
+                    if (!Roteiro::visitas($d)) pv_json(['ok' => false, 'erro' => 'Informe na aba Proposta o imóvel apresentado ao cliente.'], 400);
+                    foreach (Roteiro::visitas($d) as $vx) if (trim((string)($vx['desc'] ?? '')) === '' || (string)($vx['data'] ?? '') === '') pv_json(['ok' => false, 'erro' => 'Cada imóvel precisa da descrição e da data do atendimento.'], 400);
                 }
                 if ($qual === 'proposta') {
                     $pk = pv_pacote($proc, $comps, pv_documentos($id));
