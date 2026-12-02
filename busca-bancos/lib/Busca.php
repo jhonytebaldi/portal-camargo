@@ -262,16 +262,18 @@ final class BbBusca
         }
         $dig = array_values(array_filter($pal, fn($w) => strlen($w) > 1 && !ctype_digit($w)));
         if (count($dig) >= 2) $refs[implode(' ', $dig)] ??= [$dig, implode(' ', $dig), true];   // digitado: vale também ao contrário (o digitado é parte do nome do banco)
-        if (!$refs && !$docs) return [];
+        $digGrafia = array_values(array_filter($dig, fn($w) => strlen($w) >= 4));   // palavras digitadas que aceitam grafia parecida (Illuminare/Iluminare)
+        if (!$refs && !$docs && !$digGrafia) return [];
         // mesmos filtros da busca (período, contas, tipo…), sem as palavras; o nome é comparado aqui em PHP
         $m2 = self::montar(['sem_palavras' => 1] + $f);
-        $st = $pdo->prepare("SELECT l.id, CASE WHEN l.contraparte <> '' THEN l.contraparte ELSE l.omie_nome END AS contraparte, l.nome, CASE WHEN l.doc <> '' THEN l.doc ELSE l.omie_doc END AS doc " . self::FROM . ' WHERE ' . $m2['where'] . ' ORDER BY l.data DESC, l.id DESC LIMIT 50000');
+        $st = $pdo->prepare("SELECT l.id, CASE WHEN l.contraparte <> '' THEN l.contraparte ELSE l.omie_nome END AS contraparte, l.nome, CASE WHEN l.doc <> '' THEN l.doc ELSE l.omie_doc END AS doc, l.busca, l.nota_busca, l.omie_busca " . self::FROM . ' WHERE ' . $m2['where'] . ' ORDER BY l.data DESC, l.id DESC LIMIT 50000');
         $st->execute($m2['args']);
         $achou = [];
         foreach ($st as $r) {
             $id = (int)$r['id'];
             if (isset($ja[$id])) continue;
             if ($r['doc'] !== '' && isset($docs[$r['doc']])) { $achou[$id] = 'mesmo CPF/CNPJ de ' . $docs[$r['doc']]; }
+            elseif ($digGrafia && ($g = self::grafiaDoDigitado($digGrafia, $pal, $r['busca'] . ' ' . $r['nota_busca'] . ' ' . $r['omie_busca'])) !== null) { $achou[$id] = $g; }
             else {
                 $t = $tk($r['contraparte'] !== '' ? $r['contraparte'] : $r['nome']);
                 if (count($t) < 2) continue;
@@ -287,6 +289,27 @@ final class BbBusca
             . implode(',', array_map('intval', array_keys($achou))) . ') ORDER BY l.data DESC, l.id DESC');
         $st->execute();
         return array_map(fn($r) => $r + ['motivo' => $achou[(int)$r['id']]], $st->fetchAll());
+    }
+
+    /**
+     * Todas as palavras digitadas aparecem no texto do lançamento, pelo menos uma só com grafia parecida (Illuminare → Iluminare,
+     * Fabio → Fabbio, Tiago → Thiago); palavras curtas (até 3 letras) têm de aparecer iguais. Devolve o motivo ou null.
+     */
+    public static function grafiaDoDigitado(array $digGrafia, array $pal, string $texto): ?string
+    {
+        $tokens = array_unique(array_filter(explode(' ', $texto), fn($w) => $w !== '' && !ctype_digit($w)));
+        $achadas = [];
+        foreach ($pal as $w) {
+            if (ctype_digit($w)) continue;
+            $ok = false;
+            foreach ($tokens as $t) {
+                if ($t === $w || str_contains($t, $w)) { $ok = true; break; }
+                if (in_array($w, $digGrafia, true) && strlen($t) >= 4 && self::mesmoNome($w, $t) === 2) { $ok = true; $achadas[$w] = $t; break; }
+            }
+            if (!$ok) return null;
+        }
+        if (!$achadas) return null;
+        return 'grafia parecida: ' . implode(', ', array_map(fn($w, $t) => '"' . $w . '" → "' . $t . '"', array_keys($achadas), $achadas));
     }
 
     /** forma "simplificada" de um nome para comparar grafias: th→t, ph→f, ct→t, y→i, z→s, k→c, w→v, h mudo fora de ch/lh/nh, letras dobradas */
