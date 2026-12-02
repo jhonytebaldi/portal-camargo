@@ -256,8 +256,9 @@ final class BbBusca
         $st = $pdo->prepare("SELECT l.id, CASE WHEN l.contraparte <> '' THEN l.contraparte ELSE l.omie_nome END AS contraparte, CASE WHEN l.doc <> '' THEN l.doc ELSE l.omie_doc END AS doc " . self::FROM . ' WHERE ' . $m['where']); $st->execute($m['args']);
         foreach ($st as $r) {
             $ja[(int)$r['id']] = 1;
-            if ($r['doc'] !== '') $docs[$r['doc']] = $r['contraparte'];
             $t = $tk($r['contraparte']);
+            // o CPF/CNPJ só vale como referência se a pessoa foi achada pelo NOME (não por uma anotação que a cita)
+            if ($r['doc'] !== '' && count(array_intersect($pal, $t)) === count($pal)) $docs[$r['doc']] = $r['contraparte'];
             if (count($t) >= 2 && count(array_intersect($pal, $t)) === count($pal)) $refs[implode(' ', $t)] = [$t, $r['contraparte'], false];
         }
         $dig = array_values(array_filter($pal, fn($w) => strlen($w) > 1 && !ctype_digit($w)));
