@@ -131,3 +131,8 @@ table.grid th{background:var(--soft)}
 .pv-vis input[data-vis=cod]{max-width:110px}
 
 #pv-pdfs{align-items:center}#pv-pdfs a.btn{display:inline-flex;align-items:center}
+
+/* respostas do comprador: abertas, ocupam a largura toda em colunas, para conferir sem rolar três telas */
+.pv-comp:has(.pv-resp[open]){grid-column:1/-1}
+.pv-resp[open] dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:2px 24px}
+.pv-resp[open] dl>div{break-inside:avoid}

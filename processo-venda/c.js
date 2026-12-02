@@ -160,6 +160,7 @@
     let v = S.resp[q.id];
     if ((v === undefined || v === '') && q.padrao) v = q.padrao;
     if ((v === undefined || v === '') && q.id === 'P15' && S.sugestao_p15) v = S.sugestao_p15;
+    if ((v === undefined || v === '') && q.id === 'C2' && S.nome && /\S\s+\S/.test(S.nome)) v = S.nome;   // o corretor já digitou o nome na abertura: o cliente só confere
     const ehEscolha = ['escolha', 'simnao', 'simnaosei'].includes(q.tipo);
     let h = '<div class="cartao"><p class="passo">Pergunta ' + n + ' de ' + seq.length + '</p><h1 id="tit">' + esc(q.titulo) + '</h1>';
     if (q.ajuda) h += '<p class="ajuda">' + esc(q.ajuda) + '</p>';

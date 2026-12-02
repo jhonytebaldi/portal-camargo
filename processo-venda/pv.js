@@ -96,7 +96,7 @@
 
   /* ---------------- guia: o próximo passo, da abertura até a proposta assinada ---------------- */
   const PASSOS = ['Dados do cliente', 'Documentos', 'Ficha de visita', 'Proposta', 'Assinatura'];
-  const CAMPO = {total: '[data-k="V4"]', soma: '#pv-parc', vendedor: '[data-k="V1.nome"]', imovel: '[data-k="A1"]', arras: '[data-k="V7"]', correcao: '[data-k="correcao"]', cartao: '[data-k="V7_cartao_x"]', sinal_maior: '[data-k="V7"]',
+  const CAMPO = {total: '[data-k="V4"]', soma: '#pv-parc .pv-acoes', vendedor: '[data-k="V1.nome"]', imovel: '[data-k^="V2."]', arras: '[data-k="V7"]', correcao: '[data-k="correcao"]', cartao: '[data-k="V7_cartao_x"]', sinal_maior: '[data-k="V7"]',
     doc_valor: '[data-k="V5_valor"]', doc_maior: '[data-k="V5_valor"]', sem_venc: '#pv-parc', linha_zero: '#pv-parc', venc: '#pv-parc', vendedor_doc: '[data-k="V1.cnpj"]'};
   const linkEnviado = id => { try { return localStorage.getItem('pv-link-' + id) === '1'; } catch (x) { return false; } };
   const listaPacote = () => { const pk = E.pacote || {pre: [], ficha: false}; return 'proposta' + (pk.pre.length ? ', pré-análise de ' + pk.pre.join(' e ') : '') + (pk.ficha ? ' e ficha de visita' : ''); };
@@ -111,16 +111,21 @@
       else if (tem('incompleto_' + c.id)) add(0, c.nome + (c.comecou ? ' está respondendo' : ' ainda não abriu o link'), c.comecou ? c.ok + ' de ' + c.total + ' respostas até agora. Esta tela atualiza sozinha.' : 'O link já foi enviado. Se demorar, reenvie pelo WhatsApp ou preencha com o cliente.', c.comecou ? 'Acompanhar as respostas' : 'Ver o QR code e o link', cartao, true);
       else if (tem('sem_pre_' + c.id)) add(0, c.nome + ' não terminou a pré-análise', 'Peça para concluir pelo link. Se o cliente se negou a passar esses dados, escreva a justificativa: a proposta segue sem a pré-análise dele.', 'Justificar a falta da pré-análise', {aba: 'proposta', sel: '[data-just="sem_pre_' + c.id + '"]', foco: true}, true);
       if (tem('concluir_' + c.id)) add(0, 'Falta ' + c.nome + ' concluir o roteiro', 'Respondeu tudo, mas não confirmou as declarações da última tela. Peça para abrir o link de novo, ou conclua com ele em "preencher pelo cliente".', 'Abrir o comprador', cartao, true);
+      if (tem('conjuge_' + c.id)) add(0, 'Inclua o cônjuge de ' + c.nome, 'Quem é casado ou tem união estável compra junto com o cônjuge: ele responde o próprio roteiro e assina. Se não for o caso, justifique o aviso na aba Proposta.', 'Adicionar o cônjuge', {aba: 'compradores', sel: '#nc-nome', foco: true});
       if (tem('conferir_' + c.id)) add(0, 'Confira as respostas de ' + c.nome, 'Leia com o cliente e marque "Está certo". Se houver erro, use "Corrigir".', 'Conferir as respostas', Object.assign({abrir: true}, cartao));
     }
     for (const c of E.compradores) if (tem('doc_id_' + c.id)) add(1, 'Falta o documento com foto de ' + c.nome, 'RG e CPF, ou CNH. O cliente envia pelo link; se o documento estiver com você, suba aqui.', 'Enviar o documento', {aba: 'documentos', sel: '[data-docs="' + c.id + '"]'}, !c.concluido);
     const pend = pendentes().length;
     if (pend) add(1, 'Confira ' + (pend > 1 ? pend + ' arquivos enviados' : 'o arquivo enviado'), 'Veja cada um grande na tela e confirme se está legível e no item certo.', 'Conferir agora', {visor: true});
-    if (tem('ficha_visita')) add(2, 'Ficha de visita', tem('ficha_visita').msg, 'Preencher a ficha de visita', {aba: 'proposta', sel: '#pv-visitas', foco: true});
-    const conhecidas = /^(incompleto_|sem_pre_|concluir_|conferir_|doc_id_|docs_conferir$|ficha_visita$)/;
+    if (tem('ficha_visita')) add(2, 'Ficha de visita', (D().visitas || []).length ? 'Complete a descrição e a data de cada imóvel apresentado.' : 'Informe o imóvel apresentado ao cliente e a data. A ficha vai para assinatura junto com a proposta.', 'Preencher a ficha de visita', {aba: 'proposta', sel: '#pv-visitas', foco: true});
+    const conhecidas = /^(conjuge_|incompleto_|sem_pre_|concluir_|conferir_|doc_id_|docs_conferir$|ficha_visita$)/;
     const resto = abertas.filter(c => !conhecidas.test(c.chave)), blq = resto.filter(c => c.nivel === 'bloqueia'), av = resto.filter(c => c.nivel !== 'bloqueia');
+    const ORDEM = ['vendedor', 'vendedor_doc', 'imovel', 'total', 'doc_valor', 'doc_maior', 'arras', 'sinal_maior', 'cartao', 'correcao', 'linha_zero', 'sem_venc', 'venc', 'soma'], pos = c => { const i = ORDEM.indexOf(c.chave); return i < 0 ? 50 : i; };
+    blq.sort((a, b) => pos(a) - pos(b));
     if (blq.length) add(3, 'Complete a proposta', blq[0].msg + (blq.length > 1 ? ' Depois, mais ' + (blq.length - 1) + (blq.length > 2 ? ' itens.' : ' item.') : ''), 'Preencher a proposta', {aba: 'proposta', sel: CAMPO[blq[0].chave] || '#pv-conf', foco: true});
-    if (av.length) add(3, av.length > 1 ? 'Justifique os ' + av.length + ' avisos da conferência' : 'Justifique o aviso da conferência', av[0].msg, 'Ver ' + (av.length > 1 ? 'os avisos' : 'o aviso'), {aba: 'proposta', sel: '[data-just="' + av[0].chave + '"]', foco: true});
+    const sim = av.find(c => c.chave === 'sim_falta');
+    if (sim) add(3, 'Preencha a simulação da Caixa', 'Copie os quatro números da simulação com a renda atual. Se ainda não há simulação, escreva a justificativa no aviso, no fim da aba.', 'Preencher a simulação', {aba: 'proposta', sel: '[data-k^="V9."]', foco: true});
+    else if (av.length) add(3, av.length > 1 ? 'Justifique os ' + av.length + ' avisos da conferência' : 'Justifique o aviso da conferência', av[0].msg, 'Ver ' + (av.length > 1 ? 'os avisos' : 'o aviso'), {aba: 'proposta', sel: '[data-just="' + av[0].chave + '"]', foco: true});
     return out;
   }
   function guiaEstado() {
@@ -151,11 +156,11 @@
     if (a.zapat) return acao({acao: 'zapsign_atualizar', doc: 'proposta', comprador: 0}, null, 'Situação atualizada');
     aba = a.zap ? 'proposta' : a.aba; history.replaceState(null, '', '#' + aba); desenhar();
     if (a.zap) { const b = app.querySelector('#pv-pdfs [data-zap="proposta"]'); if (b) { b.scrollIntoView({block: 'center'}); b.click(); } return; }
-    const el = a.sel && app.querySelector(a.sel); if (!el) return;
+    const cand = a.sel ? [...app.querySelectorAll(a.sel)] : [], el = cand.find(x => x.matches('input, select') && !x.value && !x.disabled) || cand[0]; if (!el) return;   // vários campos possíveis: vai no primeiro vazio
     if (a.abrir) { const d = el.querySelector('details'); if (d) d.open = true; }
     el.scrollIntoView({behavior: 'smooth', block: 'center'});
     const alvo = el.closest('label, li, tr') || el; alvo.classList.add('pv-pisca'); setTimeout(() => alvo.classList.remove('pv-pisca'), 2400);
-    if (a.foco) { const f = el.matches('input, select') ? el : el.querySelector('input:not([disabled]), select:not([disabled])'); if (f) f.focus({preventScroll: true}); }
+    if (a.foco) { const f = el.matches('input, select') ? el : el.querySelector('input:not([disabled]), select:not([disabled]), button:not([disabled])'); if (f) f.focus({preventScroll: true}); }
   }
 
   /* ---------------- ficha de visita: imóveis visitados ---------------- */
@@ -229,7 +234,7 @@
       }
       if (c.ok > 1 || c.concluido) {
         h += '<details class="pv-resp"' + (c.concluido && !c.conferido ? ' open' : '') + '><summary>' + (c.conferido ? 'Respostas (conferidas)' : 'Conferir as respostas') + '</summary><dl>';
-        for (const r of c.respostas) h += '<dt>' + esc(r.p) + '</dt><dd>' + (r.r ? esc(r.r) : '<span class="pv-falta">sem resposta</span>') + '</dd>';
+        for (const r of c.respostas) h += '<div><dt>' + esc(r.p) + '</dt><dd>' + (r.r ? esc(r.r) : '<span class="pv-falta">sem resposta</span>') + '</dd></div>';
         h += '</dl>';
         if (c.concluido) h += '<p class="pv-mini">Uso de imagem: ' + (c.imagem === 'sim' ? 'autorizou' : c.imagem === 'nao' ? '<b>não autorizou</b>' : '—') + '</p>';
         if (c.concluido && !encerrado()) h += c.conferido
@@ -643,7 +648,7 @@
     if (t.dataset.conferir) return acao({acao: 'conferir', comprador: Number(t.dataset.conferir), ok: t.dataset.ok === '1'}, null, t.dataset.ok === '1' ? 'Dados conferidos' : '');
     if (t.dataset.novolink) { if (confirm('Gerar um novo link? O link e o QR code atuais deixam de funcionar.')) acao({acao: 'novo_link', comprador: Number(t.dataset.novolink)}, null, 'Novo link gerado'); return; }
     if (t.dataset.remover) { if (confirm('Remover este comprador do processo? As respostas e os documentos dele são apagados.')) acao({acao: 'remover_comprador', comprador: Number(t.dataset.remover)}); return; }
-    if (t.dataset.addp) { const p = lerParcelas(); p.push({tipo: t.dataset.addp, qtd: 1, valor: '', venc: '', desc: ''}); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); const ult = app.querySelector('.pv-parc tbody tr:last-child [data-p=valor]'); if (ult) ult.focus(); return; }
+    if (t.dataset.addp) { const p = lerParcelas(), resto = Math.round(((Number(D().V4) || 0) - E.soma) * 100) / 100; p.push({tipo: t.dataset.addp, qtd: 1, valor: ['financiamento', 'fgts', 'outro'].includes(t.dataset.addp) && resto > 0 ? resto.toFixed(2).replace('.', ',') : '', venc: '', desc: ''}); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); const ult = app.querySelector('.pv-parc tbody tr:last-child [data-p=valor]'); if (ult) { ult.focus(); ult.select(); } return; }
     if (t.dataset.delp !== undefined) { const p = lerParcelas(); p.splice(Number(t.dataset.delp), 1); await api({acao: 'salvar', patch: {parcelas: p}}).catch(x => aviso(x.message, true)); document.getElementById('pv-parc').innerHTML = tabelaParcelas(); atualizarCalculados(); return; }
     if (t.dataset.ver) { const l = todosArquivos(); return abrirVisor(l, l.findIndex(a => a.id === Number(t.dataset.ver))); }
     if (t.id === 'drive-copiar') { t.disabled = true; t.textContent = 'Copiando… pode levar um minuto'; return acao({acao: 'drive_copiar'}, null, 'Processo copiado para o Drive'); }
