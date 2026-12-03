@@ -584,6 +584,37 @@ details.ro-api{margin:0}details.ro-api summary{cursor:pointer;font-weight:700;fo
   });
   M.el.addEventListener('click', e => { if (e.target === M.el) document.getElementById('rom-fechar').click(); });
 
+  // checklist obrigatório antes de gerar os recibos (Promise<bool>: true = todos marcados e confirmou)
+  const CHECK = ['Conferi que todas as contas a pagar devem ser pagas nessa data.',
+    'Fiz os descontos das pessoas que têm dívida.',
+    'Todas as contas a pagar têm Chave Pix / Boleto / QR code programado (perguntei à IA do Omie).',
+    'Tem saldo no Omie Cash para os pagamentos.',
+    'Busquei as contas a pagar vencendo antes da próxima quinta-feira.',
+    'Marquei para unificar os recibos.',
+    'Marquei para gerar novamente quem já tinha recibo.'];
+  function checklist(){
+    return new Promise(res => {
+      const agr = document.getElementById('ro-agrupar').checked, sub = document.getElementById('ro-subst').checked;
+      const estado = i => i === 5 ? (agr ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>')
+                        : i === 6 ? (sub ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>') : '';
+      const f = document.createElement('div'); f.className = 'cfm-fundo on'; f.style.cssText = 'display:flex;z-index:1100;opacity:1';
+      f.innerHTML = '<div class="cfm-caixa" role="dialog" aria-modal="true" style="width:min(640px,95vw);text-align:left;padding:18px 22px">'
+        + '<h2 class="cfm-tit" style="text-align:left;margin:0 0 4px">Antes de gerar os recibos</h2>'
+        + '<p class="cf-dica" style="margin:0 0 10px">Marque cada item depois de conferir. A geração só é liberada com todos marcados.</p>'
+        + CHECK.map((t, i) => '<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:14px;cursor:pointer"><input type="checkbox" data-ck style="margin-top:3px"><span>' + esc(t) + estado(i) + '</span></label>').join('')
+        + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn cf-btn-sec" data-x>Voltar</button><button type="button" class="btn" data-ok disabled>Seguir para gerar</button></div></div>';
+      document.body.appendChild(f);
+      const cks = [...f.querySelectorAll('[data-ck]')], ok = f.querySelector('[data-ok]');
+      const conta = () => { const n = cks.filter(c => c.checked).length; ok.disabled = n < cks.length; ok.textContent = n < cks.length ? 'Seguir para gerar (' + n + ' de ' + cks.length + ')' : 'Seguir para gerar'; };
+      cks.forEach(c => c.addEventListener('change', conta)); conta();
+      const fim = v => { document.removeEventListener('keydown', tecla); f.remove(); res(v); };
+      const tecla = e => { if (e.key === 'Escape') fim(false); };
+      document.addEventListener('keydown', tecla);
+      f.querySelector('[data-x]').onclick = () => fim(false);
+      ok.onclick = () => { if (cks.every(c => c.checked)) fim(true); };
+      setTimeout(() => cks[0].focus(), 50);
+    });
+  }
   const bg = document.getElementById('btn-gerar');
   bg.addEventListener('click', async () => {
     if (M.validando && !await CFModal.pergunta({titulo:'Conferência em andamento', texto:'A conferência no Omie ainda não terminou. Gerar assim mesmo? (os títulos ainda não conferidos entram sem a conferência)', ok:'Sim, gerar'})) return;
@@ -609,6 +640,8 @@ details.ro-api{margin:0}details.ro-api summary{cursor:pointer;font-weight:700;fo
     }
     if (sel.some(l => l.fora_padrao)) { document.querySelectorAll('#tbl-ro .ro-txt').forEach(b => { const l = M.linhas.find(x => x._i === +b.closest('tr').dataset.i); if (l) { b.outerHTML = tagTexto(l).replace(/^<br>/, ''); } }); ligarTxt(); }
     const itens = sel.map(l => l.t); if (!itens.length) return;
+    // checklist antes de gerar: só libera com todos os itens marcados
+    if (!await checklist()) return;
     const corpo = {csrf, itens, agrupar: document.getElementById('ro-agrupar').checked ? 1 : 0, data: document.getElementById('ro-data').value, substituir: document.getElementById('ro-subst').checked ? 1 : 0};
     bg.disabled = true;
     // 1) prévia: quantos recibos saem e quais recibos antigos seriam substituídos (por inteiro)
