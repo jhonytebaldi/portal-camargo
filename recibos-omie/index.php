@@ -180,6 +180,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string)($_SERVER['
             $pdo->prepare("UPDATE ro_recibos SET status = 'cancelado', motivo = ?, encerrado_por = ?, encerrado_em = NOW() WHERE id = ?")->execute([$motivo ?: null, $u['id'], $id]);
             exit(json_encode(['ok' => true, 'numero' => $r['numero']]));
         }
+        if (($in['acao'] ?? '') === 'excluir_lote') {
+            // vários recibos de uma vez: "cancelar" (fica no histórico, dá para restaurar) ou "apagar" (some de vez, com o PDF — só administrador)
+            if (!$gestor) $falha('só o financeiro pode excluir recibos', 403);
+            $modo = (string)($in['modo'] ?? ''); $motivo = mb_substr(trim((string)($in['motivo'] ?? '')), 0, 200);
+            if (!in_array($modo, ['cancelar', 'apagar'], true)) $falha('escolha se é para cancelar ou apagar de vez');
+            if ($modo === 'apagar' && !is_admin($u)) $falha('só administrador do portal pode apagar recibos de vez — use "cancelar" (fica no histórico como cancelado)', 403);
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array)($in['ids'] ?? [])))));
+            if (!$ids) $falha('nenhum recibo selecionado — marque os recibos na lista');
+            if (count($ids) > 500) $falha('são ' . count($ids) . ' recibos de uma vez — selecione no máximo 500 por vez');
+            $q = $pdo->prepare('SELECT id, numero, status, arquivo_path FROM ro_recibos WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'); $q->execute($ids);
+            $recs = $q->fetchAll(); $feitos = 0; $pulados = []; $arquivos = [];
+            $pdo->beginTransaction();
+            try {
+                foreach ($recs as $r) {
+                    if ($modo === 'cancelar') {
+                        if ($r['status'] !== 'atual') { $pulados[] = $r['numero'] . ' (já estava ' . $r['status'] . ')'; continue; }
+                        $pdo->prepare("UPDATE ro_recibos SET status = 'cancelado', motivo = ?, encerrado_por = ?, encerrado_em = NOW() WHERE id = ?")->execute([$motivo ?: null, $u['id'], (int)$r['id']]);
+                    } else {
+                        $pdo->prepare('DELETE FROM ro_recibo_itens WHERE recibo_id = ?')->execute([(int)$r['id']]);
+                        $pdo->prepare('UPDATE ro_recibos SET substituido_por = NULL WHERE substituido_por = ?')->execute([(int)$r['id']]);
+                        $pdo->prepare('DELETE FROM ro_recibos WHERE id = ?')->execute([(int)$r['id']]);
+                        if ($r['arquivo_path']) $arquivos[] = (string)$r['arquivo_path'];
+                    }
+                    $feitos++;
+                }
+                $pdo->commit();
+            } catch (Throwable $e) { $pdo->rollBack(); $falha('nada foi excluído — erro no banco: ' . $e->getMessage() . '. Tente de novo; se repetir, avise o administrador.', 500); }
+            foreach ($arquivos as $a) if (is_file($a)) @unlink($a);   // o PDF só sai depois que o banco confirmou
+            $nao = count($ids) - count($recs);
+            exit(json_encode(['ok' => true, 'feitos' => $feitos, 'pulados' => $pulados, 'sumidos' => $nao], JSON_UNESCAPED_UNICODE));
+        }
         if (($in['acao'] ?? '') === 'validar') {
             // confere no Omie os títulos do relatório, em blocos com orçamento de tempo (~20 s): devolve as linhas conferidas e os índices que sobraram
             $conta = (string)($in['conta'] ?? ''); if (!isset($contasApi[$conta])) $falha('API do Omie não configurada para esta empresa');
@@ -422,7 +453,7 @@ details.ro-api{margin:0}details.ro-api summary{cursor:pointer;font-weight:700;fo
 <td style="white-space:nowrap"><a class="cf-x" href="?baixar=<?= (int)$r['id'] ?>&ver=1" target="_blank" title="ver">📄</a> <a class="cf-x" href="?baixar=<?= (int)$r['id'] ?>" title="baixar">⬇</a><?php if (!empty($r['descricao_nf'])): ?> <a class="cf-x" href="#" onclick="cfNf.mostrar(this);return false" title="bruto, líquido e descrição para a Nota Fiscal" data-nf="<?= h(json_encode(['numero' => $r['numero'], 'recebedor' => $r['fornecedor_nome'], 'valor' => (float)$r['valor'], 'bruto' => (float)$r['bruto'], 'descricao_nf' => $r['descricao_nf'], 'link' => '?baixar=' . (int)$r['id'] . '&ver=1'], JSON_UNESCAPED_UNICODE)) ?>">🧾 NF</a><?php endif; ?><?php if ($gestor && $r['status'] === 'atual'): ?> <a class="cf-x ro-cancelar" href="#" data-num="<?= h($r['numero']) ?>" title="cancelar este recibo (fica guardado como cancelado)">✖</a><?php elseif ($gestor): ?> <a class="cf-x ro-restaurar" href="#" data-num="<?= h(mb_substr($r['numero'], 0, 40)) ?>" title="voltar este recibo para atual (desfaz o cancelamento/substituição)">↶ restaurar</a><?php endif; ?></td></tr>
 <?php endforeach; ?></tbody></table></div>
 <p id="h-rodape"></p>
-<p><a class="btn cf-btn-sec" id="h-zip" href="#" style="display:none">⬇ ZIP dos selecionados</a></p>
+<p><a class="btn cf-btn-sec" id="h-zip" href="#" style="display:none">⬇ ZIP dos selecionados</a><?php if ($gestor): ?> <button type="button" class="btn cf-btn-sec cf-btn-perigo" id="h-excluir" style="display:none">🗑 Excluir selecionados</button><?php endif; ?></p>
 <?php endif; ?>
 
 <script>
@@ -717,7 +748,42 @@ details.ro-api{margin:0}details.ro-api summary{cursor:pointer;font-weight:700;fo
   (function(){ const f = document.querySelector('form.ro-filtros'); if (!f) return; let n = 0;
     f.querySelectorAll('label').forEach(l => { const i = l.querySelector('input,select'); if (!i) return; const padrao = i.name === 'hstatus' ? 'todos' : ''; if ((i.value || '') !== padrao) { l.classList.add('on'); n++; } });
     const lim = document.getElementById('ro-limpar'); if (lim && n) { lim.style.display = ''; lim.textContent = '✖ limpar ' + n + ' filtro(s)'; } })();
-  function hz(){ const ids = [...document.querySelectorAll('.h-sel:checked')].map(c => +c.closest('tr').dataset.id); const z = document.getElementById('h-zip'); if (!z) return; z.style.display = ids.length ? '' : 'none'; z.href = '?zip=' + ids.join(','); z.textContent = '⬇ ZIP (' + ids.length + ')'; }
+  function hz(){ const ids = [...document.querySelectorAll('.h-sel:checked')].map(c => +c.closest('tr').dataset.id); const z = document.getElementById('h-zip'); if (!z) return; z.style.display = ids.length ? '' : 'none'; z.href = '?zip=' + ids.join(','); z.textContent = '⬇ ZIP (' + ids.length + ')';
+    const x = document.getElementById('h-excluir'); if (x) { x.style.display = ids.length ? '' : 'none'; x.textContent = '🗑 Excluir selecionados (' + ids.length + ')'; } }
+  // excluir vários recibos de uma vez: cancelar (fica no histórico) ou apagar de vez (só administrador)
+  const hx = document.getElementById('h-excluir');
+  if (hx) hx.addEventListener('click', () => {
+    const trs = [...document.querySelectorAll('.h-sel:checked')].map(c => c.closest('tr')); if (!trs.length) return;
+    const ids = trs.map(t => +t.dataset.id), atuais = trs.filter(t => !t.classList.contains('ro-encerrado')).length;
+    const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const nums = trs.slice(0, 8).map(t => '<li>' + esc(String(t.dataset.num || '').split(' / ').slice(0, 2).join(' / ')) + ' — ' + esc(String(t.dataset.rec || '').slice(0, 40)) + '</li>').join('') + (trs.length > 8 ? '<li>… e mais ' + (trs.length - 8) + '</li>' : '');
+    const f = document.createElement('div'); f.className = 'cfm-fundo on'; f.style.cssText = 'display:flex;z-index:1100;opacity:1';
+    f.innerHTML = '<div class="cfm-caixa" role="dialog" aria-modal="true" style="width:min(600px,95vw);text-align:left;padding:18px 22px">'
+      + '<h2 class="cfm-tit" style="text-align:left;margin:0 0 6px">Excluir ' + trs.length + ' recibo(s)?</h2><ul style="margin:0 0 10px 18px;font-size:13px">' + nums + '</ul>'
+      + '<label style="display:block;margin:6px 0;font-size:14px"><input type="radio" name="hxm" value="cancelar" checked> <b>Cancelar</b> — saem da lista de atuais e ficam no histórico como cancelados (o PDF continua no filtro "cancelados"; dá para restaurar). Os títulos voltam a aparecer como novos na próxima leitura.' + (atuais < trs.length ? ' <small class="cf-raw">(' + (trs.length - atuais) + ' já não estão atuais e serão pulados)</small>' : '') + '</label>'
+      + '<label style="display:block;margin:6px 0;font-size:14px' + (<?= is_admin($u) ? 'true' : 'false' ?> ? '' : ';opacity:.5') + '"><input type="radio" name="hxm" value="apagar"' + (<?= is_admin($u) ? 'true' : 'false' ?> ? '' : ' disabled') + '> <b>Apagar de vez</b> — some o registro e o PDF. <b>Não dá para desfazer.</b> ' + (<?= is_admin($u) ? 'true' : 'false' ?> ? '' : '<small>(só administrador)</small>') + '</label>'
+      + '<label style="display:block;margin-top:8px;font-size:13px">Motivo (opcional, fica no histórico ao cancelar)<input data-mot class="cf-in" style="width:100%;margin-top:4px" maxlength="200"></label>'
+      + '<div data-conf style="display:none;margin-top:10px;font-size:13.5px;color:#b4512f"><label><input type="checkbox" data-ent> Entendi: os ' + trs.length + ' recibo(s) e os PDFs serão apagados de vez</label></div>'
+      + '<div class="cf-dica" data-msg style="color:#b4512f;min-height:16px;margin-top:6px"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="btn cf-btn-sec" data-x>Voltar</button><button type="button" class="btn cf-btn-perigo" data-ok>Excluir ' + trs.length + ' recibo(s)</button></div></div>';
+    document.body.appendChild(f);
+    const $ = q => f.querySelector(q), modo = () => f.querySelector('input[name=hxm]:checked').value;
+    f.querySelectorAll('input[name=hxm]').forEach(r => r.addEventListener('change', () => { $('[data-conf]').style.display = modo() === 'apagar' ? '' : 'none'; }));
+    const sair = () => { document.removeEventListener('keydown', tecla); f.remove(); };
+    const tecla = e => { if (e.key === 'Escape') sair(); };
+    document.addEventListener('keydown', tecla);
+    $('[data-x]').onclick = sair;
+    $('[data-ok]').onclick = async () => {
+      const m = modo();
+      if (m === 'apagar' && !$('[data-ent]').checked) { $('[data-msg]').textContent = 'Marque que entendeu que apagar de vez não tem volta.'; return; }
+      $('[data-ok]').disabled = true; $('[data-msg]').textContent = m === 'apagar' ? 'apagando…' : 'cancelando…';
+      const j = await post({csrf, acao: 'excluir_lote', ids, modo: m, motivo: $('[data-mot]').value.trim()});
+      sair(); if (!j) return;
+      await CFModal.aviso({tipo: j.pulados.length || j.sumidos ? 'parcial' : 'ok', titulo: j.feitos + ' recibo(s) ' + (m === 'apagar' ? 'apagado(s)' : 'cancelado(s)'),
+        html: (j.pulados.length ? '<p style="margin:0">Pulados: ' + esc(j.pulados.slice(0, 6).join('; ')) + (j.pulados.length > 6 ? '…' : '') + '</p>' : '') + (j.sumidos ? '<p style="margin:6px 0 0">' + j.sumidos + ' não existiam mais (já tinham sido apagados).</p>' : '')});
+      location.reload();
+    };
+  });
   document.querySelectorAll('.h-sel').forEach(c => c.addEventListener('change', hz));
   document.querySelectorAll('.ro-cancelar').forEach(a => a.addEventListener('click', async e => {
     e.preventDefault();
