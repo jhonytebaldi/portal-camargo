@@ -621,13 +621,14 @@ details.ro-api{margin:0}details.ro-api summary{cursor:pointer;font-weight:700;fo
     'Todas as contas a pagar têm Chave Pix / Boleto / QR code programado (perguntei à IA do Omie).',
     'Tem saldo no Omie Cash para os pagamentos.',
     'Busquei as contas a pagar vencendo antes da próxima quinta-feira.',
+    'Conferi as NFs emitidas da semana anterior.',
     'Marquei para unificar os recibos.',
     'Marquei para gerar novamente quem já tinha recibo.'];
   function checklist(){
     return new Promise(res => {
       const agr = document.getElementById('ro-agrupar').checked, sub = document.getElementById('ro-subst').checked;
-      const estado = i => i === 5 ? (agr ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>')
-                        : i === 6 ? (sub ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>') : '';
+      const estado = i => i === 6 ? (agr ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>')
+                        : i === 7 ? (sub ? ' <small class="cf-raw">(está ligado)</small>' : ' <small style="color:#b4512f">(está DESLIGADO nesta janela)</small>') : '';
       const f = document.createElement('div'); f.className = 'cfm-fundo on'; f.style.cssText = 'display:flex;z-index:1100;opacity:1';
       f.innerHTML = '<div class="cfm-caixa" role="dialog" aria-modal="true" style="width:min(640px,95vw);text-align:left;padding:18px 22px">'
         + '<h2 class="cfm-tit" style="text-align:left;margin:0 0 4px">Antes de gerar os recibos</h2>'
