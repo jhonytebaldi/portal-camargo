@@ -50,7 +50,7 @@ final class BbDrivePush
      * Envia ao Drive os arquivos destas contas/meses, em lotes. Devolve ['enviados' => n, 'erros' => [texto]].
      * Nunca lança exceção: se o Drive falhar, a importação continua valendo e o erro aparece na tela.
      */
-    public static function enviar(PDO $pdo, array $pares): array
+    public static function enviar(PDO $pdo, array $pares, bool $registrar = true): array
     {
         $res = ['enviados' => 0, 'erros' => [], 'arquivos' => []];
         if (!$pares || !self::configurado($pdo)) return $res;
@@ -68,11 +68,11 @@ final class BbDrivePush
             try { $a = self::arquivo($pdo, $cid, $mes); } catch (Throwable $e) { $res['erros'][] = $mes . ': ' . $e->getMessage(); continue; }
             if (!$a) continue;
             $b64 = base64_encode($a['conteudo']);
-            if ($lote && ($tam + strlen($b64) > 8_000_000 || count($lote) >= 20)) $manda();
+            if ($lote && ($tam + strlen($b64) > 8_000_000 || count($lote) >= 10)) $manda();
             $lote[] = ['caminho' => $a['caminho'], 'nome' => $a['nome'], 'base64' => $b64]; $tam += strlen($b64);
         }
         $manda();
-        BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · ' . $res['enviados'] . ' arquivo(s)' . ($res['erros'] ? ' · ' . count($res['erros']) . ' erro(s): ' . mb_substr($res['erros'][0], 0, 150) : ''));
+        if ($registrar) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · ' . $res['enviados'] . ' arquivo(s)' . ($res['erros'] ? ' · ' . count($res['erros']) . ' erro(s): ' . mb_substr($res['erros'][0], 0, 150) : ''));
         return $res;
     }
 

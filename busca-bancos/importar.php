@@ -20,6 +20,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($acao === 'push_token') { BbImportador::configSet($pdo, 'push_token', bin2hex(random_bytes(24))); header('Location: /busca-bancos/importar.php?push=token#drive-envio'); exit; }
     if ($acao === 'push_pasta') { if (preg_match('~([A-Za-z0-9_-]{20,})~', (string)($_POST['push_pasta'] ?? ''), $mm)) BbImportador::configSet($pdo, 'push_pasta', $mm[1]); header('Location: /busca-bancos/importar.php?push=pasta#drive-envio'); exit; }
+    if ($acao === 'push_parte') {
+        // "Enviar tudo" em pedaços: cada chamada manda poucos arquivos e responde rápido (o gateway corta pedidos longos)
+        @set_time_limit(120); header('Content-Type: application/json; charset=utf-8');
+        $pares = BbDrivePush::todos($pdo); $de = max(0, (int)($_POST['de'] ?? 0)); $qtd = 6;
+        $r = BbDrivePush::enviar($pdo, array_slice($pares, $de, $qtd), false);
+        if ($de + $qtd >= count($pares)) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · "Enviar tudo" (' . count($pares) . ' contas/meses)');
+        echo json_encode(['total' => count($pares), 'proximo' => min(count($pares), $de + $qtd), 'enviados' => $r['enviados'], 'erros' => $r['erros']], JSON_UNESCAPED_UNICODE); exit;
+    }
     if ($acao === 'push_tudo') {
         @set_time_limit(900); @ini_set('memory_limit', '512M');
         $r = BbDrivePush::enviar($pdo, BbDrivePush::todos($pdo));
@@ -218,8 +226,37 @@ bb_cabecalho('importar', $u);
   <div class="bb-linha-form">
     <form method="post" class="bb-linha-form"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_url">
       <label>URL do app da Web <input class="bb-campo" type="url" name="push_url" value="<?= h($pushUrl) ?>" size="60" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="bb-btn" type="submit"><?= $pushUrl ? 'Salvar e testar' : 'Ligar' ?></button></form>
-    <?php if ($pushUrl): ?><form method="post" onsubmit="return confirm('Enviar ao Drive o .ofx de todas as contas e meses? Pode levar alguns minutos.')"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_tudo"><button class="bb-btn sec" type="submit">Enviar tudo agora</button></form><?php endif; ?>
+    <?php if ($pushUrl): ?><form method="post" id="bb-push-tudo"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_tudo"><button class="bb-btn sec" type="submit">Enviar tudo agora</button></form><?php endif; ?>
   </div>
+  <div id="bb-push-prog" class="bb-alerta" style="display:none"></div>
+  <script>
+  (function () {
+    const f = document.getElementById('bb-push-tudo'); if (!f) return;
+    f.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      if (!confirm('Enviar ao Drive o .ofx de todas as contas e meses? Pode levar alguns minutos; deixe esta página aberta.')) return;
+      const btn = f.querySelector('button'), box = document.getElementById('bb-push-prog'), csrf = f.querySelector('[name=csrf]').value;
+      btn.disabled = true; box.style.display = ''; box.className = 'bb-alerta';
+      let de = 0, total = null, env = 0, erros = [];
+      while (total === null || de < total) {
+        box.textContent = 'Enviando ao Drive… ' + (total === null ? '' : de + ' de ' + total + ' contas/meses');
+        let j = null;
+        for (let t = 0; t < 3 && !j; t++) {
+          try {
+            const r = await fetch(location.pathname, {method: 'POST', body: new URLSearchParams({csrf: csrf, acao: 'push_parte', de: String(de)})});
+            j = await r.json();
+          } catch (e) { await new Promise(r => setTimeout(r, 3000)); }
+        }
+        if (!j) { erros.push('o portal parou de responder em ' + de + (total ? ' de ' + total : '')); break; }
+        total = j.total; de = j.proximo; env += j.enviados; erros = erros.concat(j.erros || []);
+        if (j.proximo <= 0 && total > 0) break;
+      }
+      box.className = 'bb-alerta ' + (erros.length ? 'erro' : 'ok');
+      box.textContent = env + ' arquivo(s) enviados ao Drive' + (erros.length ? ' · ' + erros.length + ' erro(s): ' + erros.slice(0, 3).join(' · ') : '.');
+      btn.disabled = false;
+    });
+  })();
+  </script>
   <div class="bb-linha-form" style="margin-top:8px">
     <form method="post" class="bb-linha-form"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_pasta">
       <label>Pasta do Drive (link ou código) <input class="bb-campo" type="text" name="push_pasta" value="<?= h($pushPasta) ?>" size="44"></label><button class="bb-btn sec" type="submit">Trocar pasta</button></form>
