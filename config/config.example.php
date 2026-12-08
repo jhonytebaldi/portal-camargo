@@ -49,3 +49,8 @@ define('BLOQUEIO_MINUTOS', 15);
 // Pasta (fora da área pública) onde ficam os documentos dos clientes: RG, IR, FGTS, holerites.
 // Se não for definida, o módulo usa ~/processo-dados (ao lado do public_html).
 // define('PV_DATA_DIR', dirname(__DIR__) . '/processo-dados');
+
+// --- Universidade Camargo ---
+// Pasta (fora da área pública) onde ficam os vídeos e documentos dos treinamentos.
+// Se não for definida, o módulo usa ~/universidade-dados (ao lado do public_html).
+// define('UC_DATA_DIR', dirname(__DIR__) . '/universidade-dados');
