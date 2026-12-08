@@ -270,7 +270,12 @@ try {
         $id = (int)($_POST['area_id'] ?? 0);
         if ($pai !== null && (!isset(uc_areas()[$pai]) || $pai === $id)) uc_json(['ok' => false, 'msg' => 'Área de cima inválida.']);
         if ($id) $pdo->prepare('UPDATE uc_areas SET nome=?, descricao=?, parent_id=?, ordem=? WHERE id=?')->execute([$nome, $txt('descricao', 255), $pai, (int)($_POST['ordem'] ?? 0), $id]);
-        else { $pdo->prepare('INSERT INTO uc_areas (nome,descricao,parent_id,ordem) VALUES (?,?,?,?)')->execute([$nome, $txt('descricao', 255), $pai, (int)($_POST['ordem'] ?? 0)]); $id = (int)$pdo->lastInsertId(); }
+        else {
+            $pdo->prepare('INSERT INTO uc_areas (nome,descricao,parent_id,ordem) VALUES (?,?,?,?)')->execute([$nome, $txt('descricao', 255), $pai, (int)($_POST['ordem'] ?? 0)]); $id = (int)$pdo->lastInsertId();
+            // área nova já entra como "ver e treinar" para todo mundo que tem a ferramenta liberada (restrições são feitas depois, à mão, no admin)
+            $pdo->prepare("INSERT IGNORE INTO uc_user_areas (user_id, area_id, nivel)
+                           SELECT ut.user_id, ?, 'ver' FROM user_tools ut JOIN tools t ON t.id=ut.tool_id WHERE t.slug='universidade'")->execute([$id]);
+        }
         uc_json(['ok' => true, 'area_id' => $id]);
 
     case 'token_gerar':           // chave de serviço da automação: mostrada uma única vez, guardada só como hash

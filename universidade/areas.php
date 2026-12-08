@@ -9,7 +9,7 @@ uc_instalar_se_preciso();
 $areas = uc_areas();
 $n = db()->query('SELECT area_id, COUNT(*) FROM uc_processos GROUP BY area_id')->fetchAll(PDO::FETCH_KEY_PAIR);
 $filhos = []; foreach ($areas as $id => $a) $filhos[(int)$a['parent_id']][] = $id;
-uc_abrir($u, 'Áreas', 'A permissão dada numa área vale para as subáreas. Libere as pessoas em Admin › Usuários.', ['Áreas' => '']);
+uc_abrir($u, 'Áreas', 'Área nova já entra como “ver e treinar” para todos que têm a Universidade liberada; restrições são feitas em Admin › Usuários. A permissão numa área vale para as subáreas.', ['Áreas' => '']);
 
 $linha = function (int $id, int $nivel) use (&$linha, $areas, $filhos, $n): void {
     $a = $areas[$id];
