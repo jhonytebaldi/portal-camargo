@@ -1,8 +1,18 @@
-# Rotina "Fila do Pix — Alterador Omie"
+# Tarefa "Fila do Pix — execução no Chrome"
 
-Rotina do Claude (claude.ai/code/routines) disparada pelo portal (API trigger) sempre que a aba
-**Descontos** do Alterador Omie coloca títulos na fila. Roda no Chrome do Jhony (Claude in Chrome),
-logado no portal e no Omie. Também pode ser rodada à mão.
+**Como roda (desde 08/12/2026):** tarefa agendada do Claude, presa ao computador do Jhony (usa o Claude in
+Chrome dele, logado no portal e no Omie), **de segunda a sexta, de hora em hora, das 8h às 19h** (minuto 7,
+horário de Brasília). Com a fila vazia ela termina em segundos. Também pode ser rodada à mão em
+Agendados → "Fila do Pix — execução no Chrome" → Executar agora. O prompt em vigor é o da própria tarefa
+(o texto abaixo é a versão original, para referência).
+
+O disparo pelo portal (webhook / API trigger de uma rotina de nuvem) foi **desativado**: a rotina de nuvem
+não tem acesso ao Chrome do Jhony, e a tarefa que tem Chrome não aceita webhook. `AoFila::disparar()` hoje
+só apaga o token salvo e não chama nada.
+
+Desde 08/12/2026 a Capa Financeira inclui as contas a pagar sem o Pix e aplica o Pix logo depois por
+alteração — assim o "Valor do Pagamento" nasce zerado e esses títulos não precisam da fila. A fila só recebe
+títulos antigos (incluídos já com Pix, valor cheio) que levaram desconto.
 
 Por que existe: depois de um desconto, o campo **"Valor do Pagamento"** (aba *Integração Bancária e
 CNAB* do contas a pagar) continua com o valor cheio, e a API do Omie não altera esse campo (`valor_pag`

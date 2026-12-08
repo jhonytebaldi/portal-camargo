@@ -243,6 +243,7 @@ try {
     }
     if ($a === 'rotina_config') {
         if (!is_admin()) ao_json(['erro' => 'só admin configura a rotina'], 403);
+        ao_json(['erro' => 'desativado em 08/12/2026: a fila do Pix roda pela tarefa agendada no Chrome do Jhony (seg–sex, 8h–19h)'], 410);
         AoFila::salvarCfg(trim((string)($in['url'] ?? '')), trim((string)($in['token'] ?? '')));
         ao_json(['ok' => true, 'rotina' => AoFila::resumoCfg()]);
     }

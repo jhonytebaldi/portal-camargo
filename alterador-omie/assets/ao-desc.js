@@ -135,27 +135,19 @@
 
   const ST = {executando: 'executando', ok: 'lançado e conferido', aviso: 'lançado (com aviso)', parcial: 'parou no meio', erro: 'erro', desfeito: 'desfeito'};
   const STC = {ok: 'conferido', aviso: 'aviso', parcial: 'erro', erro: 'erro', desfeito: 'pulado', executando: 'enviado'};
-  const FS = {pendente: 'na fila', ok: 'zerado ✓', erro: 'erro na rotina', cancelado: 'não precisa', substituido: 'substituído'};
+  const FS = {pendente: 'na fila', ok: 'zerado ✓', erro: 'erro na tarefa', cancelado: 'não precisa', substituido: 'substituído'};
   const FSC = {pendente: 'enviado', ok: 'conferido', erro: 'erro', cancelado: 'pulado', substituido: 'pulado'};
   async function lista() {
     try {
       const j = await get({a: 'desc_lista'});
-      const pend = j.fila.filter(f => f.status === 'pendente').length, ro = j.rotina || {};
+      const pend = j.fila.filter(f => f.status === 'pendente').length;
       $('#dd-fila').innerHTML = `<div class="ao-alt-top"><h2 style="margin:0">Fila do Pix — zerar o "Valor do Pagamento" (${pend} pendente${pend === 1 ? '' : 's'})</h2>
-          <div><button type="button" class="ao-link" id="dd-conf">conferir todos agora</button> ${ro.configurada ? '<button type="button" class="ao-link" id="dd-disp">disparar a rotina agora</button>' : ''}</div></div>
-        <p class="cf-dica">A API do Omie não altera esse campo; com ele zerado o Omie paga o saldo. A rotina do Claude zera no Chrome do Jhony e o portal confere sozinho pela API.
-          ${ro.configurada ? (ro.quando ? ` Último disparo: ${new Date(ro.quando * 1000).toLocaleString('pt-BR')} — ${ro.ok ? 'ok' : 'falhou: ' + esc(ro.erro || ('HTTP ' + ro.http))}${ro.sessao ? ` (<a href="${esc(ro.sessao)}" target="_blank" rel="noopener">sessão</a>)` : ''}.` : ' A rotina ainda não foi disparada.') : ' <b>Rotina ainda não configurada no servidor</b> — os itens ficam aqui até alguém rodar a fila manualmente.'}</p>
-        ${j.admin ? `<details class="ao-op" ${ro.configurada ? '' : 'open'}><summary style="cursor:pointer;font-weight:600">Configurar a rotina do Claude (só admin)${ro.configurada ? ` — configurada (token …${esc(ro.token_fim)}, ${esc(ro.origem)})` : ''}</summary>
-          <div class="lin"><label style="flex:1">URL da rotina (API trigger)<input id="dd-rurl" value="${esc(ro.url || '')}" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_.../fire" style="width:100%"></label></div>
-          <div class="lin"><label style="flex:1">Token (sk-ant-oat01-…) ${ro.configurada ? '— deixe vazio para manter o atual' : ''}<input id="dd-rtok" type="password" autocomplete="new-password" name="ao-rotina-token" data-lpignore="true" style="width:100%"></label>
-          <button type="button" class="btn" id="dd-rsalvar">Salvar</button></div>
-          <div class="cf-dica">Gerado em claude.ai/code/routines (tarefa "Fila do Pix — Alterador Omie (API)"). Fica guardado no servidor, fora da pasta pública; a tela só mostra os 4 últimos caracteres.</div></details>` : ''}
+          <div><button type="button" class="ao-link" id="dd-conf">conferir todos agora</button></div></div>
+        <p class="cf-dica">A API do Omie não altera esse campo; com ele zerado o Omie paga o saldo. Uma tarefa agendada do Claude zera no Chrome do Jhony <b>de segunda a sexta, de hora em hora, das 8h às 19h</b> (precisa do computador dele ligado), e o portal confere sozinho pela API. Títulos enviados pela Capa Financeira desde 08/12/2026 já nascem zerados — a fila só recebe os mais antigos.</p>
         ${j.fila.length ? `<table class="ao-ptbl"><thead><tr><th>Quando</th><th>Empresa</th><th>Fornecedor</th><th>Nº documento</th><th>Valor do Pagamento</th><th>Saldo</th><th>Situação</th></tr></thead><tbody>${j.fila.map(f => `
           <tr><td>${esc(f.em)}</td><td>${esc(f.empresa)}</td><td>${esc(dec(f.forn))}</td><td><b>${esc(f.doc)}</b></td><td class="n">${brl(f.valor_pag)} → 0,00</td><td class="n">${brl(f.saldo)}</td>
           <td><span class="is ${FSC[f.status] || ''}">${esc(FS[f.status] || f.status)}</span>${f.msg ? `<div class="cf-dica" style="margin:2px 0 0">${esc(f.msg)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="cf-dica">Nada na fila.</p>'}`;
       $('#dd-conf').onclick = async e => { e.target.disabled = true; try { await get({a: 'fila_conferir', id: 'todos'}); } catch (err) { alert(err.message); } lista(); };
-      const rs = $('#dd-rsalvar'); if (rs) rs.onclick = async () => { rs.disabled = true; try { await post({a: 'rotina_config', url: $('#dd-rurl').value, token: $('#dd-rtok').value}); alert('Rotina configurada.'); } catch (err) { alert(err.message); } lista(); };
-      const dp = $('#dd-disp'); if (dp) dp.onclick = async () => { try { const r = await post({a: 'fila_disparar'}); alert(r.msg); } catch (err) { alert(err.message); } lista(); };
       $('#dd-lista').innerHTML = `<h2 style="margin-top:0">Descontos lançados</h2>${j.descontos.length ? `<table class="ao-ptbl"><thead><tr><th>Quando</th><th>Quem</th><th>Empresa</th><th>Corretor/fornecedor</th><th>Valor</th><th>Contas a pagar</th><th>Situação</th><th></th></tr></thead><tbody>${j.descontos.map(d => `
           <tr><td>${esc(d.em)}</td><td>${esc(d.por || '')}</td><td>${esc(d.empresa)}</td><td>${esc(dec(d.forn))}</td><td class="n">${brl(d.valor)}</td>
           <td>${d.itens.map(i => `${esc(i.doc)}${i.doc_gerado ? ' <span class="st">nº gerado</span>' : ''}: ${brl(i.valor)}`).join('<br>')}</td>

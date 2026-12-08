@@ -267,6 +267,10 @@ final class AoFila
     /** dispara a rotina do Claude se houver pendentes e o último disparo tiver mais de 2 min. @return string mensagem */
     public static function disparar(PDO $pdo, bool $forcar = false): string
     {
+        // 08/12/2026: desativado. A rotina de nuvem (webhook) não tem acesso ao Chrome do Jhony; a fila é processada pela tarefa
+        // agendada "Fila do Pix — execução no Chrome" (seg–sex, de hora em hora, 8h–19h). Apaga o token salvo, se houver.
+        if (is_file(self::cfgArq())) @unlink(self::cfgArq());
+        return 'a fila é processada pela tarefa agendada no Chrome do Jhony (seg–sex, de hora em hora, 8h–19h)';
         if (!self::configurada()) return 'rotina não configurada (cole a URL e o token na aba Descontos)';
         $n = (int)$pdo->query("SELECT COUNT(*) FROM ao_fila_pix WHERE status = 'pendente'")->fetchColumn();
         if (!$n) return 'fila vazia';

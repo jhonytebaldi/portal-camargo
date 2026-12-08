@@ -44,6 +44,6 @@ com um script CLI que inclui `lib/AoRegras.php`.
 - Conferência pela PesquisarLancamentos; desfazer = `CancelarPagamento`/`CancelarRecebimento` das baixas gravadas.
 - **"Valor do Pagamento" do Pix** (`valor_pag`) é só leitura na API e fica com o valor cheio após o desconto. Zerado, o Omie
   usa o saldo ("Caso o valor do pagamento esteja como zero, será considerado o valor a pagar da conta"). Vai para a fila
-  `ao_fila_pix`, processada no Chrome do Jhony pela rotina descrita em `ROTINA-FILA-PIX.md`; o portal confere por `valor_pag == 0`.
+  `ao_fila_pix`, processada no Chrome do Jhony pela tarefa agendada descrita em `ROTINA-FILA-PIX.md` (seg–sex, de hora em hora, 8h–19h); o portal confere por `valor_pag == 0`.
 - `valor_pag` = "Valor do Pagamento" da aba Integração Bancária (o valor programado para o Omie.CASH pagar), por isso vinha igual
   ao valor do documento em títulos em aberto.
