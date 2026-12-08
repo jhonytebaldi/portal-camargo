@@ -81,7 +81,7 @@ try {
                 'em' => date('d/m/Y H:i', strtotime($d['criado_em']))], $rs),
             'fila' => array_map(fn($f) => ['id' => (int)$f['id'], 'empresa' => $emps[$f['empresa']] ?? $f['empresa'], 'doc' => $f['doc'], 'forn' => $f['forn_nome'], 'saldo' => (float)$f['saldo'],
                 'valor_pag' => (float)$f['valor_pag_antes'], 'status' => $f['status'], 'msg' => $f['msg'], 'em' => date('d/m H:i', strtotime($f['criado_em']))], $fila),
-            'rotina' => ['configurada' => AoFila::configurada()] + AoFila::estado()]);
+            'rotina' => AoFila::resumoCfg() + AoFila::estado(), 'admin' => is_admin()]);
     }
     if ($a === 'fila') {   // usada pela rotina do Claude (no Chrome do Jhony, logado no portal)
         $st = $pdo->query("SELECT * FROM ao_fila_pix WHERE status = 'pendente' ORDER BY id")->fetchAll();
@@ -240,6 +240,11 @@ try {
     }
     if ($a === 'desc_desfazer') {
         ao_json(['msg' => AoDesconto::desfazer($pdo, (int)($in['id'] ?? 0))]);
+    }
+    if ($a === 'rotina_config') {
+        if (!is_admin()) ao_json(['erro' => 'só admin configura a rotina'], 403);
+        AoFila::salvarCfg(trim((string)($in['url'] ?? '')), trim((string)($in['token'] ?? '')));
+        ao_json(['ok' => true, 'rotina' => AoFila::resumoCfg()]);
     }
     if ($a === 'fila_disparar') {
         ao_json(['msg' => AoFila::disparar($pdo, true)]);

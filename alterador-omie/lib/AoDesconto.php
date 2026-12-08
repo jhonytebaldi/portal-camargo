@@ -229,19 +229,39 @@ final class AoFila
     private static function estadoArq(): string { return AoCache::dir() . '/rotina-disparo.json'; }
     public static function estado(): array { return json_decode((string)@file_get_contents(self::estadoArq()), true) ?: []; }
 
-    public static function configurada(): bool { return defined('AO_ROTINA_URL') && defined('AO_ROTINA_TOKEN') && AO_ROTINA_URL && AO_ROTINA_TOKEN; }
+    /** URL e token da rotina: constantes no config.php OU arquivo salvo pelo admin na tela (fora da pasta pública) */
+    private static function cfgArq(): string { return AoCache::dir() . '/rotina-config.json'; }
+    public static function cfg(): array
+    {
+        if (defined('AO_ROTINA_URL') && defined('AO_ROTINA_TOKEN') && AO_ROTINA_URL && AO_ROTINA_TOKEN) return ['url' => AO_ROTINA_URL, 'token' => AO_ROTINA_TOKEN, 'origem' => 'config.php'];
+        $j = json_decode((string)@file_get_contents(self::cfgArq()), true) ?: [];
+        return ['url' => (string)($j['url'] ?? ''), 'token' => (string)($j['token'] ?? ''), 'origem' => 'tela'];
+    }
+    public static function salvarCfg(string $url, string $token): void
+    {
+        if (!preg_match('#^https://api\.anthropic\.com/v1/claude_code/routines/[A-Za-z0-9_]+/fire$#', $url)) throw new RuntimeException('URL inválida (esperado https://api.anthropic.com/v1/claude_code/routines/<id>/fire)');
+        $atual = self::cfg();
+        if ($token === '') $token = $atual['token'];   // só trocar a URL
+        if (!preg_match('/^sk-ant-[A-Za-z0-9_\-]{20,}$/', $token)) throw new RuntimeException('token inválido (começa com sk-ant-)');
+        $f = self::cfgArq();
+        file_put_contents($f, json_encode(['url' => $url, 'token' => $token, 'quando' => time()]));
+        @chmod($f, 0600);
+    }
+    public static function configurada(): bool { $c = self::cfg(); return $c['url'] !== '' && $c['token'] !== ''; }
+    public static function resumoCfg(): array { $c = self::cfg(); return ['configurada' => $c['url'] !== '' && $c['token'] !== '', 'url' => $c['url'], 'token_fim' => $c['token'] ? substr($c['token'], -4) : '', 'origem' => $c['origem']]; }
 
     /** dispara a rotina do Claude se houver pendentes e o último disparo tiver mais de 2 min. @return string mensagem */
     public static function disparar(PDO $pdo, bool $forcar = false): string
     {
-        if (!self::configurada()) return 'rotina não configurada (AO_ROTINA_URL/AO_ROTINA_TOKEN no config.php)';
+        if (!self::configurada()) return 'rotina não configurada (cole a URL e o token na aba Descontos)';
         $n = (int)$pdo->query("SELECT COUNT(*) FROM ao_fila_pix WHERE status = 'pendente'")->fetchColumn();
         if (!$n) return 'fila vazia';
         $e = self::estado();
         if (!$forcar && time() - (int)($e['quando'] ?? 0) < self::INTERVALO_DISPARO) return 'rotina disparada há menos de 2 min — ela processa a fila inteira';
-        $ch = curl_init(AO_ROTINA_URL);
+        $cfg = self::cfg();
+        $ch = curl_init($cfg['url']);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
-            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . AO_ROTINA_TOKEN, 'anthropic-version: 2023-06-01', 'anthropic-beta: experimental-cc-routine-2026-04-01', 'Content-Type: application/json'],
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $cfg['token'], 'anthropic-version: 2023-06-01', 'anthropic-beta: experimental-cc-routine-2026-04-01', 'Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode(['text' => "Fila do Alterador Omie: $n título(s) para zerar o Valor do Pagamento do Pix."])]);
         $resp = (string)curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
         $j = json_decode($resp, true) ?: [];

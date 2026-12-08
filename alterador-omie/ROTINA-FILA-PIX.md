@@ -44,7 +44,7 @@ Leia antes a skill chrome-browser. Use o Chrome que estiver conectado (se houver
 ## Como ligar o disparo automático
 
 1. Em claude.ai/code/routines, abra esta rotina → **Add trigger → API** → copie a URL e gere o token.
-2. No hPanel (Gerenciador de Arquivos), edite `portal-config/config.php` e acrescente:
+2. Na aba **Descontos** do Alterador (admin), em "Configurar a rotina do Claude", cole a URL e o token. (Alternativa: no `portal-config/config.php`)
    `define('AO_ROTINA_URL', '<url>');` e `define('AO_ROTINA_TOKEN', '<token>');`
 3. Pronto: cada desconto que deixar título na fila dispara a rotina (no máximo 1 disparo a cada 2 min;
    a rotina processa a fila inteira). A aba Descontos mostra o último disparo e tem "disparar agora".
