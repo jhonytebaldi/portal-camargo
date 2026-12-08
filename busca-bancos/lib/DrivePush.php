@@ -113,7 +113,7 @@ final class BbDrivePush
         return <<<JS
 // Busca Bancos (portal.imobcamargo.com.br) → Google Drive
 // Recebe do portal o .ofx de cada conta e mês e grava em ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx,
-// substituindo o arquivo de mesmo nome (o antigo vai para a lixeira).
+// atualizando o conteúdo do arquivo de mesmo nome quando ele já existe (mantém o mesmo arquivo e o histórico de versões).
 const PASTA_RAIZ = '$pasta';
 const TOKEN = '$token';
 
@@ -130,9 +130,21 @@ function doPost(e) {
       try {
         let p = raiz;
         String(a.caminho).split('/').filter(String).forEach(function (n) { const it = p.getFoldersByName(n); p = it.hasNext() ? it.next() : p.createFolder(n); });
-        const velhos = p.getFilesByName(a.nome);
-        const f = p.createFile(Utilities.newBlob(Utilities.base64Decode(a.base64), 'application/octet-stream', a.nome));
-        while (velhos.hasNext()) { const v = velhos.next(); if (v.getId() !== f.getId()) v.setTrashed(true); }
+        const bytes = Utilities.base64Decode(a.base64);
+        // já existe arquivo com esse nome: troca o conteúdo dele (vale para arquivo de outro dono, basta poder editar)
+        const lista = []; const it = p.getFilesByName(a.nome); while (it.hasNext()) lista.push(it.next());
+        lista.sort(function (x, y) { return (x.getSize() > 0 ? 0 : 1) - (y.getSize() > 0 ? 0 : 1) || x.getDateCreated() - y.getDateCreated(); });
+        let f;
+        if (lista.length) {
+          f = lista[0];
+          const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + f.getId() + '?uploadType=media&supportsAllDrives=true',
+            {method: 'patch', contentType: 'application/octet-stream', payload: bytes, headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions: true});
+          if (r.getResponseCode() >= 300) throw new Error('não consegui atualizar o arquivo (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 150));
+          // cópias repetidas com o mesmo nome: vão para a lixeira (as que esta conta pode apagar)
+          for (let i = 1; i < lista.length; i++) { try { lista[i].setTrashed(true); } catch (x) {} }
+        } else {
+          f = p.createFile(Utilities.newBlob(bytes, 'application/octet-stream', a.nome));
+        }
         out.push({nome: a.caminho + '/' + a.nome, id: f.getId()});
       } catch (x) { out.push({nome: a.caminho + '/' + a.nome, erro: String(x)}); }
     });

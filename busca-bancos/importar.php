@@ -207,7 +207,7 @@ bb_cabecalho('importar', $u);
 
 <section class="bb-card" id="drive-envio">
   <h2>Enviar para a pasta do Google Drive</h2>
-  <p>Cada vez que um extrato é importado aqui, o .ofx de cada conta e mês mexido vai sozinho para a pasta do Drive, na mesma estrutura do "Baixar completo" (<code>ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx</code>): o original do banco quando houver; senão o recorte do mês ou o recriado. O arquivo de mesmo nome é substituído (o antigo vai para a lixeira do Drive).
+  <p>Cada vez que um extrato é importado aqui, o .ofx de cada conta e mês mexido vai sozinho para a pasta do Drive, na mesma estrutura do "Baixar completo" (<code>ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx</code>): o original do banco quando houver; senão o recorte do mês ou o recriado. Se já existe um arquivo com o mesmo nome, o conteúdo dele é atualizado (fica o mesmo arquivo, com o histórico de versões do Drive).
     <?= !$pushUrl ? '<b>Ainda não ligado</b> — siga os passos abaixo (uma vez só).' : ($pushUltimo ? 'Último envio: <b>' . h($pushUltimo) . '</b>.' : 'Ligado; nenhum envio ainda.') ?></p>
   <?php $pq = (string)($_GET['push'] ?? ''); if ($pq === 'ok'): ?><div class="bb-alerta ok">Ligado! O script respondeu e enxerga a pasta "<?= h((string)($_GET['pasta'] ?? '')) ?>".</div>
   <?php elseif ($pq === 'erro'): ?><div class="bb-alerta erro">O script não respondeu como esperado: <?= h((string)($_GET['msg'] ?? '')) ?></div>
