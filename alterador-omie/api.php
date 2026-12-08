@@ -8,7 +8,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
 require_login();
 ao_instalar_se_preciso();   // admin: cria tabelas e registra a ferramenta antes da checagem de acesso (1ª visita)
-$u = require_tool('alterador-omie');
+// ações da ferramenta "Descontos de Corretores" (/descontos/): liberadas para quem tem essa ferramenta OU o Alterador;
+// todas as outras exigem o Alterador (quem só lança desconto não altera títulos em massa)
+const AO_ACOES_DESCONTO = ['forn', 'desc_opcoes', 'desc_lista', 'desc_executar', 'desc_desfazer', 'fila', 'fila_conferir', 'fila_erro', 'fila_disparar'];
+$aPedida = (string)($_GET['a'] ?? $_POST['a'] ?? '');
+if ($aPedida === '' && isset($_POST['dados'])) $aPedida = (string)((json_decode((string)$_POST['dados'], true) ?: [])['a'] ?? '');
+if (in_array($aPedida, AO_ACOES_DESCONTO, true) && user_has_tool('descontos-omie')) $u = require_login();
+else $u = require_tool('alterador-omie');
 $pdo = db();
 $a = (string)($_GET['a'] ?? $_POST['a'] ?? '');
 $post = $_SERVER['REQUEST_METHOD'] === 'POST';

@@ -1,0 +1,55 @@
+/* descontos/dc.css — linguagem visual da Área do Construtor (Camargo): marinho #2A4797, dourado #F2B705,
+   Barlow Condensed nos títulos + Ubuntu no texto. */
+:root{color-scheme:light;--bg:#fff;--ink:#121a3a;--mut:#5a6385;--line:#e2e6f2;--soft:#f3f6fc;--navy:#2a4797;--acc:#f2b705;--ok:#1fa874;--okbg:#e6f4ea;--late:#e5484d;--latebg:#fde4e4;--warnbg:#fff4cc;--warn:#7a5a00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Ubuntu,system-ui,sans-serif}
+a{color:var(--navy)}
+.topo{background:#1d3270;color:#d3ddf7;font-size:13px;padding:8px max(5vw,16px);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.topo a{color:#d3ddf7}.topo .volta{color:#fff;text-decoration:none;font-weight:700}.topo .esp{margin-left:auto}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.band.soft{background:var(--soft)}
+h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.02;text-transform:uppercase;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px)}h2{font-size:clamp(24px,3vw,34px);margin-bottom:6px}
+h3{font:500 15px Ubuntu,sans-serif;color:var(--mut);margin:22px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.kick{color:var(--mut);font-size:15px;margin:6px 0 10px;max-width:820px}
+.hero{background:linear-gradient(160deg,#2f50a6 0%,#2a4797 45%,#1d3270 100%);color:#fff}.hero .kick{color:#d3ddf7}.hero h1 b{color:var(--acc)}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;font:700 13px Ubuntu;letter-spacing:.02em;color:#d3ddf7}
+.emp{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;color:#d3ddf7}
+.emp select{font:500 15px Ubuntu;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:#fff;color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 24px;margin-top:22px}
+.kpi{padding:12px 0 4px;border-top:3px solid rgba(255,255,255,.85)}
+.kpi .big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:clamp(30px,3.4vw,44px);white-space:nowrap;color:#fff;line-height:1.05}
+.kpi:first-child .big{color:var(--acc)}.kpi small{display:block;font-size:13px;color:#d3ddf7}
+/* formulário */
+.ao-op .lin{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin:10px 0}
+.ao-op label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut);font-weight:500}
+input,select{font:15px Ubuntu,sans-serif;color:var(--ink)}
+.ao-op input,.ao-op select,td input[data-pv]{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+td input[data-pv]{min-height:36px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn{font:500 15px Ubuntu;min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--navy);color:#fff;cursor:pointer}
+.btn:hover{background:#1d3270}.btn:disabled{opacity:.6;cursor:default}
+.ao-link{background:none;border:0;padding:0;font:500 14px Ubuntu;color:var(--navy);text-decoration:underline;cursor:pointer}
+.cf-dica{color:var(--mut);font-size:13px}code{background:var(--soft);border-radius:4px;padding:0 4px}
+.ao-alt-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+/* tabelas */
+.ao-scroll{overflow-x:auto}
+.ao-ptbl{border-collapse:collapse;width:100%;font-size:14px;margin-top:6px}
+.ao-ptbl th,.ao-ptbl td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.ao-ptbl th{font-size:13px;color:var(--mut);font-weight:500}
+.ao-ptbl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ao-ptbl input[type=checkbox],.ao-ptbl input[type=radio]{width:18px;height:18px;accent-color:var(--navy)}
+.band.soft .ao-ptbl{background:#fff;border-radius:10px}
+.st,.is{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--soft);color:var(--mut)}
+.st.ATRASADO{background:var(--latebg);color:#a1262a}.st.A-VENCER,.st.VENCE-HOJE{background:var(--warnbg);color:var(--warn)}.st.PAGO,.st.RECEBIDO,.st.LIQUIDADO{background:var(--okbg);color:#176b48}
+.is.conferido{background:var(--okbg);color:#176b48}.is.enviado{background:#e5ecfb;color:var(--navy)}.is.aviso{background:var(--warnbg);color:var(--warn)}.is.erro{background:var(--latebg);color:#a1262a}.is.pulado{background:var(--soft);color:var(--mut)}
+/* resumo e confirmação */
+.ao-res{display:flex;gap:10px;flex-wrap:wrap;font-size:14px;margin:16px 0 8px}.ao-res span{background:var(--soft);border-radius:10px;padding:6px 12px}
+.ao-res .ok{background:var(--okbg);color:#176b48}.ao-res .bl{background:var(--latebg);color:#a1262a}
+.ao-conf{background:linear-gradient(160deg,#2f50a6,#1d3270);color:#fff;border-radius:12px;padding:16px 18px;margin-top:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.ao-conf .btn{background:var(--acc);color:#121a3a;font-weight:700}.ao-conf .btn:hover{background:#ffc928}
+.erro,.ok-box,.ao-nota{border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px}
+.erro{background:var(--latebg);color:#a1262a}.ok-box{background:var(--okbg);color:#176b48}.ao-nota{background:var(--warnbg);color:var(--warn)}
+.ao-spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--navy);border-radius:50%;animation:dcspin .8s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes dcspin{to{transform:rotate(360deg)}}
+.rodape{text-align:center;color:var(--mut);font-size:13px;padding:24px}

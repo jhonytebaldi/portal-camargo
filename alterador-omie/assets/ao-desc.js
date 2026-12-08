@@ -5,14 +5,18 @@
   const raiz = document.getElementById('ao'), el = document.getElementById('ao-desc');
   if (!raiz || !el) return;
   const CSRF = raiz.dataset.csrf;
+  // PAGINA: ferramenta própria /descontos/ (visual Camargo, seções em faixas); senão, aba do Alterador (cards)
+  const PAGINA = raiz.dataset.pagina === 'descontos', API = raiz.dataset.api || 'api.php';
+  const abre = (id, soft) => PAGINA ? `<section class="band${soft ? ' soft' : ''}"><div class="wrap"${id ? ` id="${id}"` : ''}>` : `<div class="card"${id ? ` id="${id}"` : ''}>`;
+  const fecha = () => PAGINA ? '</div></section>' : '</div>';
   const $ = (s, e) => (e || document).querySelector(s), $$ = (s, e) => [...(e || document).querySelectorAll(s)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const dec = s => String(s == null ? '' : s).replace(/&(amp|lt|gt|quot|#39);/g, (x, k) => ({amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'"}[k]));
   const brl = v => 'R$ ' + (+v || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const num = s => { s = String(s || '').trim().replace(/r\$|\s/gi, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = parseFloat(s); return isNaN(n) ? 0 : Math.round(n * 100) / 100; };
   const fmt = n => (+n || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  async function get(p) { const r = await fetch('api.php?' + new URLSearchParams(p), {credentials: 'same-origin'}); const j = await r.json().catch(() => ({erro: 'resposta inválida (HTTP ' + r.status + ')'})); if (j.erro) throw new Error(j.erro); return j; }
-  async function post(d) { const fd = new FormData(); fd.append('csrf', CSRF); fd.append('dados', JSON.stringify(d)); const r = await fetch('api.php', {method: 'POST', body: fd, credentials: 'same-origin'}); let j; try { j = JSON.parse(await r.text()); } catch (e) { throw new Error(r.status === 403 ? 'sessão expirada — recarregue a página' : 'resposta inválida (HTTP ' + r.status + ')'); } if (j.erro) throw new Error(j.erro); return j; }
+  async function get(p) { const r = await fetch(API + '?' + new URLSearchParams(p), {credentials: 'same-origin'}); const j = await r.json().catch(() => ({erro: 'resposta inválida (HTTP ' + r.status + ')'})); if (j.erro) throw new Error(j.erro); return j; }
+  async function post(d) { const fd = new FormData(); fd.append('csrf', CSRF); fd.append('dados', JSON.stringify(d)); const r = await fetch(API, {method: 'POST', body: fd, credentials: 'same-origin'}); let j; try { j = JSON.parse(await r.text()); } catch (e) { throw new Error(r.status === 403 ? 'sessão expirada — recarregue a página' : 'resposta inválida (HTTP ' + r.status + ')'); } if (j.erro) throw new Error(j.erro); return j; }
 
   // próxima quinta-feira (dia de pagamento); hoje, se for quinta
   function proximaQuinta() { const d = new Date(); d.setDate(d.getDate() + ((4 - d.getDay() + 7) % 7)); return d.toISOString().slice(0, 10); }
@@ -23,7 +27,7 @@
 
   function tela() {
     el.innerHTML = `
-      <div class="card">
+      ${abre('')}
         <h2 style="margin-top:0">Novo desconto</h2>
         <p class="cf-dica" style="margin-top:0">Lança o desconto no contas a pagar do corretor (baixa de desconto na conta <b>Adiantamento ao Fornecedor</b>, sem mexer no Pix) e o recebimento do mesmo valor no contas a receber da dívida. Tudo pela API, na hora, conferido.</p>
         <div class="ao-op"><div class="lin">
@@ -33,9 +37,9 @@
           <button type="button" class="btn" id="dd-buscar">Buscar contas</button>
         </div></div>
         <div id="dd-op"></div>
-      </div>
-      <div class="card" id="dd-fila"></div>
-      <div class="card" id="dd-lista"></div>`;
+      ${fecha()}
+      ${abre('dd-fila', true)}${fecha()}
+      ${abre('dd-lista')}${fecha()}`;
     let tmo;
     $('#dd-busca').addEventListener('input', e => {
       clearTimeout(tmo); const q = e.target.value.trim(); if (q.length < 2) return;
@@ -104,7 +108,7 @@
       : '<p class="cf-dica">Nenhuma conta a receber em aberto deste cadastro.</p>';
     h += `<div class="ao-op"><div class="lin">
         <label style="flex:1">Observação do desconto (contas a pagar)<input id="dd-obsd" value="${esc(D.obsDesc)}" style="width:100%"></label>
-        <label style="flex:1">Observação do recebimento (contas a receber) — <code>{doc}</code> vira o Nº do documento<input id="dd-obsr" value="${esc(D.obsRec)}" style="width:100%"></label>
+        <label style="flex:1"><span>Observação do recebimento (contas a receber) — <code>{doc}</code> vira o Nº do documento</span><input id="dd-obsr" value="${esc(D.obsRec)}" style="width:100%"></label>
       </div></div>`;
     const okSoma = v > 0 && Math.abs(tot - v) < 0.005;
     h += `<div class="ao-res"><span class="${okSoma ? 'ok' : 'bl'}">Descontando ${brl(tot)}${v ? ' de ' + brl(v) : ''}</span>${r ? `<span>recebe em: ${esc(r.doc || ('título de ' + brl(r.valor) + ', venc. ' + r.venc))} (${esc(r.cc)})</span>` : '<span class="bl">escolha a conta a receber</span>'}</div>`;
@@ -141,6 +145,7 @@
     try {
       const j = await get({a: 'desc_lista'});
       const pend = j.fila.filter(f => f.status === 'pendente').length;
+      kpis(j, pend);
       $('#dd-fila').innerHTML = `<div class="ao-alt-top"><h2 style="margin:0">Fila do Pix — zerar o "Valor do Pagamento" (${pend} pendente${pend === 1 ? '' : 's'})</h2>
           <div><button type="button" class="ao-link" id="dd-conf">conferir todos agora</button></div></div>
         <p class="cf-dica">A API do Omie não altera esse campo; com ele zerado o Omie paga o saldo. Uma tarefa agendada do Claude zera no Chrome do Jhony <b>de segunda a sexta, de hora em hora, das 8h às 19h</b> (precisa do computador dele ligado), e o portal confere sozinho pela API. Títulos enviados pela Capa Financeira desde 08/12/2026 já nascem zerados — a fila só recebe os mais antigos.</p>
@@ -160,6 +165,20 @@
     } catch (err) { $('#dd-lista').innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
   }
 
+  // números do topo (só na página própria): semana atual (seg–dom) e mês, descontos válidos (sem desfeitos/erros)
+  function kpis(j, pend) {
+    const k = document.getElementById('dc-kpis'); if (!k) return;
+    const hoje = new Date(), ini = new Date(hoje); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7));
+    const dt = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? new Date(+m[3], m[2] - 1, +m[1]) : null; };
+    const val = j.descontos.filter(d => ['ok', 'aviso', 'parcial'].includes(d.status));
+    const sem = val.filter(d => dt(d.em) >= ini), mes = val.filter(d => { const x = dt(d.em); return x && x.getMonth() === hoje.getMonth() && x.getFullYear() === hoje.getFullYear(); });
+    const soma = a => a.reduce((t, d) => t + d.valor, 0);
+    k.innerHTML = `<div class="kpi"><div class="big">${brl(soma(sem))}</div><small>descontado nesta semana · ${sem.length} lançamento${sem.length === 1 ? '' : 's'}</small></div>
+      <div class="kpi"><div class="big">${brl(soma(mes))}</div><small>no mês · ${mes.length} lançamento${mes.length === 1 ? '' : 's'}</small></div>
+      <div class="kpi"><div class="big">${pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
+  }
+
+  if (PAGINA) { D.carregado = true; tela(); }
   document.querySelectorAll('[data-aba="descontos"]').forEach(b => b.addEventListener('click', () => { if (!D.carregado) { D.carregado = true; tela(); } else lista(); }));
   document.getElementById('ao-emp').addEventListener('change', () => { D.forn = ''; D.fornNome = ''; D.op = null; if (D.carregado) tela(); });
 })();

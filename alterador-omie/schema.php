@@ -6,7 +6,7 @@
    ===================================================================== */
 declare(strict_types=1);
 
-const AO_SCHEMA_VERSAO = 2;
+const AO_SCHEMA_VERSAO = 3;
 
 function ao_instalar_se_preciso(): void
 {
@@ -25,6 +25,11 @@ function ao_migrar(PDO $pdo): array
     if (!(int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug = 'alterador-omie'")->fetchColumn()) {
         $pdo->prepare("INSERT INTO tools (slug, nome, descricao, icone, caminho, ativo, ordem) VALUES ('alterador-omie', 'Alterador Omie', 'Altera em massa campos de contas a pagar e a receber no Omie, com conferência', '🛠️', '/alterador-omie/', 1, 47)")->execute();
         $feitos[] = 'ferramenta alterador-omie';
+    }
+    if (!(int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug = 'descontos-omie'")->fetchColumn()) {
+        // ferramenta própria para os descontos (08/12/2026) — acesso marcado por usuário no admin, independente do Alterador
+        $pdo->prepare("INSERT INTO tools (slug, nome, descricao, icone, caminho, ativo, ordem) VALUES ('descontos-omie', 'Descontos de Corretores', 'Desconto semanal da dívida do corretor no Omie: baixa no contas a pagar e recebimento no contas a receber', '💸', '/descontos/', 1, 48)")->execute();
+        $feitos[] = 'ferramenta descontos-omie';
     }
     if (!$tem('ao_rodadas')) {
         $pdo->exec("CREATE TABLE ao_rodadas (
