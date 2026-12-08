@@ -158,7 +158,7 @@ admin_header('usuarios', $u);
             <option value="" <?= $nv===''?'selected':'' ?>>sem acesso</option><option value="ver" <?= $nv==='ver'?'selected':'' ?>>ver e treinar</option><option value="editar" <?= $nv==='editar'?'selected':'' ?>>editar e acompanhar</option>
           </select></label>
       <?php endforeach; ?>
-      <p class="mut" style="font-size:12px;margin:6px 0 0">Marque também a ferramenta "Universidade Camargo". O acesso a uma área vale para as subáreas. "Editar" permite gravar e subir material e ver o painel de quem treinou.</p>
+      <p class="mut" style="font-size:12px;margin:6px 0 0">Ao marcar a ferramenta "Universidade Camargo", todas as áreas já entram como "ver e treinar"; ajuste aqui o que for diferente. O acesso a uma área vale para as subáreas. "Editar" permite gravar e subir material e ver o painel de quem treinou.</p>
     </div>
     <?php endif; ?>
   </div>
@@ -172,6 +172,7 @@ document.querySelectorAll('.ck').forEach(ck=> ck.addEventListener('change', asyn
   const body={action, user_id:UID, on, csrf:CSRF}; body[kind==='tool'?'tool_id':kind==='construtor'?'slug':'team_id']=ck.dataset.id;
   const r=await fetch('/admin/acao.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
   const j=await r.json(); if(!j.ok){ alert(j.msg||'erro'); ck.checked=!ck.checked; }
+  if(j.ok && j.uc_padrao) location.reload();   // Universidade liberada: mostra as áreas já marcadas com "ver e treinar"
 }));
 document.querySelectorAll('.uc-nv').forEach(sel=>{ let antes=sel.value; sel.addEventListener('change', async ()=>{
   const r=await fetch('/admin/acao.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({action:'user_uc_area',user_id:UID,area_id:sel.dataset.id,nivel:sel.value,csrf:CSRF})});

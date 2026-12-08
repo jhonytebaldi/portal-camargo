@@ -43,7 +43,19 @@ try {
                         ->execute([(int)$_POST['user_id'], (int)$_POST['tool_id']]);
             else     $pdo->prepare('DELETE FROM user_tools WHERE user_id=? AND tool_id=?')
                         ->execute([(int)$_POST['user_id'], (int)$_POST['tool_id']]);
-            jout(['ok'=>true]);
+            // Universidade Camargo: ao liberar a ferramenta, o usuário já entra com "ver e treinar" em todas as
+            // áreas (uma linha por área, para dar para tirar uma a uma). Quem já tem nível marcado numa área não muda.
+            $ucPadrao = 0;
+            if ($on) {
+                $st = $pdo->prepare("SELECT slug FROM tools WHERE id=?"); $st->execute([(int)$_POST['tool_id']]);
+                if ($st->fetchColumn() === 'universidade') {
+                    try {
+                        $st = $pdo->prepare("INSERT IGNORE INTO uc_user_areas (user_id, area_id, nivel) SELECT ?, id, 'ver' FROM uc_areas WHERE ativo=1");
+                        $st->execute([(int)$_POST['user_id']]); $ucPadrao = $st->rowCount();
+                    } catch (Throwable $e) { /* tabelas da Universidade ainda não instaladas */ }
+                }
+            }
+            jout(['ok'=>true, 'uc_padrao'=>$ucPadrao]);
 
         case 'user_team':
             $on = ($_POST['on'] ?? '') === '1';
