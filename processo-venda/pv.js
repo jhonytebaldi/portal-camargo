@@ -197,7 +197,8 @@
     let n = 0;
     if (k === 'compradores') n = E.compradores.filter(c => !c.concluido || !c.conferido).length;
     if (k === 'proposta') n = E.conferencias.filter(c => c.nivel === 'bloqueia' || !c.justificativa).length;
-    if (k === 'documentos') n = E.compradores.reduce((s, c) => s + c.faltam, 0) + E.docs.filter(d => d.obrig && !d.depois && !validos(d).length).length + pendentes().length;
+    // antes do aceite só conta o que trava a proposta (documento com foto de cada comprador) e o que espera conferência; o resto é cobrado depois
+    if (k === 'documentos') n = (E.status === 'aberto' ? E.conferencias.filter(c => c.chave.startsWith('doc_id_')).length : E.compradores.reduce((s, c) => s + c.faltam, 0) + E.docs.filter(d => d.obrig && !d.depois && !validos(d).length).length) + pendentes().length;
     return n ? ' <span class="pv-cont">' + n + '</span>' : '';
   }
 
