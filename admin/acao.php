@@ -63,6 +63,14 @@ try {
                         ->execute([(int)$_POST['user_id'], $slug]);
             jout(['ok'=>true]);
 
+        case 'user_uc_area':     // Universidade Camargo: nível do usuário numa área ('' tira o acesso)
+            $nivel = (string)($_POST['nivel'] ?? '');
+            $uid = (int)($_POST['user_id'] ?? 0); $aid = (int)($_POST['area_id'] ?? 0);
+            if (!$uid || !$aid || !in_array($nivel, ['', 'ver', 'editar'], true)) jout(['ok'=>false,'msg'=>'Dados inválidos.']);
+            if ($nivel === '') $pdo->prepare('DELETE FROM uc_user_areas WHERE user_id=? AND area_id=?')->execute([$uid, $aid]);
+            else $pdo->prepare('INSERT INTO uc_user_areas (user_id, area_id, nivel) VALUES (?,?,?) ON DUPLICATE KEY UPDATE nivel=VALUES(nivel)')->execute([$uid, $aid, $nivel]);
+            jout(['ok'=>true]);
+
         case 'broker_deactivate':
             // Marca a data do desligamento: o coletor congela os dados dele
             // nessa data e para de acumular atividade nova.

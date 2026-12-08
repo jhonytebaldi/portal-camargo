@@ -46,16 +46,25 @@ $tools = $pdo->query('SELECT id,nome,slug FROM tools WHERE ativo=1 ORDER BY orde
 $teams = $pdo->query('SELECT id,nome FROM teams ORDER BY nome')->fetchAll();
 // Área do Construtor: páginas por construtora (tabela criada em /admin/migrar.php)
 try { $coPags = $pdo->query('SELECT slug,nome FROM co_paginas WHERE ativo=1 ORDER BY ordem,nome')->fetchAll(); } catch (Throwable $e) { $coPags = []; }
+// Universidade Camargo: áreas (árvore) — cada usuário pode ver ou editar cada área
+$ucAreas = [];
+try {
+    $ucTodas = $pdo->query('SELECT id,parent_id,nome FROM uc_areas WHERE ativo=1 ORDER BY ordem,nome')->fetchAll();
+    $ucFilhos = []; foreach ($ucTodas as $a) $ucFilhos[(int)$a['parent_id']][] = $a;
+    $ucAnda = function (int $pai, int $nivel) use (&$ucAnda, &$ucAreas, $ucFilhos): void { foreach ($ucFilhos[$pai] ?? [] as $a) { $ucAreas[] = $a + ['nivel' => $nivel]; $ucAnda((int)$a['id'], $nivel + 1); } };
+    $ucAnda(0, 0);
+} catch (Throwable $e) { $ucAreas = []; }
 $brokers = $pdo->query('SELECT id,nome,email FROM brokers WHERE ativo=1 ORDER BY nome')->fetchAll();
 $semUser = $pdo->query('SELECT id,nome,email FROM brokers WHERE ativo=1 AND id NOT IN (SELECT broker_id FROM users WHERE broker_id IS NOT NULL) ORDER BY nome')->fetchAll();
 
-$edit=null; $uTools=[]; $uTeams=[]; $uCo=[];
+$edit=null; $uTools=[]; $uTeams=[]; $uCo=[]; $uUc=[];
 if (isset($_GET['id'])) {
     $st=$pdo->prepare('SELECT * FROM users WHERE id=?'); $st->execute([(int)$_GET['id']]); $edit=$st->fetch();
     if ($edit){
         $st=$pdo->prepare('SELECT tool_id FROM user_tools WHERE user_id=?'); $st->execute([$edit['id']]); $uTools=array_map('intval',$st->fetchAll(PDO::FETCH_COLUMN));
         $st=$pdo->prepare('SELECT team_id FROM user_teams WHERE user_id=?'); $st->execute([$edit['id']]); $uTeams=array_map('intval',$st->fetchAll(PDO::FETCH_COLUMN));
         if($coPags){ $st=$pdo->prepare('SELECT slug FROM co_user_paginas WHERE user_id=?'); $st->execute([$edit['id']]); $uCo=$st->fetchAll(PDO::FETCH_COLUMN); }
+        if($ucAreas){ $st=$pdo->prepare('SELECT area_id,nivel FROM uc_user_areas WHERE user_id=?'); $st->execute([$edit['id']]); $uUc=$st->fetchAll(PDO::FETCH_KEY_PAIR); }
     }
 }
 admin_header('usuarios', $u);
@@ -141,6 +150,17 @@ admin_header('usuarios', $u);
       <p class="mut" style="font-size:12px;margin:6px 0 0">Marque também a ferramenta "Área do Construtor". O construtor só vê; distratos e dados são só do admin.</p>
     </div>
     <?php endif; ?>
+    <?php if($ucAreas): ?>
+    <div><h3 style="font-size:13px;margin:8px 0">Universidade Camargo — áreas</h3>
+      <?php foreach($ucAreas as $ua): $nv=$uUc[$ua['id']] ?? ''; ?>
+        <label class="perm" style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding-left:<?= (int)$ua['nivel']*18 ?>px"><span><?= h($ua['nome']) ?></span>
+          <select class="uc-nv" data-id="<?= (int)$ua['id'] ?>" style="padding:4px 8px;font-size:13px">
+            <option value="" <?= $nv===''?'selected':'' ?>>sem acesso</option><option value="ver" <?= $nv==='ver'?'selected':'' ?>>ver e treinar</option><option value="editar" <?= $nv==='editar'?'selected':'' ?>>editar e acompanhar</option>
+          </select></label>
+      <?php endforeach; ?>
+      <p class="mut" style="font-size:12px;margin:6px 0 0">Marque também a ferramenta "Universidade Camargo". O acesso a uma área vale para as subáreas. "Editar" permite gravar e subir material e ver o painel de quem treinou.</p>
+    </div>
+    <?php endif; ?>
   </div>
   <?php if($edit['broker_id']): ?><p class="mut" style="margin-top:8px">Este usuário vê os próprios dados no Painel automaticamente (além das equipes marcadas).</p><?php endif; ?>
   <?php if($edit['papel']==='admin'): ?><p class="mut" style="margin-top:4px">Obs.: admin já enxerga todas as ferramentas e equipes.</p><?php endif; ?>
@@ -153,6 +173,10 @@ document.querySelectorAll('.ck').forEach(ck=> ck.addEventListener('change', asyn
   const r=await fetch('/admin/acao.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
   const j=await r.json(); if(!j.ok){ alert(j.msg||'erro'); ck.checked=!ck.checked; }
 }));
+document.querySelectorAll('.uc-nv').forEach(sel=>{ let antes=sel.value; sel.addEventListener('change', async ()=>{
+  const r=await fetch('/admin/acao.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({action:'user_uc_area',user_id:UID,area_id:sel.dataset.id,nivel:sel.value,csrf:CSRF})});
+  const j=await r.json(); if(!j.ok){ alert(j.msg||'erro'); sel.value=antes; } else antes=sel.value;
+});});
 </script>
 <?php endif; ?>
 

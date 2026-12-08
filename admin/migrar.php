@@ -216,6 +216,10 @@ try {
     require_once dirname(__DIR__) . '/processo-venda/schema.php';
     foreach (pv_migrar($pdo) as $f) $feitos[] = 'processo-venda: ' . $f;
 
+    // ---- Universidade Camargo (universidade/schema.php): áreas, processos, vídeos, provas + botão na home ----
+    require_once dirname(__DIR__) . '/universidade/schema.php';
+    foreach (uc_migrar($pdo) as $f) $feitos[] = 'universidade: ' . $f;
+
     $ok = true; $erro = '';
 } catch (Throwable $e) { $ok = false; $erro = $e->getMessage(); }
 
