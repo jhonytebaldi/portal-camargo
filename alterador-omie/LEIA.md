@@ -34,3 +34,16 @@ visita de um admin (ou em `/admin/migrar.php`).
 ## Teste local
 `php -S` com `PORTAL_CONFIG` apontando para um config com MySQL local e `OMIE_CONTAS`; motor de regras testável
 com um script CLI que inclui `lib/AoRegras.php`.
+
+## Aba Descontos (desconto semanal de dívida de corretor) — 08/12/2026
+- `lib/AoDesconto.php` (AoDesconto + AoFila), tabelas `ao_descontos` e `ao_fila_pix`, tela `assets/ao-desc.js`.
+- Contas a pagar do corretor na previsão da semana → `LancarPagamento` com **valor 0 + desconto** direto na conta
+  **Adiantamento ao Fornecedor** (tipo AD). Não precisa trocar a conta corrente do título (o que, na tela, apagava o Pix).
+  Título sem Nº do documento ganha um (`<COD da observação>-P9xx` ou `DESC-xxxxxx`).
+- Contas a receber da dívida → `LancarRecebimento` parcial na conta do próprio título, obs. "Descontado no relatório <doc>."
+- Conferência pela PesquisarLancamentos; desfazer = `CancelarPagamento`/`CancelarRecebimento` das baixas gravadas.
+- **"Valor do Pagamento" do Pix** (`valor_pag`) é só leitura na API e fica com o valor cheio após o desconto. Zerado, o Omie
+  usa o saldo ("Caso o valor do pagamento esteja como zero, será considerado o valor a pagar da conta"). Vai para a fila
+  `ao_fila_pix`, processada no Chrome do Jhony pela rotina descrita em `ROTINA-FILA-PIX.md`; o portal confere por `valor_pag == 0`.
+- `valor_pag` = "Valor do Pagamento" da aba Integração Bancária (o valor programado para o Omie.CASH pagar), por isso vinha igual
+  ao valor do documento em títulos em aberto.

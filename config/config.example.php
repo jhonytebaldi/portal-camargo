@@ -54,3 +54,9 @@ define('BLOQUEIO_MINUTOS', 15);
 // Pasta (fora da área pública) onde ficam os vídeos e documentos dos treinamentos.
 // Se não for definida, o módulo usa ~/universidade-dados (ao lado do public_html).
 // define('UC_DATA_DIR', dirname(__DIR__) . '/universidade-dados');
+
+// ---- Alterador Omie: rotina do Claude que zera o "Valor do Pagamento" do Pix (fila da aba Descontos) ----
+// URL e token do "API trigger" da rotina em claude.ai/code/routines. Sem isso, a fila só é processada
+// quando alguém roda a rotina manualmente.
+// define('AO_ROTINA_URL', 'https://api.anthropic.com/v1/claude_code/routines/<id>/fire');
+// define('AO_ROTINA_TOKEN', 'sk-ant-oat01-...');

@@ -20,7 +20,7 @@ portal_header('Alterador Omie', $u);
       <h1 class="home-titulo" style="margin-bottom:2px">🛠️ Alterador Omie</h1>
       <p class="cf-dica" style="margin:0">Altera em massa campos de contas a pagar e a receber no Omie — com prévia, conferência título a título e histórico com desfazer.</p>
     </div>
-    <nav class="ao-abas"><button type="button" data-aba="titulos" class="on">Títulos</button><button type="button" data-aba="historico">Histórico</button><button type="button" data-aba="ajuda">Como funciona</button></nav>
+    <nav class="ao-abas"><button type="button" data-aba="titulos" class="on">Títulos</button><button type="button" data-aba="descontos">Descontos</button><button type="button" data-aba="historico">Histórico</button><button type="button" data-aba="ajuda">Como funciona</button></nav>
   </div>
 <?php if (!$empresas): ?>
   <div class="erro">Nenhuma empresa com a API do Omie configurada (OMIE_CONTAS no config.php do servidor).</div>
@@ -66,6 +66,7 @@ portal_header('Alterador Omie', $u);
   </section>
 
   <section data-painel="rodada" hidden><div id="ao-rodada"></div></section>
+  <section data-painel="descontos" hidden><div id="ao-desc"></div></section>
   <section data-painel="historico" hidden><div id="ao-hist"></div></section>
   <section data-painel="ajuda" hidden>
     <div class="card ao-ajuda">
@@ -94,4 +95,5 @@ portal_header('Alterador Omie', $u);
 <?php endif; ?>
 </div>
 <script src="<?= h(ao_asset('ao.js')) ?>"></script>
+<script src="<?= h(ao_asset('ao-desc.js')) ?>"></script>
 <?php portal_footer();

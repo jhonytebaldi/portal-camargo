@@ -55,6 +55,55 @@ try {
         }
         ao_json(['itens' => $out]);
     }
+    /* ---------------- descontos de corretores + fila do Pix ---------------- */
+    if ($a === 'desc_opcoes') {
+        $emp = ao_empresa((string)($_GET['emp'] ?? ''));
+        $forn = (int)($_GET['forn'] ?? 0); $data = (string)($_GET['data'] ?? '');
+        if (!$forn) ao_json(['erro' => 'escolha o corretor/fornecedor'], 400);
+        $o = AoDesconto::opcoes($emp, $forn, preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $data) ? $data : '');
+        $ad = null; $erroAd = '';
+        try { $ad = AoDesconto::contaAdiantamento($emp); } catch (Throwable $e) { $erroAd = $e->getMessage(); }
+        $ult = $pdo->prepare("SELECT valor, r_id, obs_desc FROM ao_descontos WHERE empresa = ? AND forn = ? AND status IN ('ok','aviso') ORDER BY id DESC LIMIT 1");
+        $ult->execute([$emp, $forn]); $ult = $ult->fetch() ?: null;
+        $ctx = AoCache::nomes(AoCache::contexto($emp));
+        $lim = fn($t) => ['id' => (string)$t['id'], 'doc' => $t['doc'], 'nf' => $t['nf'], 'parc' => $t['parc'], 'venc' => $t['venc'], 'prev' => $t['prev'], 'valor' => $t['valor'],
+            'status' => $t['status'], 'obs' => $t['obs'], 'cc' => $ctx['cc'][(string)$t['cc']] ?? (string)$t['cc'], 'cat' => $t['cat'], 'ci' => $t['ci']];
+        ao_json(['P' => array_map($lim, $o['P']), 'R' => array_map($lim, $o['R']), 'ad' => $ad, 'erro_ad' => $erroAd,
+            'sugestao' => $ult ? ['valor' => (float)$ult['valor'], 'r_id' => (string)$ult['r_id'], 'obs_desc' => (string)$ult['obs_desc']] : null,
+            'cache' => ['P' => AoCache::estado($emp, 'P'), 'R' => AoCache::estado($emp, 'R')]]);
+    }
+    if ($a === 'desc_lista') {
+        $rs = $pdo->query("SELECT d.*, us.nome AS por FROM ao_descontos d LEFT JOIN users us ON us.id = d.criado_por ORDER BY d.id DESC LIMIT 60")->fetchAll();
+        $fila = $pdo->query("SELECT * FROM ao_fila_pix WHERE status = 'pendente' OR feito_em > NOW() - INTERVAL 3 DAY OR criado_em > NOW() - INTERVAL 3 DAY ORDER BY id DESC LIMIT 100")->fetchAll();
+        $emps = ao_empresas();
+        ao_json(['descontos' => array_map(fn($d) => ['id' => (int)$d['id'], 'empresa' => $emps[$d['empresa']] ?? $d['empresa'], 'forn' => $d['forn_nome'], 'data' => $d['data_prev'], 'valor' => (float)$d['valor'],
+                'itens' => json_decode((string)$d['p_itens'], true) ?: [], 'obs_desc' => $d['obs_desc'], 'obs_rec' => $d['obs_rec'], 'status' => $d['status'], 'msg' => $d['msg'], 'por' => $d['por'],
+                'em' => date('d/m/Y H:i', strtotime($d['criado_em']))], $rs),
+            'fila' => array_map(fn($f) => ['id' => (int)$f['id'], 'empresa' => $emps[$f['empresa']] ?? $f['empresa'], 'doc' => $f['doc'], 'forn' => $f['forn_nome'], 'saldo' => (float)$f['saldo'],
+                'valor_pag' => (float)$f['valor_pag_antes'], 'status' => $f['status'], 'msg' => $f['msg'], 'em' => date('d/m H:i', strtotime($f['criado_em']))], $fila),
+            'rotina' => ['configurada' => AoFila::configurada()] + AoFila::estado()]);
+    }
+    if ($a === 'fila') {   // usada pela rotina do Claude (no Chrome do Jhony, logado no portal)
+        $st = $pdo->query("SELECT * FROM ao_fila_pix WHERE status = 'pendente' ORDER BY id")->fetchAll();
+        $emps = ao_empresas();
+        ao_json(['itens' => array_map(fn($f) => ['id' => (int)$f['id'], 'empresa' => $f['empresa'], 'empresa_nome' => $emps[$f['empresa']] ?? $f['empresa'], 'doc' => $f['doc'],
+            'p_id' => (string)$f['p_id'], 'fornecedor' => $f['forn_nome'], 'saldo' => (float)$f['saldo'], 'valor_pagamento_atual' => (float)$f['valor_pag_antes'], 'tentativas' => (int)$f['tentativas']], $st),
+            'instrucao' => 'Para cada item: no Omie da empresa, Contas a Pagar, filtrar Nº do documento = doc, abrir o título, aba "Integração Bancária e CNAB", Valor do Pagamento = 0,00, Salvar. Depois chamar a=fila_conferir&id=<id>.']);
+    }
+    if ($a === 'fila_conferir' || $a === 'fila_erro') {
+        $ids = $a === 'fila_conferir' && ($_GET['id'] ?? $in['id'] ?? '') === 'todos'
+            ? array_column($pdo->query("SELECT id FROM ao_fila_pix WHERE status = 'pendente'")->fetchAll(), 'id')
+            : [(int)($_GET['id'] ?? $in['id'] ?? 0)];
+        $out = [];
+        foreach ($ids as $id) {
+            $it = $pdo->query('SELECT * FROM ao_fila_pix WHERE id = ' . (int)$id)->fetch();
+            if (!$it) continue;
+            if ($a === 'fila_erro') { AoFila::marcar($pdo, (int)$id, 'erro', mb_substr('rotina: ' . (string)($_GET['msg'] ?? $in['msg'] ?? 'falhou'), 0, 500)); $out[$id] = ['status' => 'erro']; continue; }
+            if ($it['status'] !== 'pendente' && $it['status'] !== 'erro') { $out[$id] = ['status' => $it['status']]; continue; }
+            $out[$id] = AoFila::conferir($pdo, $it);
+        }
+        ao_json(['resultado' => $out]);
+    }
     if ($a === 'historico') {
         $rs = $pdo->query("SELECT r.*, us.nome AS por,
                 (SELECT COUNT(*) FROM ao_itens i WHERE i.rodada_id = r.id) AS n,
@@ -173,6 +222,27 @@ try {
         $v = ao_rodada_view($pdo, $nid);
         if ($semVolta) $v['aviso'] = 'Observação e forma de pagamento Pix não voltam: o Omie só acrescenta linhas na observação e não devolve a chave Pix antiga.';
         ao_json($v);
+    }
+    if ($a === 'desc_executar') {
+        $emp = ao_empresa((string)($in['emp'] ?? ''));
+        $itens = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['itens'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
+        if (!$itens) ao_json(['erro' => 'escolha de qual(is) conta(s) a pagar descontar e o valor'], 400);
+        if (!(int)($in['r_id'] ?? 0)) ao_json(['erro' => 'escolha a conta a receber que recebe o valor'], 400);
+        $obsDesc = trim((string)($in['obs_desc'] ?? '')); $obsRec = trim((string)($in['obs_rec'] ?? ''));
+        if ($obsDesc === '') ao_json(['erro' => 'preencha a observação do desconto'], 400);
+        if ($obsRec === '') $obsRec = 'Descontado no relatório {doc}.';
+        @set_time_limit(120);
+        $r = AoDesconto::executar($pdo, $u, $emp, (int)$in['forn'], (string)($in['forn_nome'] ?? ''), (string)($in['data'] ?? ''), $itens, (int)$in['r_id'], $obsDesc, $obsRec);
+        // o cache local passa a mostrar as baixas
+        foreach ($itens as [$pid]) { try { AoCache::lembrar($emp, ['tipo' => 'P'] + array_diff_key(AoDesconto::ler($emp, 'P', $pid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
+        try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$in['r_id']), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {}
+        ao_json($r);
+    }
+    if ($a === 'desc_desfazer') {
+        ao_json(['msg' => AoDesconto::desfazer($pdo, (int)($in['id'] ?? 0))]);
+    }
+    if ($a === 'fila_disparar') {
+        ao_json(['msg' => AoFila::disparar($pdo, true)]);
     }
     if ($a === 'receita_salvar') {
         $nome = trim((string)($in['nome'] ?? ''));

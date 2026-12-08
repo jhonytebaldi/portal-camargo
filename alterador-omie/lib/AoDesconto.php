@@ -1,0 +1,252 @@
+<?php
+/* =====================================================================
+   alterador-omie/lib/AoDesconto.php — desconto semanal de dívida de
+   corretor/fornecedor (aba "Descontos" do Alterador Omie).
+
+   Processo (demonstrado pelo Jhony em 08/12/2026), feito pela API:
+   1. Contas a pagar do corretor na previsão da semana: para cada título
+      escolhido, se não tiver Nº do documento, gera um (ex. 1331-P900) e grava;
+      registra uma BAIXA de valor 0 com DESCONTO na conta "Adiantamento ao
+      Fornecedor" (tipo AD) e a observação digitada.
+      → Não precisa trocar a conta corrente do título (era o que apagava o Pix
+        na tela): o LancarPagamento aceita a conta da baixa direto.
+   2. Contas a receber da dívida: recebimento PARCIAL do total descontado, na
+      conta do próprio título, com "Descontado no relatório <nº doc>.".
+   3. Conferência das duas baixas pela PesquisarLancamentos.
+   4. "Valor do Pagamento" do Pix (aba Integração Bancária) fica com o valor
+      cheio e a API NÃO altera esse campo (só lê: valor_pag). Com ele ZERADO o
+      Omie usa o saldo. Vai para a FILA (ao_fila_pix), processada no Chrome do
+      Jhony por uma rotina do Claude disparada pelo portal (AoFila).
+   Desfazer = estornar as baixas (CancelarPagamento/CancelarRecebimento).
+   ===================================================================== */
+declare(strict_types=1);
+require_once __DIR__ . '/AoTitulo.php';
+require_once __DIR__ . '/AoCache.php';
+
+final class AoDesconto
+{
+    /** conta "Adiantamento ao Fornecedor" (tipo AD) da empresa */
+    public static function contaAdiantamento(string $emp): array
+    {
+        $cat = AoCache::catalogo($emp);
+        $semTipo = false;
+        foreach ($cat['cc'] as $id => $c) { if (!array_key_exists('tipo', $c)) $semTipo = true; if (($c['tipo'] ?? '') === 'AD' && $c['ativa']) return ['id' => (int)$id, 'nome' => $c['d']]; }
+        if ($semTipo) {   // catálogo antigo (sem o tipo): relê
+            $cat = AoCache::catalogo($emp, true);
+            foreach ($cat['cc'] as $id => $c) if (($c['tipo'] ?? '') === 'AD' && $c['ativa']) return ['id' => (int)$id, 'nome' => $c['d']];
+        }
+        foreach ($cat['cc'] as $id => $c) if (preg_match('/adiantamento/iu', $c['d']) && $c['ativa']) return ['id' => (int)$id, 'nome' => $c['d']];
+        throw new RuntimeException('não encontrei a conta "Adiantamento ao Fornecedor" (tipo AD) nesta empresa no Omie');
+    }
+
+    private static function aberto(array $t): bool
+    {
+        return !preg_match('/CANCEL|^PAGO$|^RECEBIDO$|LIQUID/i', trim((string)$t['status']));
+    }
+
+    /** títulos a pagar (previsão = $data) e a receber em aberto do cadastro, do cache */
+    public static function opcoes(string $emp, int $forn, string $data): array
+    {
+        $p = []; $r = [];
+        foreach (AoCache::titulos($emp, 'P')['itens'] ?? [] as $t) {
+            if ((int)$t['forn'] !== $forn || !self::aberto($t)) continue;
+            if ($data !== '' && $t['prev'] !== $data) continue;
+            $p[] = $t;
+        }
+        foreach (AoCache::titulos($emp, 'R')['itens'] ?? [] as $t) {
+            if ((int)$t['forn'] !== $forn || !self::aberto($t)) continue;
+            $r[] = $t;
+        }
+        usort($p, fn($a, $b) => [$b['valor'], $a['id']] <=> [$a['valor'], $b['id']]);
+        usort($r, fn($a, $b) => strcmp(implode('', array_reverse(explode('/', $a['venc']))), implode('', array_reverse(explode('/', $b['venc'])))));
+        return ['P' => $p, 'R' => $r];
+    }
+
+    /** lê um título pela PesquisarLancamentos (traz saldo, valor pago e as baixas) */
+    public static function ler(string $emp, string $tipo, int $id): array
+    {
+        $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => 1, 'nRegPorPagina' => random_int(5, 99), 'cNatureza' => $tipo, 'nCodTitulo' => $id], true);
+        foreach ($r['titulosEncontrados'] ?? [] as $x) if ((int)(($x['cabecTitulo'] ?? [])['nCodTitulo'] ?? 0) === $id) {
+            $t = AoTitulo::dePesquisa($x);
+            $t['saldo'] = round((float)($x['resumo']['nValAberto'] ?? $t['valor']), 2);
+            $t['baixas'] = array_map(fn($l) => ['id' => (int)$l['nCodLanc'], 'valor' => (float)$l['nValLanc'], 'desconto' => (float)$l['nDesconto'], 'cc' => (int)$l['nCodCC'], 'obs' => (string)($l['cObsLanc'] ?? '')], $x['lancamentos'] ?? []);
+            return $t;
+        }
+        throw new RuntimeException("título $id não encontrado no Omie (excluído?)");
+    }
+
+    /** Nº do documento para título sem número: "<código do imóvel/capa>-P9xx" (código tirado da observação) ou "DESC-xxxxxx" */
+    public static function gerarDoc(string $emp, array $t, array $jaUsados = []): string
+    {
+        $base = '';
+        if (preg_match('/\bC[ÓO]D(?:IGO)?\.?\s*[:\-]?\s*(\d{3,6})\b/iu', (string)$t['obs'], $m)) $base = $m[1];
+        if ($base === '') return 'DESC-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+        $usados = [];
+        foreach ($jaUsados as $d) if (preg_match('/^' . $base . '-P(\d{3})$/', (string)$d, $mm)) $usados[(int)$mm[1]] = true;
+        foreach (AoCache::titulos($emp, 'P')['itens'] ?? [] as $x) if (preg_match('/^' . $base . '-P(\d{3})$/', (string)$x['doc'], $mm)) $usados[(int)$mm[1]] = true;
+        for ($n = 901; $n < 1000; $n++) if (!isset($usados[$n])) return sprintf('%s-P%03d', $base, $n);
+        return 'DESC-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+    }
+
+    /**
+     * Executa um desconto. $itens = [[id do título a pagar, valor], ...]; $rid = título a receber.
+     * Grava o andamento em ao_descontos a cada passo (o que já foi feito fica registrado mesmo se algo falhar).
+     * @return array{id:int, ok:bool, msg:string}
+     */
+    public static function executar(PDO $pdo, array $u, string $emp, int $forn, string $fornNome, string $data, array $itens, int $rid, string $obsDesc, string $obsRecTpl): array
+    {
+        $hoje = date('d/m/Y');
+        $total = round(array_sum(array_map(fn($x) => (float)$x[1], $itens)), 2);
+        if ($total <= 0) throw new RuntimeException('informe o valor do desconto');
+        $ad = self::contaAdiantamento($emp);
+        $pdo->prepare('INSERT INTO ao_descontos (empresa, forn, forn_nome, data_prev, valor, obs_desc, r_id, p_itens, status, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$emp, $forn, mb_substr($fornNome, 0, 200), $data, $total, $obsDesc, $rid, '[]', 'executando', $u['id']]);
+        $did = (int)$pdo->lastInsertId();
+        $feitos = []; $log = function (string $status, string $msg, ?int $rb = null) use ($pdo, $did, &$feitos) {
+            $pdo->prepare('UPDATE ao_descontos SET p_itens = ?, status = ?, msg = ?, r_baixa = COALESCE(?, r_baixa) WHERE id = ?')
+                ->execute([json_encode($feitos, JSON_UNESCAPED_UNICODE), $status, $msg, $rb, $did]);
+        };
+        try {
+            // 0) relê tudo antes de mexer (saldos de verdade, não do cache)
+            $r = self::ler($emp, 'R', $rid);
+            if ((int)$r['forn'] !== $forn) throw new RuntimeException('o título a receber escolhido é de outro cadastro');
+            if ($r['saldo'] + 0.004 < $total) throw new RuntimeException('o título a receber tem só ' . AoTitulo::mostrar('valor', $r['saldo']) . ' em aberto (desconto: ' . AoTitulo::mostrar('valor', $total) . ')');
+            $ps = [];
+            foreach ($itens as [$pid, $v]) {
+                $t = self::ler($emp, 'P', (int)$pid);
+                if ((int)$t['forn'] !== $forn) throw new RuntimeException("o título a pagar {$t['doc']} é de outro cadastro");
+                if (AoTitulo::cancelado($t)) throw new RuntimeException("o título a pagar {$t['doc']} está cancelado");
+                if ($t['saldo'] + 0.004 < (float)$v) throw new RuntimeException('o título a pagar ' . ($t['doc'] ?: $pid) . ' tem só ' . AoTitulo::mostrar('valor', $t['saldo']) . ' em aberto');
+                $ps[] = [$t, round((float)$v, 2)];
+            }
+            // 1) contas a pagar: nº do documento (se faltar) + baixa de desconto na conta de adiantamento
+            foreach ($ps as [$t, $v]) {
+                $doc = trim((string)$t['doc']); $gerado = false;
+                if ($doc === '') {
+                    $doc = self::gerarDoc($emp, $t, array_column($feitos, 'doc')); $gerado = true;
+                    OmieApi::call($emp, 'financas/contapagar/', 'AlterarContaPagar', ['codigo_lancamento_omie' => (int)$t['id'], 'numero_documento' => $doc]);
+                }
+                $b = OmieApi::call($emp, 'financas/contapagar/', 'LancarPagamento', ['codigo_lancamento' => (int)$t['id'], 'codigo_conta_corrente' => $ad['id'],
+                    'valor' => 0, 'desconto' => $v, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsDesc]);
+                $feitos[] = ['id' => (int)$t['id'], 'doc' => $doc, 'doc_gerado' => $gerado, 'valor' => $v, 'baixa' => (int)($b['codigo_baixa'] ?? 0), 'saldo' => round($t['saldo'] - $v, 2)];
+                $log('executando', 'desconto lançado em ' . $doc);
+            }
+            // 2) contas a receber: recebimento parcial na conta do próprio título
+            $docs = array_column($feitos, 'doc');
+            $obsRec = str_replace('{doc}', count($docs) > 1 ? implode(', ', array_slice($docs, 0, -1)) . ' e ' . end($docs) : $docs[0], $obsRecTpl);
+            $ccR = (int)$r['cc'] ?: $ad['id'];
+            $rb = OmieApi::call($emp, 'financas/contareceber/', 'LancarRecebimento', ['codigo_lancamento' => $rid, 'codigo_conta_corrente' => $ccR,
+                'valor' => $total, 'desconto' => 0, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsRec]);
+            $pdo->prepare('UPDATE ao_descontos SET obs_rec = ? WHERE id = ?')->execute([$obsRec, $did]);
+            $log('executando', 'recebimento lançado', (int)($rb['codigo_baixa'] ?? 0));
+        } catch (Throwable $e) {
+            $msg = preg_replace('/^Omie:\s*(ERROR:\s*)?/u', '', $e->getMessage());
+            $log($feitos ? 'parcial' : 'erro', ($feitos ? 'parou no meio — ' : '') . $msg . ($feitos ? ' (use "Desfazer" para estornar o que foi feito)' : ''));
+            return ['id' => $did, 'ok' => false, 'msg' => $msg];
+        }
+        // 3) conferência das baixas (a Pesquisa pode levar alguns segundos para refletir)
+        sleep(3);
+        $avisos = [];
+        foreach ($feitos as &$f) {
+            try { $t = self::ler($emp, 'P', $f['id']); $f['conferido'] = (bool)array_filter($t['baixas'], fn($b) => $b['id'] === $f['baixa'] && abs($b['desconto'] - $f['valor']) < 0.01); $f['saldo'] = $t['saldo']; }
+            catch (Throwable $e) { $f['conferido'] = null; }
+            if ($f['conferido'] === false) $avisos[] = "desconto em {$f['doc']} ainda não aparece no Omie";
+        }
+        unset($f);
+        try { $r2 = self::ler($emp, 'R', $rid); if (!array_filter($r2['baixas'], fn($b) => $b['id'] === (int)($rb['codigo_baixa'] ?? 0))) $avisos[] = 'recebimento ainda não aparece no Omie'; }
+        catch (Throwable $e) { $avisos[] = 'não consegui conferir o recebimento agora'; }
+        // 4) "Valor do Pagamento" do Pix: se não estiver zerado, entra na fila do Chrome
+        $fila = 0;
+        foreach ($feitos as $f) {
+            if ($f['saldo'] <= 0.004) continue;   // quitado pelo desconto: nada a pagar, não precisa zerar
+            try { $c = OmieApi::call($emp, 'financas/contapagar/', 'ConsultarContaPagar', ['codigo_lancamento_omie' => $f['id']], true); $vp = (float)($c['valor_pag'] ?? 0); }
+            catch (Throwable $e) { $vp = -1; }
+            if ($vp !== 0.0) { AoFila::incluir($pdo, $emp, $did, $f['id'], $f['doc'], $fornNome, $vp, $f['saldo']); $fila++; }
+        }
+        $log($avisos ? 'aviso' : 'ok', ($avisos ? implode('; ', $avisos) . ' — confira mais tarde. ' : 'Desconto e recebimento lançados e conferidos. ') . ($fila ? "$fila título(s) na fila para zerar o Valor do Pagamento do Pix." : ''));
+        if ($fila) AoFila::disparar($pdo);
+        return ['id' => $did, 'ok' => true, 'msg' => ''];
+    }
+
+    /** estorna as baixas de um desconto */
+    public static function desfazer(PDO $pdo, int $did): string
+    {
+        $d = $pdo->query('SELECT * FROM ao_descontos WHERE id = ' . $did)->fetch();
+        if (!$d) throw new RuntimeException('desconto não encontrado');
+        if ($d['status'] === 'desfeito') return 'já estava desfeito';
+        $emp = (string)$d['empresa']; $erros = [];
+        if ((int)$d['r_baixa']) {
+            try { OmieApi::call($emp, 'financas/contareceber/', 'CancelarRecebimento', ['codigo_baixa' => (int)$d['r_baixa']]); }
+            catch (Throwable $e) { $erros[] = 'recebimento: ' . $e->getMessage(); }
+        }
+        foreach (json_decode((string)$d['p_itens'], true) ?: [] as $f) if ((int)$f['baixa']) {
+            try { OmieApi::call($emp, 'financas/contapagar/', 'CancelarPagamento', ['codigo_baixa' => (int)$f['baixa']]); }
+            catch (Throwable $e) { $erros[] = $f['doc'] . ': ' . $e->getMessage(); }
+        }
+        $pdo->prepare("UPDATE ao_fila_pix SET status = 'cancelado', msg = 'desconto desfeito' WHERE desconto_id = ? AND status = 'pendente'")->execute([$did]);
+        $pdo->prepare('UPDATE ao_descontos SET status = ?, msg = ? WHERE id = ?')->execute([$erros ? 'erro' : 'desfeito', $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas (o Nº do documento gerado continua no título)', $did]);
+        return $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas';
+    }
+}
+
+/* =====================================================================
+   AoFila — fila "zerar o Valor do Pagamento do Pix", processada no Chrome
+   do Jhony por uma rotina do Claude (API trigger) que o portal dispara.
+   Config opcional em config.php: AO_ROTINA_URL e AO_ROTINA_TOKEN (URL e token
+   do "API trigger" da rotina em claude.ai/code/routines).
+   ===================================================================== */
+final class AoFila
+{
+    public const INTERVALO_DISPARO = 120;   // não dispara a rotina 2x em menos de 2 min (cada disparo abre uma sessão nova)
+
+    public static function incluir(PDO $pdo, string $emp, int $did, int $pid, string $doc, string $forn, float $vp, float $saldo): void
+    {
+        $pdo->prepare("UPDATE ao_fila_pix SET status = 'substituido' WHERE p_id = ? AND status = 'pendente'")->execute([$pid]);
+        $pdo->prepare('INSERT INTO ao_fila_pix (empresa, desconto_id, p_id, doc, forn_nome, valor_pag_antes, saldo) VALUES (?,?,?,?,?,?,?)')
+            ->execute([$emp, $did, $pid, $doc, mb_substr($forn, 0, 200), $vp, $saldo]);
+    }
+
+    /** confere um item pela API: valor_pag zerado (ou título já quitado/cancelado) = resolvido */
+    public static function conferir(PDO $pdo, array $it): array
+    {
+        try { $c = OmieApi::call((string)$it['empresa'], 'financas/contapagar/', 'ConsultarContaPagar', ['codigo_lancamento_omie' => (int)$it['p_id']], true); }
+        catch (Throwable $e) {
+            if (preg_match('/n[ãa]o cadastrad|Client-105|Client-103/iu', $e->getMessage())) { self::marcar($pdo, (int)$it['id'], 'cancelado', 'título não existe mais no Omie'); return ['status' => 'cancelado']; }
+            return ['status' => 'pendente', 'msg' => 'não consegui conferir agora: ' . $e->getMessage()];
+        }
+        $vp = (float)($c['valor_pag'] ?? 0); $st = (string)($c['status_titulo'] ?? '');
+        if ($vp == 0.0) { self::marcar($pdo, (int)$it['id'], 'ok', 'Valor do Pagamento zerado — o Omie usa o saldo'); return ['status' => 'ok']; }
+        if (preg_match('/^PAGO$|LIQUID|CANCEL/i', $st)) { self::marcar($pdo, (int)$it['id'], 'cancelado', "título $st — não precisa mais"); return ['status' => 'cancelado']; }
+        $pdo->prepare('UPDATE ao_fila_pix SET tentativas = tentativas + 1, msg = ? WHERE id = ?')->execute(['ainda com R$ ' . number_format($vp, 2, ',', '.') . ' no Valor do Pagamento', $it['id']]);
+        return ['status' => 'pendente', 'valor_pag' => $vp];
+    }
+
+    public static function marcar(PDO $pdo, int $id, string $status, string $msg): void
+    {
+        $pdo->prepare('UPDATE ao_fila_pix SET status = ?, msg = ?, feito_em = IF(? IN (\'ok\',\'cancelado\'), NOW(), feito_em) WHERE id = ?')->execute([$status, $msg, $status, $id]);
+    }
+
+    private static function estadoArq(): string { return AoCache::dir() . '/rotina-disparo.json'; }
+    public static function estado(): array { return json_decode((string)@file_get_contents(self::estadoArq()), true) ?: []; }
+
+    public static function configurada(): bool { return defined('AO_ROTINA_URL') && defined('AO_ROTINA_TOKEN') && AO_ROTINA_URL && AO_ROTINA_TOKEN; }
+
+    /** dispara a rotina do Claude se houver pendentes e o último disparo tiver mais de 2 min. @return string mensagem */
+    public static function disparar(PDO $pdo, bool $forcar = false): string
+    {
+        if (!self::configurada()) return 'rotina não configurada (AO_ROTINA_URL/AO_ROTINA_TOKEN no config.php)';
+        $n = (int)$pdo->query("SELECT COUNT(*) FROM ao_fila_pix WHERE status = 'pendente'")->fetchColumn();
+        if (!$n) return 'fila vazia';
+        $e = self::estado();
+        if (!$forcar && time() - (int)($e['quando'] ?? 0) < self::INTERVALO_DISPARO) return 'rotina disparada há menos de 2 min — ela processa a fila inteira';
+        $ch = curl_init(AO_ROTINA_URL);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . AO_ROTINA_TOKEN, 'anthropic-version: 2023-06-01', 'anthropic-beta: experimental-cc-routine-2026-04-01', 'Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode(['text' => "Fila do Alterador Omie: $n título(s) para zerar o Valor do Pagamento do Pix."])]);
+        $resp = (string)curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+        $j = json_decode($resp, true) ?: [];
+        $ok = $code >= 200 && $code < 300;
+        @file_put_contents(self::estadoArq(), json_encode(['quando' => time(), 'ok' => $ok, 'http' => $code, 'sessao' => $j['claude_code_session_url'] ?? '', 'erro' => $ok ? '' : ($err ?: mb_substr($resp, 0, 300))], JSON_UNESCAPED_UNICODE));
+        return $ok ? 'rotina disparada' : "falha ao disparar a rotina (HTTP $code)";
+    }
+}

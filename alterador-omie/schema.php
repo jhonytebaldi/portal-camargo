@@ -6,7 +6,7 @@
    ===================================================================== */
 declare(strict_types=1);
 
-const AO_SCHEMA_VERSAO = 1;
+const AO_SCHEMA_VERSAO = 2;
 
 function ao_instalar_se_preciso(): void
 {
@@ -76,6 +76,47 @@ function ao_migrar(PDO $pdo): array
             criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $feitos[] = 'tabela ao_receitas';
+    }
+    if (!$tem('ao_descontos')) {
+        $pdo->exec("CREATE TABLE ao_descontos (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            empresa VARCHAR(20) NOT NULL,
+            forn BIGINT UNSIGNED NOT NULL,                -- cadastro do corretor/fornecedor no Omie
+            forn_nome VARCHAR(200) NOT NULL DEFAULT '',
+            data_prev VARCHAR(10) NOT NULL DEFAULT '',     -- previsão de pagamento da semana (dd/mm/aaaa)
+            valor DECIMAL(12,2) NOT NULL,
+            obs_desc TEXT NULL,                            -- observação da baixa de desconto (contas a pagar)
+            obs_rec TEXT NULL,                             -- observação do recebimento (contas a receber)
+            r_id BIGINT UNSIGNED NOT NULL,                 -- título a receber (dívida)
+            r_baixa BIGINT UNSIGNED NULL,                  -- codigo_baixa do recebimento
+            p_itens MEDIUMTEXT NOT NULL,                   -- [{id, doc, doc_gerado, valor, baixa, saldo, conferido}]
+            status VARCHAR(15) NOT NULL DEFAULT 'executando',   -- executando | ok | aviso | parcial | erro | desfeito
+            msg TEXT NULL,
+            criado_por INT UNSIGNED NULL,
+            criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY ix_aod_forn (empresa, forn), KEY ix_aod_em (criado_em)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $feitos[] = 'tabela ao_descontos';
+    }
+    if (!$tem('ao_fila_pix')) {
+        $pdo->exec("CREATE TABLE ao_fila_pix (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            empresa VARCHAR(20) NOT NULL,
+            desconto_id INT UNSIGNED NULL,
+            p_id BIGINT UNSIGNED NOT NULL,                 -- título a pagar
+            doc VARCHAR(40) NOT NULL DEFAULT '',           -- Nº do documento (como a rotina acha o título na tela do Omie)
+            forn_nome VARCHAR(200) NOT NULL DEFAULT '',
+            valor_pag_antes DECIMAL(12,2) NULL,
+            saldo DECIMAL(12,2) NULL,
+            status VARCHAR(15) NOT NULL DEFAULT 'pendente',     -- pendente | ok | erro | cancelado | substituido
+            msg TEXT NULL,
+            tentativas INT NOT NULL DEFAULT 0,
+            criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            feito_em DATETIME NULL,
+            KEY ix_aof_st (status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $feitos[] = 'tabela ao_fila_pix';
     }
     return $feitos;
 }

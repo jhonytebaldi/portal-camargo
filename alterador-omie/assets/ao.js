@@ -500,7 +500,7 @@
   function aba(nome) {
     $$('.ao-abas button').forEach(b => b.classList.toggle('on', b.dataset.aba === nome));
     $$('section[data-painel]').forEach(s => s.hidden = s.dataset.painel !== nome);
-    $('.ao-barra').hidden = nome !== 'titulos'; if (nome !== 'titulos') aviso('');
+    $('.ao-barra').hidden = nome !== 'titulos' && nome !== 'descontos'; $('.ao-tipos').style.visibility = nome === 'descontos' ? 'hidden' : ''; if (nome !== 'titulos') aviso('');
     if (nome === 'historico') historico();
     if (nome === 'titulos' && S.sujo && !S.rodando) carregarTitulos().catch(err => aviso(esc(err.message), 'erro'));
   }

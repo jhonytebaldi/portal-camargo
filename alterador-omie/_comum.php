@@ -9,6 +9,7 @@ require_once __DIR__ . '/lib/AoTitulo.php';
 require_once __DIR__ . '/lib/AoRegras.php';
 require_once __DIR__ . '/lib/AoCache.php';
 require_once __DIR__ . '/lib/AoExec.php';
+require_once __DIR__ . '/lib/AoDesconto.php';
 
 function ao_json(array $d, int $code = 200): void
 {

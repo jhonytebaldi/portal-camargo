@@ -156,7 +156,7 @@ final class AoCache
             $c['cat'][(string)$x['codigo']] = ['d' => (string)$x['descricao'], 'lanc' => ($x['totalizadora'] ?? 'N') !== 'S' && ($x['conta_inativa'] ?? 'N') !== 'S',
                 'desp' => ($x['conta_despesa'] ?? '') === 'S', 'rec' => ($x['conta_receita'] ?? '') === 'S'];
         foreach (self::paginar($emp, 'geral/contacorrente/', 'ListarContasCorrentes', 'ListarContasCorrentes') as $x)
-            $c['cc'][(string)$x['nCodCC']] = ['d' => (string)$x['descricao'], 'ativa' => ($x['inativo'] ?? 'N') !== 'S'];
+            $c['cc'][(string)$x['nCodCC']] = ['d' => (string)$x['descricao'], 'ativa' => ($x['inativo'] ?? 'N') !== 'S', 'tipo' => (string)($x['tipo_conta_corrente'] ?? ($x['tipo'] ?? ''))];
         foreach (self::paginar($emp, 'geral/departamentos/', 'ListarDepartamentos', 'departamentos') as $x)
             $c['deps'][(string)$x['codigo']] = ['d' => (string)$x['descricao'], 'ativa' => ($x['inativo'] ?? 'N') !== 'S'];
         try {
