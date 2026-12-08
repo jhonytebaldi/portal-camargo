@@ -130,6 +130,17 @@ function cf_exp_log_envio(PDO $pdo, ?int $expId, array $l, string $empresa, stri
         ->execute([$expId, (int)$l['id'], $empresa, $tipo, (string)$l['codigo_integracao'], $acao, $status, $omieId,
                    $pedido !== null ? json_encode($pedido, JSON_UNESCAPED_UNICODE) : null, $resposta !== null ? json_encode($resposta, JSON_UNESCAPED_UNICODE) : null, $msg, $verificado ? 1 : 0, $por]);
 }
+/** registra o passo 2 do envio (Pix aplicado por alteração — ver OmieEnvio::incluir) e avisa se falhou. Erro temporário/anti-abuso
+ *  interrompe o lote ($parou): seguir incluindo criaria mais títulos sem Pix. O título já criado fica exportado; o Pix que faltou se
+ *  aplica pelo botão "corrigir forma Pix" do envio (processa só as linhas sem alteração ok). */
+function cf_exp_pix_resultado(PDO $pdo, int $expId, array $l, string $empresa, int $omieId, array $pedido, array $pix, int $por, array &$avisos, ?string &$parou): void
+{
+    $cod = (string)$l['codigo_integracao'];
+    cf_exp_log_envio($pdo, $expId, $l, $empresa, 'P', 'alterar', $pix['ok'] ? 'ok' : 'erro', $omieId, ['codigo_lancamento_omie' => $omieId, 'cnab_integracao_bancaria' => $pedido['cnab_integracao_bancaria'] ?? null], null, 'Pix: ' . $pix['msg'], $por, $pix['ok']);
+    if ($pix['ok']) return;
+    $avisos[] = "$cod: título criado no Omie (cód. $omieId), mas o Pix NÃO entrou (" . $pix['msg'] . ') — use "⇄ corrigir forma Pix" neste envio';
+    if (!$parou && ($pix['temporario'] ?? false)) $parou = 'o Omie recusou aplicar o Pix por instabilidade/anti-abuso (' . $pix['msg'] . ')';
+}
 /** exclui no Omie o título de uma linha exportada pela API e devolve a linha para 'confirmado'. @return array{ok:bool,msg:string} */
 function cf_exp_desfazer_linha(PDO $pdo, array $l, string $empresa, int $por): array
 {
@@ -309,6 +320,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $omieId = (int)$r['existente']['codigo_lancamento_omie'];
                     try { $ainda = OmieEnvio::consultarPorOmieId($empresa, $tipo, $omieId); } catch (Throwable $e) { $ainda = $r['existente']; }
                     if (!$ainda) { OmieEnvio::lembrarTitulo($empresa, $tipo, $cod, null); $r['existente'] = null; }
+                    // envio anterior cortado entre a inclusão e o Pix (incluir() faz em 2 passos): título lá, sem forma de pagamento → aplica o Pix agora
+                    elseif ($tipo === 'P' && !empty($r['pedido']['cnab_integracao_bancaria']) && is_array($ainda) && isset($ainda['cnab_integracao_bancaria'])
+                            && (string)($ainda['cnab_integracao_bancaria']['codigo_forma_pagamento'] ?? '') === '' && !OmieEnvio::baixado($ainda)) {
+                        $pr = OmieEnvio::aplicarPix($empresa, $omieId, (int)($r['pedido']['id_conta_corrente'] ?? 0), $r['pedido']['cnab_integracao_bancaria']);
+                        cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $pr, (int)$u['id'], $avisos, $parou);
+                    }
                 }
                 if (!$r['erros'] && !empty($r['existente'])) {
                     $omieId = (int)$r['existente']['codigo_lancamento_omie'];
@@ -332,6 +349,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     cf_exp_log_envio($pdo, $expId, $l, $empresa, $tipo, 'incluir', 'ok', $omieId, $r['pedido'], $resp, $okVer ? null : 'incluído, mas a consulta de conferência não bateu', (int)$u['id'], $okVer);
                     if (!$okVer) $avisos[] = "$cod: incluído (cód. $omieId), mas a consulta de conferência não bateu — confira no Omie";
                     $enviadas[] = ['id' => (int)$l['id'], 'codigo' => $cod, 'omie_id' => $omieId]; $total += (float)$l['valor'];
+                    if (isset($resp['_pix'])) cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $resp['_pix'], (int)$u['id'], $avisos, $parou);
                 } catch (Throwable $e) {
                     $msg = 'erro no envio: ' . $e->getMessage();
                     if (OmieEnvio::erroTemporario($e->getMessage())) $parou = $e->getMessage();   // anti-abuso/indisponível: não insiste nas próximas
@@ -411,7 +429,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $emp = (string)$ex['empresa'];
             if (!OmieApi::disponivel() || !isset(OmieApi::contas()[$emp])) $falha('API do Omie não configurada para esta empresa — as chaves ficam no omie.php da configuração do portal');
             if (($resta = OmieApi::bloqueadoPor($emp)) > 0) $falha('API do Omie bloqueada temporariamente (anti-abuso). Aguarde ' . ceil($resta / 60) . ' min.');
-            $q = $pdo->prepare("SELECT l.* FROM cf_lancamentos l WHERE l.exportacao_id = ? AND l.tipo = 'P' AND l.status = 'exportado'
+            // envio pela API: só as linhas que têm chave Pix (as sem Pix não têm o que corrigir e ficariam voltando como erro)
+            $soComPix = (($ex['modo'] ?? 'planilha') === 'api') ? " AND COALESCE(l.chave_pix, '') <> ''" : '';
+            $q = $pdo->prepare("SELECT l.* FROM cf_lancamentos l WHERE l.exportacao_id = ? AND l.tipo = 'P' AND l.status = 'exportado'" . $soComPix . "
                                 AND NOT EXISTS (SELECT 1 FROM cf_envios_omie e WHERE e.lancamento_id = l.id AND e.acao = 'alterar' AND e.status = 'ok') ORDER BY l.codigo_integracao LIMIT " . $qtd); $q->execute([$id]);
             $linhas = $q->fetchAll(); $res = [];
             foreach ($linhas as $l) {
@@ -423,7 +443,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $res[] = ['codigo' => $cod, 'status' => $r['status'], 'msg' => $r['msg']];
                 if ($r['status'] === 'erro' && OmieEnvio::erroTemporario($r['msg'])) break;
             }
-            $q = $pdo->prepare("SELECT COUNT(*) FROM cf_lancamentos l WHERE l.exportacao_id = ? AND l.tipo = 'P' AND l.status = 'exportado' AND NOT EXISTS (SELECT 1 FROM cf_envios_omie e WHERE e.lancamento_id = l.id AND e.acao = 'alterar' AND e.status = 'ok')"); $q->execute([$id]);
+            $q = $pdo->prepare("SELECT COUNT(*) FROM cf_lancamentos l WHERE l.exportacao_id = ? AND l.tipo = 'P' AND l.status = 'exportado'" . $soComPix . " AND NOT EXISTS (SELECT 1 FROM cf_envios_omie e WHERE e.lancamento_id = l.id AND e.acao = 'alterar' AND e.status = 'ok')"); $q->execute([$id]);
             exit(json_encode(['ok' => true, 'linhas' => $res, 'restam' => (int)$q->fetchColumn()], JSON_UNESCAPED_UNICODE));
         }
         if ($acao === 'puxar_nf') {
@@ -959,7 +979,7 @@ document.getElementById('exp-forcar').onclick = async () => {
 <td><?= (int)$e['n_linhas'] ?></td><td class="cf-num"><?= cf_brl($e['total']) ?></td><td><?php if (($e['modo'] ?? 'planilha') === 'api'): ?><span class="cf-tag">API</span><?php else: ?><a href="?baixar=<?= (int)$e['id'] ?>">⬇ <?= h($e['arquivo_nome']) ?></a><?php endif; ?></td>
 <td><?php if ($av): ?><details><summary><?= count($av) ?> aviso(s)</summary><ul class="cf-flags"><?php foreach ($av as $x): ?><li><?= h($x) ?></li><?php endforeach; ?></ul></details><?php endif; ?></td>
 <td><span class="cf-status cf-st-<?= $e['status'] === 'gerada' ? 'confirmada' : 'descartada' ?>"><?= h($e['status']) ?></span></td>
-<td><?php if ($e['status'] === 'gerada' && $e['tipo'] === 'P' && ($e['modo'] ?? 'planilha') === 'planilha' && $apiOk): ?><button type="button" class="cf-x exp-corrigir-pix" title="títulos importados por planilha ficam como 'PIX QR-Code'; isto muda no Omie para Transferência Bancária + finalidade 'Transferência por chave PIX' + chave (pula os já pagos). Processa poucos por vez.">⇄ corrigir forma Pix</button> <?php endif; ?><?php if ($e['status'] === 'gerada' && ($e['modo'] ?? 'planilha') === 'planilha' && $apiOk): ?><button type="button" class="cf-x exp-conferir-exp" title="confere no Omie, título a título, se a planilha importada criou todos (pelo código de integração)"><?= $e['conferido_em'] ? '✔ conferir de novo' : '✔ conferir no Omie' ?></button><?php if ($e['conferido_em']): ?><div class="exp-conf-quando cf-raw">conferida em <?= h(substr((string)$e['conferido_em'], 0, 16)) ?></div><span class="exp-conf-salva" data-conf="<?= h((string)$e['conferencia']) ?>"></span><?php endif; ?> <?php endif; ?><?php if ($e['status'] === 'gerada'): ?><button type="button" class="cf-x exp-desfazer" data-modo="<?= h((string)($e['modo'] ?? 'planilha')) ?>" title="<?= ($e['modo'] ?? '') === 'api' ? 'exclui os títulos no Omie (os já baixados ficam) e devolve as linhas para confirmado' : 'a importação no Omie falhou: devolve as linhas para confirmado e gera de novo' ?>">↩ desfazer</button><?php endif; ?></td></tr>
+<td><?php if ($e['status'] === 'gerada' && $e['tipo'] === 'P' && $apiOk): ?><button type="button" class="cf-x exp-corrigir-pix" title="aplica/corrige no Omie a forma de pagamento Pix: títulos importados por planilha que ficaram como 'PIX QR-Code', ou envio pela API em que o Pix não entrou. Muda no Omie para Transferência Bancária + finalidade 'Transferência por chave PIX' + chave (pula os já pagos). Processa poucos por vez.">⇄ corrigir forma Pix</button> <?php endif; ?><?php if ($e['status'] === 'gerada' && ($e['modo'] ?? 'planilha') === 'planilha' && $apiOk): ?><button type="button" class="cf-x exp-conferir-exp" title="confere no Omie, título a título, se a planilha importada criou todos (pelo código de integração)"><?= $e['conferido_em'] ? '✔ conferir de novo' : '✔ conferir no Omie' ?></button><?php if ($e['conferido_em']): ?><div class="exp-conf-quando cf-raw">conferida em <?= h(substr((string)$e['conferido_em'], 0, 16)) ?></div><span class="exp-conf-salva" data-conf="<?= h((string)$e['conferencia']) ?>"></span><?php endif; ?> <?php endif; ?><?php if ($e['status'] === 'gerada'): ?><button type="button" class="cf-x exp-desfazer" data-modo="<?= h((string)($e['modo'] ?? 'planilha')) ?>" title="<?= ($e['modo'] ?? '') === 'api' ? 'exclui os títulos no Omie (os já baixados ficam) e devolve as linhas para confirmado' : 'a importação no Omie falhou: devolve as linhas para confirmado e gera de novo' ?>">↩ desfazer</button><?php endif; ?></td></tr>
 <?php endforeach; ?></tbody></table></div>
 <?php endif; ?>
 

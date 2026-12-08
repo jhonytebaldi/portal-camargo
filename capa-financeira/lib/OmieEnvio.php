@@ -506,12 +506,50 @@ final class OmieEnvio
         return self::consultarPorOmieId($empresa, $tipo, (int)$t0['omie_id']);
     }
 
+    /**
+     * Inclui o título. Conta a pagar COM Pix vai em 2 passos (testado em 08/12/2026 na Vertical): inclui SEM o bloco
+     * cnab_integracao_bancaria e logo depois aplica o Pix com AlterarContaPagar. Motivo: incluído já com o Pix, o Omie
+     * preenche sozinho o "Valor do Pagamento" (aba Integração Bancária, valor_pag) com o valor cheio — e a API não deixa
+     * zerar depois (ignora valor_pag no Incluir e no Alterar). Valor fixo cheio = depois de um desconto/baixa parcial o
+     * Pix sairia maior que o saldo. Incluído sem Pix ele nasce zerado (= "pagar o saldo", igual à tela), e acrescentar o
+     * Pix por alteração mantém zerado.
+     * Devolve a resposta do Incluir + '_pix' => ['ok' => bool, 'msg' => string, 'temporario' => bool] quando havia Pix.
+     */
     public static function incluir(string $empresa, string $tipo, array $pedido): array
     {
+        $cnab = ($tipo === 'P') ? ($pedido['cnab_integracao_bancaria'] ?? null) : null;
+        if ($cnab) unset($pedido['cnab_integracao_bancaria']);
         $r = OmieApi::call($empresa, self::path($tipo), 'Incluir' . self::sufixo($tipo), $pedido);
+        if ($cnab && (int)($r['codigo_lancamento_omie'] ?? 0) && (string)($r['codigo_status'] ?? '0') === '0')
+            $r['_pix'] = self::aplicarPix($empresa, (int)$r['codigo_lancamento_omie'], (int)($pedido['id_conta_corrente'] ?? 0), $cnab);
         OmieApi::esquecer($empresa, self::path($tipo), 'Consultar' . self::sufixo($tipo), ['codigo_lancamento_integracao' => (string)($pedido['codigo_lancamento_integracao'] ?? '')]);
         self::lembrarTitulo($empresa, $tipo, (string)($pedido['codigo_lancamento_integracao'] ?? ''), $pedido + ['codigo_lancamento_omie' => (int)($r['codigo_lancamento_omie'] ?? 0), 'status_titulo' => 'A VENCER']);
         return $r;
+    }
+    /**
+     * Passo 2 do incluir(): acrescenta o Pix num título a pagar já criado (AlterarContaPagar mínimo: chave + conta corrente +
+     * bloco Pix — sem a conta corrente o Omie recusa com Client-1164). Uma nova tentativa em 3 s se o erro for temporário
+     * (o Omie às vezes responde "registro sendo processado" logo após a inclusão). Não confere por consulta: a resposta "0"
+     * do Alterar basta e cada consulta extra dobraria o tempo do envio.
+     * @return array{ok:bool, msg:string, temporario:bool}
+     */
+    public static function aplicarPix(string $empresa, int $omieId, int $contaCorrente, array $cnab): array
+    {
+        $ped = ['codigo_lancamento_omie' => $omieId, 'cnab_integracao_bancaria' => $cnab];
+        if ($contaCorrente) $ped['id_conta_corrente'] = $contaCorrente;
+        $ultimo = '';
+        for ($tent = 1; $tent <= 2; $tent++) {
+            try {
+                $r = OmieApi::call($empresa, 'financas/contapagar/', 'AlterarContaPagar', $ped);
+                if ((string)($r['codigo_status'] ?? '0') === '0') return ['ok' => true, 'msg' => 'Pix aplicado (Valor do Pagamento fica zerado = paga o saldo)', 'temporario' => false];
+                $ultimo = (string)($r['descricao_status'] ?? json_encode($r));
+            } catch (Throwable $e) {
+                $ultimo = $e->getMessage();
+                if (!self::erroTemporario($ultimo) || $tent === 2 || str_contains($ultimo, 'pausa preventiva') || str_contains($ultimo, 'MISUSE')) break;
+                sleep(3);
+            }
+        }
+        return ['ok' => false, 'msg' => $ultimo, 'temporario' => self::erroTemporario($ultimo)];
     }
     /** consulta DIRETA no Omie pelo código de integração (sem a lista em cache) — para quando o Omie diz "já cadastrado" e a lista ainda não sabe */
     public static function consultarPorIntegracao(string $empresa, string $tipo, string $codigo): ?array
