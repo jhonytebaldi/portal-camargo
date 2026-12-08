@@ -58,7 +58,7 @@
 
   async function buscar() {
     if (!D.forn) { msg('Escolha o corretor/fornecedor.', 'erro'); return; }
-    const o = $('#dd-op'); o.innerHTML = '<p><span class="ao-spin"></span>buscando contas…</p>';
+    const o = $('#dd-op'); o.innerHTML = '<p><span class="ao-spin"></span>buscando as contas direto no Omie…</p>';
     try {
       D.op = await get({a: 'desc_opcoes', emp: emp(), forn: D.forn, data: br(D.data)});
       D.sel = {}; D.rid = '';
@@ -86,7 +86,6 @@
     const r = op.R.find(x => x.id === D.rid);
     let h = '';
     if (op.erro_ad) h += `<div class="erro">${esc(op.erro_ad)}</div>`;
-    if (op.cache && (!op.cache.P.tem || !op.cache.R.tem)) h += '<div class="ao-nota">A lista de títulos desta empresa ainda não foi lida — abra a aba Títulos uma vez (ela carrega sozinha).</div>';
     h += `<div class="ao-op"><div class="lin">
         <label>Valor do desconto<input id="dd-valor" value="${esc(D.valor)}" placeholder="0,00" style="width:130px"></label>
         <button type="button" class="ao-link" id="dd-dist">sugerir de onde descontar</button>

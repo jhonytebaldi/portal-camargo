@@ -44,16 +44,30 @@ final class AoDesconto
         return !preg_match('/CANCEL|^PAGO$|^RECEBIDO$|LIQUID/i', trim((string)$t['status']));
     }
 
-    /** títulos a pagar (previsão = $data) e a receber em aberto do cadastro, do cache */
+    /** todos os títulos do cadastro, direto no Omie (a lista em cache pode estar desatualizada) */
+    private static function doCadastro(string $emp, string $tipo, int $forn): array
+    {
+        [$path, $met, $lista] = $tipo === 'R' ? ['financas/contareceber/', 'ListarContasReceber', 'conta_receber_cadastro'] : ['financas/contapagar/', 'ListarContasPagar', 'conta_pagar_cadastro'];
+        $out = []; $pag = 1;
+        do {
+            try { $r = OmieApi::call($emp, $path, $met, ['pagina' => $pag, 'registros_por_pagina' => 100, 'filtrar_cliente' => $forn, 'apenas_importado_api' => 'N', 'exibir_obs' => 'S'], true); }
+            catch (RuntimeException $e) { if (preg_match('/n[ãa]o existem registros|Client-5113/iu', $e->getMessage())) break; throw $e; }
+            foreach ($r[$lista] ?? [] as $x) $out[] = AoTitulo::deCadastro($x, $tipo);
+            $tot = (int)($r['total_de_paginas'] ?? 1); $pag++;
+        } while ($pag <= $tot && $pag < 30);
+        return $out;
+    }
+
+    /** títulos a pagar (previsão = $data) e a receber em aberto do cadastro — lidos na hora no Omie */
     public static function opcoes(string $emp, int $forn, string $data): array
     {
         $p = []; $r = [];
-        foreach (AoCache::titulos($emp, 'P')['itens'] ?? [] as $t) {
+        foreach (self::doCadastro($emp, 'P', $forn) as $t) {
             if ((int)$t['forn'] !== $forn || !self::aberto($t)) continue;
             if ($data !== '' && $t['prev'] !== $data) continue;
             $p[] = $t;
         }
-        foreach (AoCache::titulos($emp, 'R')['itens'] ?? [] as $t) {
+        foreach (self::doCadastro($emp, 'R', $forn) as $t) {
             if ((int)$t['forn'] !== $forn || !self::aberto($t)) continue;
             $r[] = $t;
         }
