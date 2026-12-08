@@ -7,7 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/lib/Importador.php';   // BbTexto e BbImportador (usados na migração)
 
-const BB_SCHEMA_VERSAO = 9;   // 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
+const BB_SCHEMA_VERSAO = 10;   // 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
 
 function bb_instalar_se_preciso(): bool
 {
@@ -127,6 +127,10 @@ function bb_migrar(PDO $pdo): array
         $pdo->exec("ALTER TABLE bb_lanc ADD COLUMN omie_titulo BIGINT UNSIGNED NULL, ADD COLUMN omie_nome VARCHAR(200) NOT NULL DEFAULT '', ADD COLUMN omie_doc VARCHAR(14) NOT NULL DEFAULT '',
             ADD COLUMN omie_info VARCHAR(200) NOT NULL DEFAULT '', ADD COLUMN omie_busca VARCHAR(400) NOT NULL DEFAULT ''");
         $feitos[] = 'bb_lanc.omie_*';
+    }
+    if (!$tem('bb_drive_push')) {   // o que já foi para a pasta do Drive (só reenvia conta/mês cujo arquivo mudou)
+        $pdo->exec("CREATE TABLE bb_drive_push (conta_id INT UNSIGNED NOT NULL, mes CHAR(7) NOT NULL, hash CHAR(40) NOT NULL, file_id VARCHAR(80) NOT NULL DEFAULT '', enviado_em DATETIME NOT NULL, PRIMARY KEY (conta_id, mes)) ENGINE=InnoDB");
+        $feitos[] = 'tabela bb_drive_push';
     }
     if (!$tem('bb_omie_pend')) {   // crédito de boleto com mais de um título possível no Omie, esperando escolha manual
         $pdo->exec("CREATE TABLE bb_omie_pend (lanc_id INT UNSIGNED PRIMARY KEY, empresa VARCHAR(20) NOT NULL, candidatos MEDIUMTEXT NOT NULL, criado_em DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");

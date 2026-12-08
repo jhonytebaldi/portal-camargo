@@ -20,18 +20,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($acao === 'push_token') { BbImportador::configSet($pdo, 'push_token', bin2hex(random_bytes(24))); header('Location: /busca-bancos/importar.php?push=token#drive-envio'); exit; }
     if ($acao === 'push_pasta') { if (preg_match('~([A-Za-z0-9_-]{20,})~', (string)($_POST['push_pasta'] ?? ''), $mm)) BbImportador::configSet($pdo, 'push_pasta', $mm[1]); header('Location: /busca-bancos/importar.php?push=pasta#drive-envio'); exit; }
-    if ($acao === 'push_parte') {
-        // "Enviar tudo" em pedaços: cada chamada manda poucos arquivos e responde rápido (o gateway corta pedidos longos)
-        @set_time_limit(120); header('Content-Type: application/json; charset=utf-8');
-        $pares = BbDrivePush::todos($pdo); $de = max(0, (int)($_POST['de'] ?? 0)); $qtd = 6;
-        $r = BbDrivePush::enviar($pdo, array_slice($pares, $de, $qtd), false);
-        if ($de + $qtd >= count($pares)) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · "Enviar tudo" (' . count($pares) . ' contas/meses)');
-        echo json_encode(['total' => count($pares), 'proximo' => min(count($pares), $de + $qtd), 'enviados' => $r['enviados'], 'erros' => $r['erros']], JSON_UNESCAPED_UNICODE); exit;
-    }
-    if ($acao === 'push_tudo') {
-        @set_time_limit(900); @ini_set('memory_limit', '512M');
-        $r = BbDrivePush::enviar($pdo, BbDrivePush::todos($pdo));
-        header('Location: /busca-bancos/importar.php?push=tudo&n=' . $r['enviados'] . '&e=' . count($r['erros']) . ($r['erros'] ? '&msg=' . rawurlencode(mb_substr($r['erros'][0], 0, 200)) : '') . '#drive-envio'); exit;
+    if ($acao === 'push_preparar' || $acao === 'push_parte') {
+        // "Enviar o que mudou" em pedaços (o gateway corta pedidos longos): antes, testa o script e limpa as cópias repetidas
+        @set_time_limit(300); header('Content-Type: application/json; charset=utf-8');
+        try {
+            if ($acao === 'push_preparar') {
+                $t = BbDrivePush::testar($pdo); $l = BbDrivePush::limpar($pdo);
+                echo json_encode(['ok' => true, 'pasta' => $t['pasta'] ?? '', 'apagadas' => (int)($l['apagadas'] ?? 0), 'presas' => array_slice((array)($l['presas'] ?? []), 0, 20), 'total' => count(BbDrivePush::todos($pdo))], JSON_UNESCAPED_UNICODE); exit;
+            }
+            $pares = BbDrivePush::todos($pdo); $de = max(0, (int)($_POST['de'] ?? 0)); $qtd = 8;
+            $r = BbDrivePush::enviar($pdo, array_slice($pares, $de, $qtd), false);
+            $fim = $de + $qtd >= count($pares);
+            if ($fim && !$r['erros']) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · conferência completa: tudo em dia');
+            echo json_encode(['ok' => true, 'total' => count($pares), 'proximo' => min(count($pares), $de + $qtd), 'enviados' => $r['enviados'], 'iguais' => $r['iguais'], 'erros' => $r['erros']], JSON_UNESCAPED_UNICODE); exit;
+        } catch (Throwable $e) { echo json_encode(['ok' => false, 'erros' => [$e->getMessage()]], JSON_UNESCAPED_UNICODE); exit; }
     }
     if ($acao === 'novo_token') { BbImportador::configSet($pdo, 'token_drive', bin2hex(random_bytes(24))); header('Location: /busca-bancos/importar.php?ok=token#drive'); exit; }
     if ($acao === 'pasta') { if (preg_match('~([A-Za-z0-9_-]{20,})~', (string)($_POST['pasta'] ?? ''), $mm)) BbImportador::configSet($pdo, 'drive_pasta', $mm[1]); header('Location: /busca-bancos/importar.php#drive'); exit; }
@@ -208,52 +210,57 @@ bb_cabecalho('importar', $u);
 <section class="bb-card" id="drive-envio">
   <h2>Enviar para a pasta do Google Drive</h2>
   <p>Cada vez que um extrato é importado aqui, o .ofx de cada conta e mês mexido vai sozinho para a pasta do Drive, na mesma estrutura do "Baixar completo" (<code>ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx</code>): o original do banco quando houver; senão o recorte do mês ou o recriado. Se já existe um arquivo com o mesmo nome, o conteúdo dele é atualizado (fica o mesmo arquivo, com o histórico de versões do Drive).
-    <?= !$pushUrl ? '<b>Ainda não ligado</b> — siga os passos abaixo (uma vez só).' : ($pushUltimo ? 'Último envio: <b>' . h($pushUltimo) . '</b>.' : 'Ligado; nenhum envio ainda.') ?></p>
+    <?= !$pushUrl ? '<b>Ainda não ligado</b> — siga os passos abaixo (uma vez só).' : (($pushUltimo ? 'Último envio: <b>' . h($pushUltimo) . '</b>. ' : 'Ligado. ') . BbDrivePush::jaEnviados($pdo) . ' conta(s)/mês(es) já no Drive. Só vai de novo o que mudar.') ?></p>
   <?php $pq = (string)($_GET['push'] ?? ''); if ($pq === 'ok'): ?><div class="bb-alerta ok">Ligado! O script respondeu e enxerga a pasta "<?= h((string)($_GET['pasta'] ?? '')) ?>".</div>
   <?php elseif ($pq === 'erro'): ?><div class="bb-alerta erro">O script não respondeu como esperado: <?= h((string)($_GET['msg'] ?? '')) ?></div>
   <?php elseif ($pq === 'url'): ?><div class="bb-alerta erro">Cole a URL do app da Web, que termina em <code>/exec</code>.</div>
   <?php elseif ($pq === 'token'): ?><div class="bb-alerta">Código novo gerado: copie o script de novo, substitua no Google e publique uma nova versão.</div>
   <?php elseif ($pq === 'pasta'): ?><div class="bb-alerta">Pasta trocada: copie o script de novo, substitua no Google e publique uma nova versão.</div>
-  <?php elseif ($pq === 'tudo'): ?><div class="bb-alerta <?= (int)($_GET['e'] ?? 0) ? 'erro' : 'ok' ?>"><?= (int)($_GET['n'] ?? 0) ?> arquivo(s) enviados ao Drive<?= (int)($_GET['e'] ?? 0) ? ' · ' . (int)$_GET['e'] . ' erro(s): ' . h((string)($_GET['msg'] ?? '')) : '' ?>.</div><?php endif; ?>
+  <?php endif; ?>
   <ol style="margin:0 0 10px 18px;padding:0;color:#5d6278">
     <li>Entre em <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> com a conta dona da pasta e crie um projeto.</li>
     <li>Apague o que estiver lá, cole o script abaixo e salve.</li>
+    <li>No topo do editor, escolha a função <b>autorizar</b> e clique em <b>Executar</b>; aceite as permissões (Drive e "conectar a um serviço externo").</li>
     <li>Clique em <b>Implantar → Nova implantação</b>, tipo <b>App da Web</b>: "Executar como" = <b>Eu</b>; "Quem pode acessar" = <b>Qualquer pessoa</b>. Autorize e copie a <b>URL do app da Web</b> (termina em <code>/exec</code>).</li>
     <li>Cole a URL aqui embaixo e clique em <b>Ligar</b> — o portal testa na hora.</li>
+    <li>Quando o portal avisar que o script está desatualizado: copie de novo, cole no lugar do antigo, salve, rode <b>autorizar</b> e publique em <b>Implantar → Gerenciar implantações → lápis → Versão: Nova versão</b> (a URL continua a mesma).</li>
   </ol>
   <button type="button" class="bb-btn sec" data-copiar="#bb-script-push">Copiar script</button>
   <pre class="bb-codigo" id="bb-script-push"><?= h($pushScript) ?></pre>
   <div class="bb-linha-form">
     <form method="post" class="bb-linha-form"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_url">
       <label>URL do app da Web <input class="bb-campo" type="url" name="push_url" value="<?= h($pushUrl) ?>" size="60" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="bb-btn" type="submit"><?= $pushUrl ? 'Salvar e testar' : 'Ligar' ?></button></form>
-    <?php if ($pushUrl): ?><form method="post" id="bb-push-tudo"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_tudo"><button class="bb-btn sec" type="submit">Enviar tudo agora</button></form><?php endif; ?>
+    <?php if ($pushUrl): ?><form method="post" id="bb-push-tudo"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><button class="bb-btn sec" type="submit">Enviar o que mudou</button></form><?php endif; ?>
   </div>
   <div id="bb-push-prog" class="bb-alerta" style="display:none"></div>
   <script>
   (function () {
     const f = document.getElementById('bb-push-tudo'); if (!f) return;
+    const pede = async (dados) => {
+      for (let t = 0; t < 3; t++) {
+        try { const r = await fetch(location.pathname, {method: 'POST', body: new URLSearchParams(dados)}); return await r.json(); }
+        catch (e) { await new Promise(r => setTimeout(r, 3000)); }
+      }
+      return {ok: false, erros: ['o portal não respondeu']};
+    };
     f.addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      if (!confirm('Enviar ao Drive o .ofx de todas as contas e meses? Pode levar alguns minutos; deixe esta página aberta.')) return;
       const btn = f.querySelector('button'), box = document.getElementById('bb-push-prog'), csrf = f.querySelector('[name=csrf]').value;
-      btn.disabled = true; box.style.display = ''; box.className = 'bb-alerta';
-      let de = 0, total = null, env = 0, erros = [];
-      while (total === null || de < total) {
-        box.textContent = 'Enviando ao Drive… ' + (total === null ? '' : de + ' de ' + total + ' contas/meses');
-        let j = null;
-        for (let t = 0; t < 3 && !j; t++) {
-          try {
-            const r = await fetch(location.pathname, {method: 'POST', body: new URLSearchParams({csrf: csrf, acao: 'push_parte', de: String(de)})});
-            j = await r.json();
-          } catch (e) { await new Promise(r => setTimeout(r, 3000)); }
-        }
-        if (!j) { erros.push('o portal parou de responder em ' + de + (total ? ' de ' + total : '')); break; }
-        total = j.total; de = j.proximo; env += j.enviados; erros = erros.concat(j.erros || []);
-        if (j.proximo <= 0 && total > 0) break;
+      const fim = (ok, txt) => { box.className = 'bb-alerta ' + (ok ? 'ok' : 'erro'); box.textContent = txt; btn.disabled = false; };
+      btn.disabled = true; box.style.display = ''; box.className = 'bb-alerta'; box.textContent = 'Testando o script do Google e limpando cópias repetidas…';
+      const p = await pede({csrf: csrf, acao: 'push_preparar'});
+      if (!p.ok) return fim(false, 'Nada foi enviado. ' + (p.erros || []).join(' · '));
+      let txt0 = p.apagadas ? p.apagadas + ' cópia(s) repetida(s) foram para a lixeira. ' : '';
+      if (p.presas && p.presas.length) txt0 += p.presas.length + ' cópia(s) repetida(s) que a conta do script não pode apagar: ' + p.presas.slice(0, 5).join(', ') + '. ';
+      let de = 0, env = 0, iguais = 0; const total = p.total;
+      while (de < total) {
+        box.textContent = txt0 + 'Conferindo… ' + de + ' de ' + total + ' contas/meses (' + env + ' enviados, ' + iguais + ' já em dia)';
+        const j = await pede({csrf: csrf, acao: 'push_parte', de: String(de)});
+        env += j.enviados || 0; iguais += j.iguais || 0;
+        if (!j.ok || (j.erros && j.erros.length)) return fim(false, txt0 + 'Parei em ' + de + ' de ' + total + ' para não repetir o erro (' + env + ' enviados antes disso): ' + (j.erros || []).slice(0, 2).join(' · '));
+        de = j.proximo;
       }
-      box.className = 'bb-alerta ' + (erros.length ? 'erro' : 'ok');
-      box.textContent = env + ' arquivo(s) enviados ao Drive' + (erros.length ? ' · ' + erros.length + ' erro(s): ' + erros.slice(0, 3).join(' · ') : '.');
-      btn.disabled = false;
+      fim(true, txt0 + 'Pronto: ' + env + ' arquivo(s) atualizados no Drive; ' + iguais + ' já estavam em dia.');
     });
   })();
   </script>

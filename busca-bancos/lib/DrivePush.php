@@ -47,33 +47,54 @@ final class BbDrivePush
     }
 
     /**
-     * Envia ao Drive os arquivos destas contas/meses, em lotes. Devolve ['enviados' => n, 'erros' => [texto]].
-     * Nunca lança exceção: se o Drive falhar, a importação continua valendo e o erro aparece na tela.
+     * Envia ao Drive os arquivos destas contas/meses que mudaram desde o último envio (ou todos, com $forcar).
+     * Para no primeiro lote que falhar inteiro, para não repetir o mesmo erro dezenas de vezes.
+     * Devolve ['enviados', 'iguais', 'erros' => [texto], 'arquivos' => [nome], 'parou' => bool]. Nunca lança exceção.
      */
-    public static function enviar(PDO $pdo, array $pares, bool $registrar = true): array
+    public static function enviar(PDO $pdo, array $pares, bool $registrar = true, bool $forcar = false): array
     {
-        $res = ['enviados' => 0, 'erros' => [], 'arquivos' => []];
+        $res = ['enviados' => 0, 'iguais' => 0, 'erros' => [], 'arquivos' => [], 'parou' => false];
         if (!$pares || !self::configurado($pdo)) return $res;
+        $ja = [];
+        foreach ($pdo->query('SELECT conta_id, mes, hash FROM bb_drive_push') as $r) $ja[$r['conta_id'] . '|' . $r['mes']] = $r['hash'];
+        $grava = $pdo->prepare('REPLACE INTO bb_drive_push (conta_id, mes, hash, file_id, enviado_em) VALUES (?, ?, ?, ?, NOW())');
         $lote = []; $tam = 0;
-        $manda = function () use ($pdo, &$lote, &$tam, &$res) {
-            if (!$lote) return;
+        $manda = function () use ($pdo, &$lote, &$tam, &$res, $grava) {
+            if (!$lote || $res['parou']) { $lote = []; $tam = 0; return; }
+            $porNome = []; foreach ($lote as $x) $porNome[$x['caminho'] . '/' . $x['nome']] = $x;
+            $ok = 0;
             try {
-                $r = self::post($pdo, ['acao' => 'gravar', 'arquivos' => $lote]);
-                foreach ($r['arquivos'] ?? [] as $a) { if (!empty($a['erro'])) $res['erros'][] = ($a['nome'] ?? '?') . ': ' . $a['erro']; else { $res['enviados']++; $res['arquivos'][] = $a['nome']; } }
-                if (!isset($r['arquivos'])) $res['erros'][] = 'o script do Drive respondeu: ' . mb_substr(json_encode($r, JSON_UNESCAPED_UNICODE), 0, 200);
+                $r = self::post($pdo, ['acao' => 'gravar', 'arquivos' => array_map(fn($x) => ['caminho' => $x['caminho'], 'nome' => $x['nome'], 'base64' => $x['base64']], $lote)]);
+                if (!isset($r['arquivos'])) throw new RuntimeException('o script do Drive respondeu: ' . mb_substr(json_encode($r, JSON_UNESCAPED_UNICODE), 0, 200));
+                foreach ($r['arquivos'] as $a) {
+                    if (!empty($a['erro'])) { $res['erros'][] = ($a['nome'] ?? '?') . ': ' . $a['erro']; continue; }
+                    $x = $porNome[$a['nome'] ?? ''] ?? null;
+                    if ($x) $grava->execute([$x['conta'], $x['mes'], $x['hash'], (string)($a['id'] ?? '')]);
+                    $res['enviados']++; $res['arquivos'][] = $a['nome']; $ok++;
+                }
             } catch (Throwable $e) { $res['erros'][] = $e->getMessage(); }
+            if ($ok === 0) $res['parou'] = true;   // lote inteiro falhou: não adianta seguir
             $lote = []; $tam = 0;
         };
         foreach ($pares as [$cid, $mes]) {
+            if ($res['parou']) break;
             try { $a = self::arquivo($pdo, $cid, $mes); } catch (Throwable $e) { $res['erros'][] = $mes . ': ' . $e->getMessage(); continue; }
             if (!$a) continue;
+            $hash = sha1($a['caminho'] . '/' . $a['nome'] . "\n" . preg_replace('~<DTSERVER>[^\r\n<]*~', '', $a['conteudo']));   // a data de geração do recriado muda a cada vez
+            if (!$forcar && ($ja[$cid . '|' . $mes] ?? '') === $hash) { $res['iguais']++; continue; }
             $b64 = base64_encode($a['conteudo']);
             if ($lote && ($tam + strlen($b64) > 8_000_000 || count($lote) >= 10)) $manda();
-            $lote[] = ['caminho' => $a['caminho'], 'nome' => $a['nome'], 'base64' => $b64]; $tam += strlen($b64);
+            $lote[] = ['caminho' => $a['caminho'], 'nome' => $a['nome'], 'base64' => $b64, 'conta' => $cid, 'mes' => $mes, 'hash' => $hash]; $tam += strlen($b64);
         }
         $manda();
-        if ($registrar) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · ' . $res['enviados'] . ' arquivo(s)' . ($res['erros'] ? ' · ' . count($res['erros']) . ' erro(s): ' . mb_substr($res['erros'][0], 0, 150) : ''));
+        if ($registrar && ($res['enviados'] || $res['erros'])) BbImportador::configSet($pdo, 'push_ultimo', date('Y-m-d H:i:s') . ' · ' . $res['enviados'] . ' arquivo(s)' . ($res['erros'] ? ' · ' . count($res['erros']) . ' erro(s): ' . mb_substr($res['erros'][0], 0, 150) : ''));
         return $res;
+    }
+
+    /** quantas contas/meses já estão no Drive com o arquivo atual (aproximado: conta o que foi enviado) */
+    public static function jaEnviados(PDO $pdo): int
+    {
+        return (int)$pdo->query('SELECT COUNT(*) FROM bb_drive_push')->fetchColumn();
     }
 
     /** todas as contas e meses que a Cobertura mostra */
@@ -84,9 +105,20 @@ final class BbDrivePush
         return $out;
     }
 
+    public const VERSAO_SCRIPT = 3;
+
+    /** confere se o script publicado responde, está na versão atual e tem todas as autorizações; lança exceção com o motivo */
     public static function testar(PDO $pdo): array
     {
-        return self::post($pdo, ['acao' => 'testar']);
+        $r = self::post($pdo, ['acao' => 'testar']);
+        if ((int)($r['versao'] ?? 0) !== self::VERSAO_SCRIPT) throw new RuntimeException('o script publicado no Google está desatualizado. Copie o script de novo aqui, cole no lugar do antigo, salve, rode a função "autorizar" e publique uma nova versão (Implantar → Gerenciar implantações → lápis → Nova versão).');
+        return $r;
+    }
+
+    /** apaga as cópias repetidas (mesmo nome na mesma pasta) que a conta do script puder apagar */
+    public static function limpar(PDO $pdo): array
+    {
+        return self::post($pdo, ['acao' => 'limpar']);
     }
 
     private static function post(PDO $pdo, array $dados): array
@@ -96,7 +128,7 @@ final class BbDrivePush
         $dados['token'] = (string)BbImportador::config($pdo, 'push_token', '');
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($dados), CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5, CURLOPT_TIMEOUT => 120, CURLOPT_CONNECTTIMEOUT => 15]);
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5, CURLOPT_TIMEOUT => 300, CURLOPT_CONNECTTIMEOUT => 15]);
         $corpo = curl_exec($ch); $cod = curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
         if ($corpo === false) throw new RuntimeException('não consegui falar com o script do Drive: ' . $err);
         $j = json_decode((string)$corpo, true);
@@ -110,46 +142,83 @@ final class BbDrivePush
     {
         $token = (string)BbImportador::config($pdo, 'push_token', '');
         $pasta = (string)BbImportador::config($pdo, 'push_pasta', self::PASTA_PADRAO);
+        $versao = self::VERSAO_SCRIPT;
         return <<<JS
-// Busca Bancos (portal.imobcamargo.com.br) → Google Drive
-// Recebe do portal o .ofx de cada conta e mês e grava em ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx,
-// atualizando o conteúdo do arquivo de mesmo nome quando ele já existe (mantém o mesmo arquivo e o histórico de versões).
+// Busca Bancos (portal.imobcamargo.com.br) → Google Drive · versão $versao
+// Recebe do portal o .ofx de cada conta e mês e grava em ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx.
+// Se já existe arquivo com o mesmo nome, atualiza o conteúdo dele (mesmo arquivo, com histórico de versões do Drive).
+// Depois de colar: escolha a função "autorizar" no topo e clique em Executar (uma vez), aceitando as permissões.
+const VERSAO = $versao;
 const PASTA_RAIZ = '$pasta';
 const TOKEN = '$token';
+
+function autorizar() {
+  // só serve para o Google pedir as permissões (Drive e conexão externa) para a conta que publica o script
+  const raiz = DriveApp.getFolderById(PASTA_RAIZ);
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + PASTA_RAIZ + '?fields=name&supportsAllDrives=true', {headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}});
+  Logger.log('Tudo autorizado. Pasta: ' + raiz.getName());
+}
 
 function doPost(e) {
   let d;
   try { d = JSON.parse(e.postData.contents); } catch (x) { return saida({erro: 'pedido inválido'}); }
   if (d.token !== TOKEN) return saida({erro: 'código errado'});
-  const raiz = DriveApp.getFolderById(PASTA_RAIZ);
-  if (d.acao === 'testar') return saida({ok: true, pasta: raiz.getName()});
-  const trava = LockService.getScriptLock(); trava.waitLock(60000);
-  const out = [];
   try {
-    (d.arquivos || []).forEach(function (a) {
-      try {
-        let p = raiz;
-        String(a.caminho).split('/').filter(String).forEach(function (n) { const it = p.getFoldersByName(n); p = it.hasNext() ? it.next() : p.createFolder(n); });
-        const bytes = Utilities.base64Decode(a.base64);
-        // já existe arquivo com esse nome: troca o conteúdo dele (vale para arquivo de outro dono, basta poder editar)
-        const lista = []; const it = p.getFilesByName(a.nome); while (it.hasNext()) lista.push(it.next());
-        lista.sort(function (x, y) { return (x.getSize() > 0 ? 0 : 1) - (y.getSize() > 0 ? 0 : 1) || x.getDateCreated() - y.getDateCreated(); });
-        let f;
-        if (lista.length) {
-          f = lista[0];
-          const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + f.getId() + '?uploadType=media&supportsAllDrives=true',
-            {method: 'patch', contentType: 'application/octet-stream', payload: bytes, headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions: true});
-          if (r.getResponseCode() >= 300) throw new Error('não consegui atualizar o arquivo (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 150));
-          // cópias repetidas com o mesmo nome: vão para a lixeira (as que esta conta pode apagar)
-          for (let i = 1; i < lista.length; i++) { try { lista[i].setTrashed(true); } catch (x) {} }
-        } else {
-          f = p.createFile(Utilities.newBlob(bytes, 'application/octet-stream', a.nome));
-        }
-        out.push({nome: a.caminho + '/' + a.nome, id: f.getId()});
-      } catch (x) { out.push({nome: a.caminho + '/' + a.nome, erro: String(x)}); }
-    });
-  } finally { trava.releaseLock(); }
-  return saida({ok: true, arquivos: out});
+    const raiz = DriveApp.getFolderById(PASTA_RAIZ);
+    if (d.acao === 'testar') {
+      const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + PASTA_RAIZ + '?fields=name,capabilities/canAddChildren&supportsAllDrives=true',
+        {headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions: true});
+      if (r.getResponseCode() >= 300) return saida({erro: 'a conta do script não consegue ler a pasta (' + r.getResponseCode() + ')', versao: VERSAO});
+      return saida({ok: true, pasta: raiz.getName(), versao: VERSAO});
+    }
+    const trava = LockService.getScriptLock(); trava.waitLock(120000);
+    try {
+      if (d.acao === 'limpar') return saida(limpar(raiz));
+      const out = [];
+      (d.arquivos || []).forEach(function (a) {
+        try { out.push({nome: a.caminho + '/' + a.nome, id: gravar(raiz, a)}); }
+        catch (x) { out.push({nome: a.caminho + '/' + a.nome, erro: String(x)}); }
+      });
+      return saida({ok: true, arquivos: out});
+    } finally { trava.releaseLock(); }
+  } catch (x) {
+    const m = String(x);
+    if (/permission|autoriza|authoriz/i.test(m)) return saida({erro: 'falta autorizar o script: abra-o no Google, escolha a função "autorizar", clique em Executar e aceite. (' + m.slice(0, 120) + ')'});
+    return saida({erro: m});
+  }
+}
+
+// arquivos com o nome pedido, o que fica primeiro: com conteúdo, depois o mais antigo
+function mesmos(pasta, nome) {
+  const l = []; const it = pasta.getFilesByName(nome); while (it.hasNext()) l.push(it.next());
+  l.sort(function (x, y) { return (x.getSize() > 0 ? 0 : 1) - (y.getSize() > 0 ? 0 : 1) || x.getDateCreated() - y.getDateCreated(); });
+  return l;
+}
+
+function gravar(raiz, a) {
+  let p = raiz;
+  String(a.caminho).split('/').filter(String).forEach(function (n) { const it = p.getFoldersByName(n); p = it.hasNext() ? it.next() : p.createFolder(n); });
+  const bytes = Utilities.base64Decode(a.base64);
+  const l = mesmos(p, a.nome);
+  if (!l.length) return p.createFile(Utilities.newBlob(bytes, 'application/octet-stream', a.nome)).getId();
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + l[0].getId() + '?uploadType=media&supportsAllDrives=true',
+    {method: 'patch', contentType: 'application/octet-stream', payload: bytes, headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions: true});
+  if (r.getResponseCode() >= 300) throw new Error('não consegui atualizar o arquivo (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 150));
+  for (let i = 1; i < l.length; i++) { try { l[i].setTrashed(true); } catch (x) {} }
+  return l[0].getId();
+}
+
+// cópias repetidas (mesmo nome na mesma pasta): fica a mais antiga com conteúdo; as outras vão para a lixeira
+function limpar(pasta) {
+  const res = {ok: true, apagadas: 0, presas: []};
+  const nomes = {}; const it = pasta.getFiles(); while (it.hasNext()) { const f = it.next(); nomes[f.getName()] = (nomes[f.getName()] || 0) + 1; }
+  Object.keys(nomes).forEach(function (n) {
+    if (nomes[n] < 2) return;
+    mesmos(pasta, n).slice(1).forEach(function (f) { try { f.setTrashed(true); res.apagadas++; } catch (x) { res.presas.push(pasta.getName() + '/' + n); } });
+  });
+  const sub = pasta.getFolders();
+  while (sub.hasNext()) { const r = limpar(sub.next()); res.apagadas += r.apagadas; res.presas = res.presas.concat(r.presas); }
+  return res;
 }
 
 function saida(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
