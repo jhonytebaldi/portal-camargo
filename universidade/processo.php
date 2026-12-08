@@ -10,7 +10,12 @@ $pdo = db();
 
 $itens = uc_itens($pid);
 $porTipo = ['video' => [], 'it' => [], 'doc' => [], 'link' => []];
-foreach ($itens as $it) $porTipo[$it['tipo']][] = $it;
+$emPreparo = 0;
+foreach ($itens as $it) {
+    if ((int)$it['embutido'] === 1) continue;
+    if (!$edita && uc_item_oculto($it)) { if ($it['tipo'] === 'video') $emPreparo++; continue; }
+    $porTipo[$it['tipo']][] = $it;
+}
 $videos = $porTipo['video'];
 
 $prog = [];
@@ -38,6 +43,7 @@ $acoes = ($edita ? '<a class="btn" href="editar.php?id=' . $pid . '">Editar proc
 uc_abrir($u, $p['titulo'], $p['resumo'], [uc_caminho_area((int)$p['area_id']) => '/universidade/'], $acoes);
 
 if ($p['status'] !== 'publicado') echo '<div class="uc-nota" style="margin-bottom:16px"><b>Rascunho.</b> Só quem edita esta área enxerga este processo. Publique em “Editar processo” quando estiver pronto.</div>';
+if ($emPreparo) echo '<div class="uc-nota" style="margin-bottom:16px">' . ($emPreparo === 1 ? 'Há 1 vídeo novo sendo preparado' : 'Há ' . $emPreparo . ' vídeos novos sendo preparados') . ' (legenda e capítulos). ' . ($emPreparo === 1 ? 'Ele aparece' : 'Eles aparecem') . ' aqui assim que ficar' . ($emPreparo === 1 ? '' : 'em') . ' pronto' . ($emPreparo === 1 ? '' : 's') . '.</div>';
 if ($sit['estado'] === 'reciclar') echo '<div class="uc-nota" style="margin-bottom:16px"><b>Este processo mudou (versão ' . (int)$p['versao'] . ').</b> ' . h($p['nota_versao'] !== '' ? 'O que mudou: ' . $p['nota_versao'] : 'Reveja o conteúdo') . ' — é preciso refazer os passos pendentes ao lado.</div>';
 ?>
 <div class="uc-cols">
@@ -54,7 +60,7 @@ if ($sit['estado'] === 'reciclar') echo '<div class="uc-nota" style="margin-bott
       $st = $pdo->prepare('SELECT ini, fim, texto FROM uc_legendas WHERE item_id=? ORDER BY ini, id'); $st->execute([$vid]); $falas = $st->fetchAll();
       $inicio = isset($_GET['t']) && (int)($_GET['i'] ?? 0) === $vid ? max(0, (float)$_GET['t']) : ''; ?>
   <section id="aba-videos" role="tabpanel">
-    <h2 style="font-size:18px;margin:0 0 10px"><?= h($v['titulo']) ?></h2>
+    <h2 style="font-size:18px;margin:0 0 10px"><?= h($v['titulo']) ?><?= uc_item_oculto($v) ? ' <span class="uc-selo uc-rascunho">' . h(UC_PROC[$v['proc_estado']] ?? '') . ' · só quem edita vê</span>' : '' ?></h2>
     <div class="uc-player" data-item="<?= $vid ?>" data-dur="<?= h((string)$v['duracao']) ?>" data-pos="<?= h((string)($pg['posicao'] ?? 0)) ?>" data-mapa="<?= h((string)($pg['mapa'] ?? '')) ?>"
          data-pct="<?= (int)($pg['pct'] ?? 0) ?>" data-concluido="<?= (int)($pg['pct'] ?? 0) >= UC_PCT_VIDEO ? 1 : 0 ?>" data-inicio="<?= h((string)$inicio) ?>" data-legenda="<?= $falas ? 1 : 0 ?>" data-caps="<?= h(json_encode($caps, JSON_UNESCAPED_UNICODE)) ?>">
       <video preload="metadata" playsinline controlslist="nodownload" disablepictureinpicture oncontextmenu="return false" src="midia.php?i=<?= $vid ?>">
@@ -98,7 +104,7 @@ if ($sit['estado'] === 'reciclar') echo '<div class="uc-nota" style="margin-bott
     <?php if (!$porTipo['it']): ?><div class="uc-vazio">Ainda não há instruções de trabalho (passo a passo de tela) neste processo.</div><?php endif; ?>
     <?php foreach ($porTipo['it'] as $it): ?>
       <details class="uc-it" id="item-<?= (int)$it['id'] ?>"<?= (int)$it['id'] === (int)($_GET['i'] ?? 0) || count($porTipo['it']) === 1 ? ' open' : '' ?>>
-        <summary><?= h($it['titulo']) ?></summary>
+        <summary><?= h($it['titulo']) ?><?= $it['rascunho'] ? ' <span class="uc-selo uc-rascunho">Rascunho automático · só quem edita vê</span>' : '' ?></summary>
         <div class="corpo"><?= uc_md($it['corpo']) ?></div>
       </details>
     <?php endforeach; ?>

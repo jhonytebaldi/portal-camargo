@@ -18,7 +18,7 @@
 
   /* ---- dados do processo + regras da prova (gravam juntos) ---- */
   const fp = $('#formProc'), fv = $('#formProva');
-  let sujo = false;
+  var sujo = false;
   function dadosProc() {
     return { processo_id: PID, titulo: fp.titulo.value, area_id: fp.area_id.value, resumo: fp.resumo.value, dono_user_id: fp.dono_user_id.value, revisar_em: fp.revisar_em.value,
       exige_pratica: fp.exige_pratica.checked ? 1 : '', pop: fp.pop.value, nota_minima: fv.nota_minima.value, n_questoes: fv.n_questoes.value };
@@ -51,6 +51,23 @@
   $$('[data-excluir-item]').forEach(b => confirmarDuasVezes(b, 'Confirmar exclusão', async () => {
     const j = await ucPost('item_excluir', { item_id: b.closest('[data-item]').dataset.item });
     if (j.ok) recarregar(); else { b.disabled = false; alert(j.msg || 'Não foi possível excluir.'); }
+  }));
+
+  /* ---- processamento automático e rascunhos ---- */
+  $$('[data-proc]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const j = await ucPost(b.dataset.proc, { item_id: b.closest('[data-item]').dataset.item });
+    if (j.ok) recarregar(); else { b.disabled = false; alert(j.msg || 'Não foi possível.'); }
+  }));
+  const psu = $('#popSugUsar'), psd = $('#popSugDescartar');
+  if (psu) psu.addEventListener('click', () => {
+    fp.pop.value = $('#popSugTexto').value; sujo = true; fp.pop.scrollIntoView({ block: 'center', behavior: 'smooth' }); fp.pop.focus();
+    msg($('#popSugMsg'), 'Copiado para o campo do POP. Ajuste e clique em “Salvar dados e POP”; depois descarte a sugestão.', 'ok');
+  });
+  if (psd) confirmarDuasVezes(psd, 'Confirmar descarte', async () => { const j = await ucPost('pop_sugerido_descartar', { processo_id: PID }); if (j.ok) { if (!sujo) recarregar(); else $('#popSugerido').remove(); } });
+  $$('[data-aprovar-questao]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true; const j = await ucPost('questao_aprovar', { processo_id: PID, questao_id: b.dataset.aprovarQuestao });
+    if (j.ok) recarregar(); else b.disabled = false;
   }));
 
   /* ---- legenda ---- */

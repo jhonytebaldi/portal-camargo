@@ -65,7 +65,8 @@ $itemId = (int)($_POST['item_id'] ?? 0);
 $antigo = $itemId ? uc_item($itemId) : null;
 if ($antigo && (int)$antigo['processo_id'] === (int)$p['id'] && $antigo['tipo'] === $tipo) {
     // substitui o arquivo do item: o vídeo mudou, então o progresso e a legenda antigos deixam de valer
-    $pdo->prepare('UPDATE uc_itens SET arquivo=?, nome_orig=?, mime=?, tamanho=?, duracao=? WHERE id=?')->execute([$arquivo, $nome, $mimes[$ext], $tamanho, $dur, $itemId]);
+    $pdo->prepare('UPDATE uc_itens SET arquivo=?, nome_orig=?, mime=?, tamanho=?, duracao=?, proc_estado=?, proc_info=?, proc_em=? WHERE id=?')
+        ->execute([$arquivo, $nome, $mimes[$ext], $tamanho, $dur, $tipo === 'video' && uc_automacao_ligada() ? 'fila' : '', '', uc_agora(), $itemId]);
     if ($tipo === 'video') {
         $pdo->prepare('DELETE FROM uc_progresso WHERE item_id=?')->execute([$itemId]);
         $pdo->prepare('DELETE FROM uc_legendas WHERE item_id=?')->execute([$itemId]);
@@ -73,8 +74,8 @@ if ($antigo && (int)$antigo['processo_id'] === (int)$p['id'] && $antigo['tipo'] 
     if ($antigo['arquivo'] !== '') @unlink($dir . '/arquivos/' . basename($antigo['arquivo']));
 } else {
     $ordem = (int)$pdo->query('SELECT COALESCE(MAX(ordem),0)+10 FROM uc_itens WHERE processo_id=' . (int)$p['id'])->fetchColumn();
-    $pdo->prepare('INSERT INTO uc_itens (processo_id,tipo,titulo,arquivo,nome_orig,mime,tamanho,duracao,obrigatorio,ordem,criado_em,criado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-        ->execute([$p['id'], $tipo, $titulo, $arquivo, $nome, $mimes[$ext], $tamanho, $dur, $tipo === 'video' ? 1 : 0, $ordem, uc_agora(), $u['id']]);
+    $pdo->prepare('INSERT INTO uc_itens (processo_id,tipo,titulo,arquivo,nome_orig,mime,tamanho,duracao,obrigatorio,ordem,criado_em,criado_por,proc_estado,proc_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$p['id'], $tipo, $titulo, $arquivo, $nome, $mimes[$ext], $tamanho, $dur, $tipo === 'video' ? 1 : 0, $ordem, uc_agora(), $u['id'], $tipo === 'video' && uc_automacao_ligada() ? 'fila' : '', uc_agora()]);
     $itemId = (int)$pdo->lastInsertId();
 }
 $pdo->prepare('UPDATE uc_processos SET atualizado_em=?, atualizado_por=? WHERE id=?')->execute([uc_agora(), $u['id'], $p['id']]);

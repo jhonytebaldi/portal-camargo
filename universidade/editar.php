@@ -9,9 +9,12 @@ $pid = (int)$p['id'];
 $pdo = db();
 $itens = uc_itens($pid);
 $porTipo = ['video' => [], 'it' => [], 'doc' => [], 'link' => []];
-foreach ($itens as $it) $porTipo[$it['tipo']][] = $it;
+foreach ($itens as $it) if ((int)$it['embutido'] === 0) $porTipo[$it['tipo']][] = $it;
 $nFalas = $pdo->query('SELECT l.item_id, COUNT(*) FROM uc_legendas l JOIN uc_itens i ON i.id=l.item_id WHERE i.processo_id=' . $pid . ' GROUP BY l.item_id')->fetchAll(PDO::FETCH_KEY_PAIR);
-$questoes = $pdo->query('SELECT * FROM uc_questoes WHERE processo_id=' . $pid . ' ORDER BY id')->fetchAll();
+$questoes = $pdo->query('SELECT * FROM uc_questoes WHERE sugerida=0 AND processo_id=' . $pid . ' ORDER BY id')->fetchAll();
+$sugeridas = $pdo->query('SELECT * FROM uc_questoes WHERE sugerida=1 AND processo_id=' . $pid . ' ORDER BY id')->fetchAll();
+$popSug = trim((string)($p['pop_sugerido'] ?? ''));
+$nRevisar = count($sugeridas) + ($popSug !== '' ? 1 : 0) + count(array_filter($itens, fn($x) => (int)$x['rascunho'] === 1));
 $avisos = $pdo->query('SELECT a.*, us.nome FROM uc_avisos a JOIN users us ON us.id=a.user_id WHERE a.resolvido_em IS NULL AND a.processo_id=' . $pid . ' ORDER BY a.em DESC')->fetchAll();
 $usuarios = $pdo->query('SELECT id, nome FROM users WHERE ativo=1 ORDER BY nome')->fetchAll();
 $areasEdit = array_filter(uc_areas(), fn($a) => uc_edita($u, (int)$a['id']));
@@ -44,6 +47,7 @@ $formQuestao = function (?array $q) use ($pid): string {
 };
 $acoesItem = '<div class="uc-linha-acoes"><button class="btn sec peq" type="button" data-mover="cima" aria-label="Mover para cima">↑</button><button class="btn sec peq" type="button" data-mover="baixo" aria-label="Mover para baixo">↓</button><button class="btn perigo peq" type="button" data-excluir-item>Excluir</button></div>';
 ?>
+<?php if ($nRevisar): ?><div class="uc-nota" style="margin-bottom:14px"><b><?= $nRevisar ?> <?= $nRevisar === 1 ? 'rascunho gerado automaticamente espera' : 'rascunhos gerados automaticamente esperam' ?> a sua revisão.</b> Procure as faixas “Rascunho automático” nas abas abaixo: nada disso aparece para quem treina antes de você aprovar.</div><?php endif; ?>
 <div class="uc-abas" role="tablist">
   <button type="button" role="tab" data-aba="dados">Dados e POP</button>
   <button type="button" role="tab" data-aba="videos">Vídeos (<?= count($porTipo['video']) ?>)</button>
@@ -74,6 +78,15 @@ $acoesItem = '<div class="uc-linha-acoes"><button class="btn sec peq" type="butt
     <?= $marcacao ?>
     <div class="uc-linha-acoes"><button class="btn" type="submit">Salvar dados e POP</button><span class="uc-msg" role="status"></span></div>
   </form>
+  <?php if ($popSug !== ''): ?>
+  <div class="uc-card" id="popSugerido" style="border-color:var(--acc)">
+    <h2>Sugestão de POP <small>rascunho automático de <?= h(date('d/m/Y H:i', strtotime((string)$p['pop_sugerido_em']))) ?>, escrito a partir dos vídeos</small></h2>
+    <p class="uc-mini">Confira com calma: foi escrito a partir do que foi dito e mostrado nos vídeos. “Usar” copia o texto para o campo do POP acima (substituindo o que estiver lá) para você ajustar e salvar.</p>
+    <details class="uc-it" open><summary>Ver a sugestão</summary><div class="corpo"><?= uc_md($p['pop_sugerido']) ?></div></details>
+    <textarea id="popSugTexto" hidden><?= h((string)$p['pop_sugerido']) ?></textarea>
+    <div class="uc-linha-acoes"><button class="btn" type="button" id="popSugUsar">Usar esta sugestão</button><button class="btn perigo" type="button" id="popSugDescartar">Descartar</button><span class="uc-msg" id="popSugMsg" role="status"></span></div>
+  </div>
+  <?php endif; ?>
 </section>
 
 <section id="aba-videos" role="tabpanel" hidden>
@@ -92,6 +105,18 @@ $acoesItem = '<div class="uc-linha-acoes"><button class="btn sec peq" type="butt
   <?php if (!$porTipo['video']): ?><div class="uc-vazio">Nenhum vídeo ainda.</div><?php endif; ?>
   <?php foreach ($porTipo['video'] as $v): $vid = (int)$v['id']; ?>
     <div class="uc-item-ed" data-item="<?= $vid ?>">
+      <?php if ($v['proc_estado'] !== ''): $pe = $v['proc_estado']; ?>
+      <div class="uc-nota" style="<?= $pe === 'pronto' ? 'background:var(--ok-bg);border-left-color:#1fa874' : ($pe === 'erro' ? 'background:#fdecec;border-left-color:var(--clay)' : '') ?>">
+        <b><?= h(UC_PROC[$pe] ?? $pe) ?></b><?= $v['proc_em'] ? ' · ' . h(date('d/m H:i', strtotime((string)$v['proc_em']))) : '' ?><?= $v['proc_info'] !== '' ? ' — ' . h($v['proc_info']) : '' ?>
+        <?php if ($pe === 'fila' || $pe === 'processando'): ?><br><span class="uc-mini">Quem treina ainda não vê este vídeo. A legenda, os capítulos e o rascunho do tutorial são gerados na próxima rodada automática.</span><?php endif; ?>
+        <div class="uc-linha-acoes" style="margin-top:8px">
+          <?php if ($pe === 'fila' || $pe === 'processando' || $pe === 'erro'): ?><button class="btn sec peq" type="button" data-proc="item_liberar">Liberar agora, sem legenda</button><?php endif; ?>
+          <?php if ($pe === 'pronto' || $pe === 'erro'): ?><button class="btn sec peq" type="button" data-proc="item_reprocessar">Processar de novo</button><?php endif; ?>
+        </div>
+      </div>
+      <?php elseif (uc_automacao_ligada()): ?>
+      <div class="uc-linha-acoes" style="margin-bottom:8px"><button class="btn sec peq" type="button" data-proc="item_reprocessar">Gerar legenda, capítulos e tutorial automaticamente</button></div>
+      <?php endif; ?>
       <div class="cab"><b><?= h($v['titulo']) ?></b><span class="uc-mini"><?= (float)$v['duracao'] > 0 ? h(uc_tempo((float)$v['duracao'])) . ' · ' : '' ?><?= h(uc_bytes((int)$v['tamanho'])) ?> · <?= (int)($nFalas[$vid] ?? 0) ? (int)$nFalas[$vid] . ' falas na legenda' : 'sem legenda' ?></span><?= $acoesItem ?></div>
       <form class="uc-form uc-f-item">
         <div class="uc-g2">
@@ -116,7 +141,9 @@ $acoesItem = '<div class="uc-linha-acoes"><button class="btn sec peq" type="butt
 <section id="aba-instrucoes" role="tabpanel" hidden>
   <p class="home-sub">Instrução de trabalho (IT) é o passo a passo de tela: “clique aqui, preencha isto”. Uma IT por tarefa — é o que a pessoa abre no dia a dia para tirar dúvida.</p>
   <?php foreach ($porTipo['it'] as $it): ?>
-    <div class="uc-item-ed" data-item="<?= (int)$it['id'] ?>">
+    <div class="uc-item-ed" data-item="<?= (int)$it['id'] ?>"<?= $it['rascunho'] ? ' style="border-color:var(--acc)"' : '' ?>>
+      <?php if ($it['rascunho']): ?><div class="uc-nota"><b>Rascunho automático.</b> Escrito a partir do vídeo; só quem edita vê. Confira cada passo e as imagens, ajuste o que precisar, salve e aprove.
+        <div class="uc-linha-acoes" style="margin-top:8px"><button class="btn peq" type="button" data-proc="item_aprovar">Aprovar e liberar para todos</button><a class="btn sec peq" href="processo.php?id=<?= $pid ?>&amp;i=<?= (int)$it['id'] ?>" target="_blank" rel="noopener">Ver como fica</a></div></div><?php endif; ?>
       <div class="cab"><b><?= h($it['titulo']) ?></b><?= $acoesItem ?></div>
       <form class="uc-form uc-f-item">
         <label>Título<input type="text" name="titulo" maxlength="160" required value="<?= h($it['titulo']) ?>"></label>
@@ -179,6 +206,16 @@ $acoesItem = '<div class="uc-linha-acoes"><button class="btn sec peq" type="butt
     <span class="uc-mini">O banco tem <?= count($questoes) ?> quest<?= count($questoes) === 1 ? 'ão' : 'ões' ?>. Com mais questões no banco do que as sorteadas, cada tentativa sai diferente. Sem nenhuma questão, o processo não tem prova.</span>
     <div class="uc-linha-acoes"><button class="btn peq" type="submit">Salvar regras</button><span class="uc-msg" role="status"></span></div>
   </form>
+  <?php if ($sugeridas): ?>
+  <div class="uc-card" style="border-color:var(--acc)"><h2>Questões sugeridas <small><?= count($sugeridas) ?> rascunho(s) automático(s) — ainda fora da prova</small></h2>
+    <p class="uc-mini">Abra cada uma, confira a resposta marcada como correta e aprove. Só as aprovadas entram no sorteio.</p>
+    <?php foreach ($sugeridas as $q): ?>
+      <details class="uc-it"><summary><?= h(mb_strimwidth((string)$q['enunciado'], 0, 110, '…')) ?></summary><div class="corpo"><?= $formQuestao($q) ?>
+        <div class="uc-linha-acoes" style="margin-top:8px"><button class="btn peq" type="button" data-aprovar-questao="<?= (int)$q['id'] ?>">Aprovar esta questão</button></div></div></details>
+    <?php endforeach; ?>
+    <div class="uc-linha-acoes"><button class="btn sec" type="button" data-aprovar-questao="0">Aprovar todas</button></div>
+  </div>
+  <?php endif; ?>
   <?php foreach ($questoes as $n => $q): ?>
     <details class="uc-it"><summary><?= $n + 1 ?>. <?= h(mb_strimwidth((string)$q['enunciado'], 0, 110, '…')) ?></summary><div class="corpo"><?= $formQuestao($q) ?></div></details>
   <?php endforeach; ?>

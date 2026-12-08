@@ -171,6 +171,35 @@ try {
         $tocar((int)$p['id']);
         uc_json(['ok' => true, 'falas' => count($falas)]);
 
+    /* ---------------------------------------------------------- editor: processamento automático e rascunhos */
+    case 'item_liberar':          // libera o vídeo sem esperar a automação (fica sem legenda até alguém enviar)
+        [$it, $p] = $itemGuard(true);
+        $pdo->prepare("UPDATE uc_itens SET proc_estado='', proc_info='liberado manualmente', proc_em=? WHERE id=? AND tipo='video'")->execute([uc_agora(), $it['id']]);
+        uc_json(['ok' => true]);
+
+    case 'item_reprocessar':      // devolve o vídeo para a fila (refaz legenda, capítulos e o rascunho do tutorial)
+        [$it, $p] = $itemGuard(true);
+        if (!uc_automacao_ligada()) uc_json(['ok' => false, 'msg' => 'O processamento automático ainda não foi ligado pelo admin.']);
+        $pdo->prepare("UPDATE uc_itens SET proc_estado='fila', proc_info='', proc_em=? WHERE id=? AND tipo='video'")->execute([uc_agora(), $it['id']]);
+        uc_json(['ok' => true]);
+
+    case 'item_aprovar':          // instrução gerada automaticamente: passa a valer para todos
+        [$it, $p] = $itemGuard(true);
+        $pdo->prepare('UPDATE uc_itens SET rascunho=0 WHERE id=?')->execute([$it['id']]);
+        $tocar((int)$p['id']);
+        uc_json(['ok' => true]);
+
+    case 'pop_sugerido_descartar':
+        [, $p] = uc_guard_processo((int)($_POST['processo_id'] ?? 0), true, true);
+        $pdo->prepare('UPDATE uc_processos SET pop_sugerido=NULL, pop_sugerido_em=NULL WHERE id=?')->execute([$p['id']]);
+        uc_json(['ok' => true]);
+
+    case 'questao_aprovar':       // questao_id=0 aprova todas as sugeridas do processo
+        [, $p] = uc_guard_processo((int)($_POST['processo_id'] ?? 0), true, true);
+        $qid = (int)($_POST['questao_id'] ?? 0);
+        $pdo->prepare('UPDATE uc_questoes SET ativo=1, sugerida=0 WHERE processo_id=? AND sugerida=1' . ($qid ? ' AND id=' . $qid : ''))->execute([$p['id']]);
+        uc_json(['ok' => true]);
+
     /* ---------------------------------------------------------- editor: prova */
     case 'questao_salvar':
         [, $p] = uc_guard_processo((int)($_POST['processo_id'] ?? 0), true, true);
@@ -243,6 +272,17 @@ try {
         if ($id) $pdo->prepare('UPDATE uc_areas SET nome=?, descricao=?, parent_id=?, ordem=? WHERE id=?')->execute([$nome, $txt('descricao', 255), $pai, (int)($_POST['ordem'] ?? 0), $id]);
         else { $pdo->prepare('INSERT INTO uc_areas (nome,descricao,parent_id,ordem) VALUES (?,?,?,?)')->execute([$nome, $txt('descricao', 255), $pai, (int)($_POST['ordem'] ?? 0)]); $id = (int)$pdo->lastInsertId(); }
         uc_json(['ok' => true, 'area_id' => $id]);
+
+    case 'token_gerar':           // chave de serviço da automação: mostrada uma única vez, guardada só como hash
+        if (!is_admin($u)) uc_json(['ok' => false, 'msg' => 'Só o admin gera a chave.'], 403);
+        $tok = bin2hex(random_bytes(32));
+        uc_cfg_gravar('api_token_hash', hash('sha256', $tok));
+        uc_json(['ok' => true, 'token' => $tok]);
+
+    case 'glossario_salvar':
+        if (!is_admin($u)) uc_json(['ok' => false, 'msg' => 'Só o admin edita o glossário.'], 403);
+        uc_cfg_gravar('glossario', mb_substr(trim((string)($_POST['glossario'] ?? '')), 0, 4000));
+        uc_json(['ok' => true]);
 
     case 'area_arquivar':
         if (!is_admin($u)) uc_json(['ok' => false, 'msg' => 'Só o admin mexe nas áreas.'], 403);

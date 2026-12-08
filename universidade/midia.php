@@ -8,7 +8,8 @@ require_once __DIR__ . '/_comum.php';
 
 $item = uc_item((int)($_GET['i'] ?? 0));
 if (!$item || $item['arquivo'] === '') { http_response_code(404); exit('Arquivo não encontrado.'); }
-uc_guard_processo((int)$item['processo_id']);
+[, , $edita] = uc_guard_processo((int)$item['processo_id']);
+if (!$edita && uc_item_oculto($item)) { http_response_code(404); exit('Arquivo ainda não liberado.'); }
 session_write_close();                       // não segura a sessão enquanto o vídeo toca (senão o resto do portal trava)
 
 $caminho = uc_data_dir() . '/arquivos/' . basename($item['arquivo']);

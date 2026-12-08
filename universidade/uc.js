@@ -52,6 +52,7 @@
     const inicial = location.hash.slice(1);
     abrir(botoes.some(b => b.dataset.aba === inicial) ? inicial : (abas.dataset.inicial || botoes[0].dataset.aba));
     window.ucAba = abrir;
+    window.addEventListener('hashchange', () => { const n = location.hash.slice(1); if (botoes.some(b => b.dataset.aba === n)) abrir(n); });
   });
 
   /* ------------------------------------------------------------ player */

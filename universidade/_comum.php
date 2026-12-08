@@ -49,6 +49,43 @@ function uc_json(array $x, int $http = 200): void
     exit;
 }
 
+/* ------------------------------------------------------------------ configuração e automação */
+
+function uc_cfg(string $k, string $padrao = ''): string
+{
+    try { $st = db()->prepare('SELECT v FROM uc_config WHERE k=?'); $st->execute([$k]); $v = $st->fetchColumn(); return $v === false ? $padrao : (string)$v; }
+    catch (Throwable $e) { return $padrao; }
+}
+
+function uc_cfg_gravar(string $k, string $v): void
+{
+    db()->prepare('INSERT INTO uc_config (k,v,atualizado_em) VALUES (?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), atualizado_em=VALUES(atualizado_em)')->execute([$k, $v, uc_agora()]);
+}
+
+/** O processamento automático está ligado? (existe uma chave de serviço gerada) */
+function uc_automacao_ligada(): bool
+{
+    static $c = null;
+    return $c ??= (uc_cfg('api_token_hash') !== '' || (defined('UC_TOKEN') && UC_TOKEN !== ''));
+}
+
+/** Chave de serviço do processamento: config.php (UC_TOKEN) ou gerada pelo admin (uc_config). */
+function uc_token_valido(string $tok): bool
+{
+    if (strlen($tok) < 32) return false;
+    if (defined('UC_TOKEN') && UC_TOKEN !== '' && hash_equals(UC_TOKEN, $tok)) return true;
+    $hash = uc_cfg('api_token_hash');
+    return $hash !== '' && hash_equals($hash, hash('sha256', $tok));
+}
+
+const UC_PROC = ['fila' => 'Na fila do processamento automático', 'processando' => 'Em processamento', 'pronto' => 'Processado', 'erro' => 'O processamento falhou'];
+
+/** Itens que quem só treina ainda não pode ver: vídeo na fila/processando e IT em rascunho. */
+function uc_item_oculto(array $it): bool
+{
+    return (int)($it['rascunho'] ?? 0) === 1 || in_array($it['proc_estado'] ?? '', ['fila', 'processando'], true);
+}
+
 /* ------------------------------------------------------------------ áreas e permissões */
 
 /** Todas as áreas ativas: [id => linha], já em ordem. */
@@ -274,7 +311,7 @@ function uc_situacao(array $processos, array $userIds): array
     $inP = implode(',', $pids); $inU = implode(',', $uids);
 
     $videos = [];      // [pid] => [item_id, ...] obrigatórios
-    foreach ($pdo->query("SELECT id, processo_id FROM uc_itens WHERE tipo='video' AND obrigatorio=1 AND processo_id IN ($inP)") as $r) $videos[(int)$r['processo_id']][] = (int)$r['id'];
+    foreach ($pdo->query("SELECT id, processo_id FROM uc_itens WHERE tipo='video' AND obrigatorio=1 AND proc_estado NOT IN ('fila','processando') AND processo_id IN ($inP)") as $r) $videos[(int)$r['processo_id']][] = (int)$r['id'];
     $temQuestao = $pdo->query("SELECT processo_id, COUNT(*) FROM uc_questoes WHERE ativo=1 AND processo_id IN ($inP) GROUP BY processo_id")->fetchAll(PDO::FETCH_KEY_PAIR);
     $prog = [];        // [uid][item] => pct
     $itens = array_merge([0], ...array_values($videos));

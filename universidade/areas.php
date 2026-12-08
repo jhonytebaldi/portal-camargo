@@ -32,7 +32,24 @@ foreach ($filhos[0] ?? [] as $raiz) $linha($raiz, 0);
   <label>Fica dentro de<select name="parent_id"><option value="">(área principal)</option><?php foreach ($areas as $oid => $o) if (!(int)$o['parent_id']) echo '<option value="' . $oid . '">' . h($o['nome']) . '</option>'; ?></select></label>
 </div><input type="hidden" name="ordem" value="<?= (count($areas) + 1) * 10 ?>">
 <div class="uc-linha-acoes"><button class="btn" type="submit">Criar área</button><span class="uc-msg" role="status"></span></div></form></div>
+<div class="uc-card" style="margin-top:20px"><h2>Processamento automático dos vídeos <small><?= uc_automacao_ligada() ? 'ligado' : 'desligado' ?></small></h2>
+  <p>Com a chave gerada, todo vídeo novo entra numa fila: uma rotina agendada do Claude baixa o vídeo, gera a legenda com os tempos, marca os capítulos e escreve um rascunho do tutorial (instrução com telas e GIFs), do POP e das questões. O vídeo só aparece para quem treina quando a legenda fica pronta; os textos esperam a aprovação de quem edita.</p>
+  <div class="uc-linha-acoes"><button class="btn<?= uc_automacao_ligada() ? ' sec' : '' ?>" type="button" id="btnToken"><?= uc_automacao_ligada() ? 'Gerar nova chave (a anterior deixa de valer)' : 'Gerar chave e ligar' ?></button><span class="uc-msg" id="tokenMsg" role="status"></span></div>
+  <div id="tokenBox" hidden class="uc-form" style="margin-top:10px"><label>Chave de serviço — copie agora, ela não será mostrada de novo<input type="text" id="tokenVal" readonly onclick="this.select()" style="font-family:ui-monospace,Consolas,monospace"></label></div>
+  <form class="uc-form" id="formGloss" style="margin-top:16px"><label>Glossário — nomes que a transcrição precisa acertar
+    <textarea name="glossario" style="min-height:90px;font-family:inherit"><?= h(uc_cfg('glossario')) ?></textarea><span class="ex">ex: Omie, Sicredi, Sicoob, Asaas, OFX, Busca Bancos, MZ7, GBRAC, Monteluce (separe por vírgula)</span></label>
+    <div class="uc-linha-acoes"><button class="btn sec peq" type="submit">Salvar glossário</button><span class="uc-msg" role="status"></span></div></form>
+</div>
 <?= uc_js('uc.js') ?>
+<script>
+(function(){
+  const bt=document.getElementById('btnToken'),tm=document.getElementById('tokenMsg');
+  bt.addEventListener('click',async()=>{if(bt.dataset.c!=='1'){bt.dataset.c='1';bt.textContent='Confirmar: gerar chave';return;}bt.disabled=true;const j=await ucPost('token_gerar',{});
+    if(j.ok){document.getElementById('tokenBox').hidden=false;document.getElementById('tokenVal').value=j.token;tm.className='uc-msg ok';tm.textContent='Chave gerada.';}else{bt.disabled=false;tm.className='uc-msg erro';tm.textContent=j.msg||'Erro.';}});
+  const fg=document.getElementById('formGloss');
+  fg.addEventListener('submit',async e=>{e.preventDefault();const m=fg.querySelector('.uc-msg');const j=await ucPost('glossario_salvar',{glossario:fg.glossario.value});m.className='uc-msg '+(j.ok?'ok':'erro');m.textContent=j.ok?'Salvo.':(j.msg||'Erro.');});
+})();
+</script>
 <script>
 document.querySelectorAll('.uc-area-ed').forEach(f=>{
   const m=f.querySelector('.uc-msg');

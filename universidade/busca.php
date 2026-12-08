@@ -54,10 +54,11 @@ if ($pal && $procs) {
                   'trecho' => $trecho($noTitulo && trim($p['resumo']) !== '' ? $p['resumo'] : $p['resumo'] . ' ' . $p['pop'], $pal), 'url' => 'processo.php?id=' . (int)$p['id'] . ($noTitulo ? '' : '#pop')];
     }
     // 2) itens: instruções, documentos, links e títulos de vídeo (com capítulos)
-    $st = $pdo->prepare("SELECT id, processo_id, tipo, titulo, corpo FROM uc_itens WHERE processo_id IN ($in) AND " . $like("CONCAT(titulo,' ',COALESCE(corpo,''))") . ' LIMIT 60');
+    $st = $pdo->prepare("SELECT id, processo_id, tipo, titulo, corpo, rascunho, proc_estado FROM uc_itens WHERE embutido=0 AND processo_id IN ($in) AND " . $like("CONCAT(titulo,' ',COALESCE(corpo,''))") . ' LIMIT 60');
     $st->execute($args());
     $rot = ['video' => 'Vídeo', 'it' => 'Instrução', 'doc' => 'Documento', 'link' => 'Link'];
     foreach ($st as $it) {
+        if (uc_item_oculto($it) && !uc_edita($u, (int)$procs[(int)$it['processo_id']]['area_id'])) continue;
         $p = $procs[(int)$it['processo_id']]; $url = 'processo.php?id=' . (int)$p['id'] . '&i=' . (int)$it['id']; $tit = $it['titulo']; $tr = $trecho((string)$it['corpo'], $pal);
         if ($it['tipo'] === 'video') {
             $url .= '#videos';
@@ -70,7 +71,7 @@ if ($pal && $procs) {
     }
     // 3) falas dos vídeos
     $st = $pdo->prepare("SELECT l.item_id, l.ini, l.texto, i.titulo, i.processo_id FROM uc_legendas l JOIN uc_itens i ON i.id=l.item_id
-                         WHERE i.processo_id IN ($in) AND " . $like('l.texto') . ' ORDER BY i.processo_id, i.ordem, l.ini LIMIT 80');
+                         WHERE i.proc_estado NOT IN ('fila','processando') AND i.processo_id IN ($in) AND " . $like('l.texto') . ' ORDER BY i.processo_id, i.ordem, l.ini LIMIT 80');
     $st->execute($args());
     $porVideo = [];
     foreach ($st as $l) {

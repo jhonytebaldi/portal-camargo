@@ -14,3 +14,6 @@ Thumbs.db
 
 # Dados de trabalho da rotina do Plano de Ação (contêm dados de clientes)
 automacao/trabalho/
+
+# Vídeos e rascunhos em preparo da Universidade Camargo (telas do financeiro)
+automacao/universidade/trabalho/

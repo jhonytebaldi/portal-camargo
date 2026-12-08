@@ -17,7 +17,7 @@
    Os ARQUIVOS (vídeos, documentos) ficam fora da web — ver uc_data_dir(). */
 declare(strict_types=1);
 
-const UC_SCHEMA_VERSAO = 1;
+const UC_SCHEMA_VERSAO = 2;
 
 /** Instala sozinho na primeira visita de um admin (mesmo padrão da Busca Bancos). */
 function uc_instalar_se_preciso(): bool
@@ -163,6 +163,32 @@ function uc_migrar(PDO $pdo): array
     ];
     foreach ($tabelas as $nome => $sql) {
         if (!$tem($nome)) { $pdo->exec($sql); $feitos[] = 'tabela ' . $nome; }
+    }
+
+    // ---- v2: processamento automático dos vídeos (legenda, capítulos, tutorial) ----
+    $col = function (string $tb, string $c) use ($pdo): bool {
+        $st = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?");
+        $st->execute([$tb, $c]); return (int)$st->fetchColumn() > 0;
+    };
+    if (!$col('uc_itens', 'proc_estado')) {
+        // proc_estado (vídeo): '' sem processamento | fila | processando | pronto | erro
+        // rascunho: IT gerada automaticamente, só quem edita vê até aprovar
+        // embutido: imagem/GIF usado dentro de uma IT (não aparece na lista de documentos)
+        $pdo->exec("ALTER TABLE uc_itens ADD COLUMN proc_estado VARCHAR(12) NOT NULL DEFAULT '', ADD COLUMN proc_info VARCHAR(400) NOT NULL DEFAULT '', ADD COLUMN proc_em DATETIME NULL,
+                    ADD COLUMN rascunho TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN embutido TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN origem_item_id INT UNSIGNED NULL");
+        $feitos[] = 'uc_itens: processamento automático';
+    }
+    if (!$col('uc_processos', 'pop_sugerido')) {
+        $pdo->exec("ALTER TABLE uc_processos ADD COLUMN pop_sugerido MEDIUMTEXT NULL, ADD COLUMN pop_sugerido_em DATETIME NULL");
+        $feitos[] = 'uc_processos.pop_sugerido';
+    }
+    if (!$col('uc_questoes', 'sugerida')) {
+        $pdo->exec("ALTER TABLE uc_questoes ADD COLUMN sugerida TINYINT(1) NOT NULL DEFAULT 0");
+        $feitos[] = 'uc_questoes.sugerida';
+    }
+    if (!$tem('uc_config')) {
+        $pdo->exec("CREATE TABLE uc_config (k VARCHAR(60) NOT NULL PRIMARY KEY, v TEXT NOT NULL, atualizado_em DATETIME NOT NULL $fim");
+        $feitos[] = 'tabela uc_config';
     }
 
     // Áreas e processos iniciais (só quando a árvore está vazia).
