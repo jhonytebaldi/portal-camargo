@@ -106,7 +106,8 @@ final class BbImportador
                 . (!empty($ext['gerado']) ? ' (em ' . BbTexto::dataBr($ext['gerado']) . ')' : '') . ': de ' . BbTexto::dataBr($ini) . ' a '
                 . BbTexto::dataBr($ext['ate_declarado']) . ' NÃO está coberto por ele. Baixe de novo o extrato desse trecho depois que ele fechar.';
         }
-        $base = ['conta' => $conta, 'conta_nova' => $nova, 'de' => $ext['de'], 'ate' => $ext['ate'], 'total' => count($ext['lanc'])];
+        $dtsL = array_column($ext['lanc'], 'data');
+        $base = ['conta' => $conta, 'conta_nova' => $nova, 'de' => $ext['de'], 'ate' => $ext['ate'], 'ate_declarado' => $ext['ate_declarado'], 'ultimo' => $dtsL ? max($dtsL) : null, 'total' => count($ext['lanc'])];
 
         $st = $pdo->prepare('SELECT a.id, a.enviado_em, a.origem, us.nome AS por FROM bb_arquivos a LEFT JOIN users us ON us.id = a.enviado_por WHERE a.conta_id = ? AND a.sha1 = ?'); $st->execute([$cid, $sha1]);
         $ant = $st->fetch();

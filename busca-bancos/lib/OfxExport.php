@@ -142,8 +142,8 @@ final class BbOfxExport
             else $parciais[] = $info + ['periodo' => $real];
         }
         $ops = [];
-        foreach ($completos as $i => $o) $ops[] = ['tipo' => 'original', 'rotulo' => 'Original do banco — mês completo' . ($i ? ' (outra versão)' : ''), 'detalhe' => $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) · ' . $o['quando'] . ' · ' . $o['nome'], 'url' => '/busca-bancos/exportar-ofx.php?original=' . $o['arquivo']];
-        foreach ($varios as $o) if ($o['cobre']) $ops[] = ['tipo' => 'recorte', 'rotulo' => 'Original do banco, só as linhas deste mês', 'detalhe' => 'tirado de um arquivo de ' . $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) neste mês · ' . $o['nome'], 'url' => $base . '&tipo=recorte&arquivo=' . $o['arquivo']];
+        foreach ($completos as $i => $o) $ops[] = ['tipo' => 'original', 'rotulo' => 'Original do banco — mês completo' . ($i ? ' (outra versão)' : ''), 'detalhe' => $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) · ' . $o['quando'] . ' · ' . $o['nome'], 'url' => '/busca-bancos/exportar-ofx.php?original=' . $o['arquivo'], 'arquivo' => $o['arquivo']];
+        foreach ($varios as $o) if ($o['cobre']) $ops[] = ['tipo' => 'recorte', 'rotulo' => 'Original do banco, só as linhas deste mês', 'detalhe' => 'tirado de um arquivo de ' . $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) neste mês · ' . $o['nome'], 'url' => $base . '&tipo=recorte&arquivo=' . $o['arquivo'], 'arquivo' => $o['arquivo']];
         foreach ($parciais as $o) $ops[] = ['tipo' => 'parcial', 'rotulo' => 'Original do banco — só parte do mês', 'detalhe' => $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) · ' . $o['quando'] . ' · ' . $o['nome'], 'url' => '/busca-bancos/exportar-ofx.php?original=' . $o['arquivo']];
         foreach ($varios as $o) {
             if (!$o['cobre']) $ops[] = ['tipo' => 'recorte', 'rotulo' => 'Original do banco, só as linhas deste mês (parte do mês)', 'detalhe' => 'tirado de um arquivo de ' . $o['periodo'] . ' · ' . $o['n'] . ' lançamento(s) neste mês · ' . $o['nome'], 'url' => $base . '&tipo=recorte&arquivo=' . $o['arquivo']];

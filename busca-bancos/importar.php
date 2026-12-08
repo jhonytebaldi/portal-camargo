@@ -2,14 +2,29 @@
 /* busca-bancos/importar.php — enviar novos .ofx, ver o histórico e ligar a sincronização com o Drive. */
 declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
+require_once __DIR__ . '/lib/DrivePush.php';
 $u = require_tool('busca-bancos');
 $pdo = db();
 const BB_PASTA_PADRAO = '1rJqfghetDnTix5VX3W-s0vOGMxbMbQEd';
-$resultados = []; $erros = []; $ligadas = []; $boletos = [];
+$resultados = []; $erros = []; $ligadas = []; $boletos = []; $push = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $acao = (string)($_POST['acao'] ?? 'enviar');
+    if ($acao === 'push_url') {
+        $url = trim((string)($_POST['push_url'] ?? ''));
+        if ($url !== '' && !preg_match('~^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$~', $url)) { header('Location: /busca-bancos/importar.php?push=url#drive-envio'); exit; }
+        BbImportador::configSet($pdo, 'push_url', $url);
+        if ($url !== '') { try { $t = BbDrivePush::testar($pdo); header('Location: /busca-bancos/importar.php?push=ok&pasta=' . rawurlencode((string)($t['pasta'] ?? '')) . '#drive-envio'); } catch (Throwable $e) { header('Location: /busca-bancos/importar.php?push=erro&msg=' . rawurlencode($e->getMessage()) . '#drive-envio'); } exit; }
+        header('Location: /busca-bancos/importar.php#drive-envio'); exit;
+    }
+    if ($acao === 'push_token') { BbImportador::configSet($pdo, 'push_token', bin2hex(random_bytes(24))); header('Location: /busca-bancos/importar.php?push=token#drive-envio'); exit; }
+    if ($acao === 'push_pasta') { if (preg_match('~([A-Za-z0-9_-]{20,})~', (string)($_POST['push_pasta'] ?? ''), $mm)) BbImportador::configSet($pdo, 'push_pasta', $mm[1]); header('Location: /busca-bancos/importar.php?push=pasta#drive-envio'); exit; }
+    if ($acao === 'push_tudo') {
+        @set_time_limit(900); @ini_set('memory_limit', '512M');
+        $r = BbDrivePush::enviar($pdo, BbDrivePush::todos($pdo));
+        header('Location: /busca-bancos/importar.php?push=tudo&n=' . $r['enviados'] . '&e=' . count($r['erros']) . ($r['erros'] ? '&msg=' . rawurlencode(mb_substr($r['erros'][0], 0, 200)) : '') . '#drive-envio'); exit;
+    }
     if ($acao === 'novo_token') { BbImportador::configSet($pdo, 'token_drive', bin2hex(random_bytes(24))); header('Location: /busca-bancos/importar.php?ok=token#drive'); exit; }
     if ($acao === 'pasta') { if (preg_match('~([A-Za-z0-9_-]{20,})~', (string)($_POST['pasta'] ?? ''), $mm)) BbImportador::configSet($pdo, 'drive_pasta', $mm[1]); header('Location: /busca-bancos/importar.php#drive'); exit; }
     if ($acao === 'omie_cash') {   // Omie Cash direto da API do Omie + liga as contas pelo cadastro do Omie
@@ -73,6 +88,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         catch (Throwable $e) { $erros[] = h(($dm['caminho'] ?? '') !== '' ? $dm['caminho'] . '/' . $nome : $nome) . ': ' . h($e instanceof RuntimeException ? $e->getMessage() : 'não foi possível ler o arquivo'); if (!$e instanceof RuntimeException) error_log('busca-bancos upload: ' . $e->getMessage()); }
         if (!empty($ent['zip'])) @unlink($ent['tmp']);
     }
+    // manda para a pasta do Drive o .ofx atualizado de cada conta e mês mexido
+    if ($resultados && BbDrivePush::configurado($pdo)) { @set_time_limit(300); $push = BbDrivePush::enviar($pdo, BbDrivePush::mesesDe($resultados)); }
     }
     }
 }
@@ -80,6 +97,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $token = (string)BbImportador::config($pdo, 'token_drive', '');
 if ($token === '') { $token = bin2hex(random_bytes(24)); BbImportador::configSet($pdo, 'token_drive', $token); }
 $pasta = (string)BbImportador::config($pdo, 'drive_pasta', BB_PASTA_PADRAO);
+if ((string)BbImportador::config($pdo, 'push_token', '') === '') BbImportador::configSet($pdo, 'push_token', bin2hex(random_bytes(24)));
+$pushUrl = (string)BbImportador::config($pdo, 'push_url', ''); $pushPasta = (string)BbImportador::config($pdo, 'push_pasta', BbDrivePush::PASTA_PADRAO);
+$pushUltimo = (string)BbImportador::config($pdo, 'push_ultimo', ''); $pushScript = BbDrivePush::script($pdo);
 $ultima = BbImportador::config($pdo, 'drive_ultima');
 $host = (!empty($_SERVER['HTTPS']) || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'portal.imobcamargo.com.br');
 $envios = $pdo->query('SELECT e.*, c.banco, c.apelido, us.nome AS por FROM bb_envios e LEFT JOIN bb_contas c ON c.id = e.conta_id LEFT JOIN users us ON us.id = e.usuario ORDER BY e.id DESC LIMIT 100')->fetchAll();
@@ -157,6 +177,7 @@ bb_cabecalho('importar', $u);
 </section>
 
 <?php if (!empty($ligarOmie) && array_filter($resultados, fn($r) => $r['conta_nova'])) { require_once __DIR__ . '/lib/Conferencia.php'; try { $ligadas = array_merge($ligadas, BbOmie::vincularTudo($pdo)); } catch (Throwable $e) {} } ?>
+<?php if ($push): ?><div class="bb-alerta <?= $push['erros'] ? 'erro' : 'ok' ?>"><b>Google Drive:</b> <?= (int)$push['enviados'] ?> arquivo(s) atualizado(s) na pasta<?= $push['enviados'] ? ' (' . h(implode(', ', array_slice($push['arquivos'], 0, 6))) . (count($push['arquivos']) > 6 ? '…' : '') . ')' : '' ?>.<?php if ($push['erros']): ?> Falhou: <?= h(implode(' · ', array_slice($push['erros'], 0, 3))) ?>. A importação valeu mesmo assim; use "Enviar tudo agora" para tentar de novo.<?php endif; ?></div><?php endif; ?>
 <?php if ($boletos): ?><div class="bb-alerta ok"><b>Quem pagou os boletos (pelo Omie):</b><ul><?php foreach ($boletos as $v): ?><li><?= h($v) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
 <?php if ($ligadas): ?><div class="bb-alerta info"><b>Contas ligadas ao cadastro do Omie:</b><ul><?php foreach ($ligadas as $v): ?><li><?= h($v) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
 <section class="bb-card" id="bb-omie-cash">
@@ -176,8 +197,38 @@ bb_cabecalho('importar', $u);
   <p class="bb-nota" style="margin-top:10px">A sincronização automática do Drive só envia arquivos .ofx. Os PDFs da Caixa precisam passar por este quadro. Os outros bancos (Sicoob, Sicredi, Inter, Asaas) têm .ofx: prefira sempre o .ofx.</p>
 </section>
 
+<section class="bb-card" id="drive-envio">
+  <h2>Enviar para a pasta do Google Drive</h2>
+  <p>Cada vez que um extrato é importado aqui, o .ofx de cada conta e mês mexido vai sozinho para a pasta do Drive, na mesma estrutura do "Baixar completo" (<code>ANO / MM - MÊS / EMPRESA - BANCO CONTA.ofx</code>): o original do banco quando houver; senão o recorte do mês ou o recriado. O arquivo de mesmo nome é substituído (o antigo vai para a lixeira do Drive).
+    <?= !$pushUrl ? '<b>Ainda não ligado</b> — siga os passos abaixo (uma vez só).' : ($pushUltimo ? 'Último envio: <b>' . h($pushUltimo) . '</b>.' : 'Ligado; nenhum envio ainda.') ?></p>
+  <?php $pq = (string)($_GET['push'] ?? ''); if ($pq === 'ok'): ?><div class="bb-alerta ok">Ligado! O script respondeu e enxerga a pasta "<?= h((string)($_GET['pasta'] ?? '')) ?>".</div>
+  <?php elseif ($pq === 'erro'): ?><div class="bb-alerta erro">O script não respondeu como esperado: <?= h((string)($_GET['msg'] ?? '')) ?></div>
+  <?php elseif ($pq === 'url'): ?><div class="bb-alerta erro">Cole a URL do app da Web, que termina em <code>/exec</code>.</div>
+  <?php elseif ($pq === 'token'): ?><div class="bb-alerta">Código novo gerado: copie o script de novo, substitua no Google e publique uma nova versão.</div>
+  <?php elseif ($pq === 'pasta'): ?><div class="bb-alerta">Pasta trocada: copie o script de novo, substitua no Google e publique uma nova versão.</div>
+  <?php elseif ($pq === 'tudo'): ?><div class="bb-alerta <?= (int)($_GET['e'] ?? 0) ? 'erro' : 'ok' ?>"><?= (int)($_GET['n'] ?? 0) ?> arquivo(s) enviados ao Drive<?= (int)($_GET['e'] ?? 0) ? ' · ' . (int)$_GET['e'] . ' erro(s): ' . h((string)($_GET['msg'] ?? '')) : '' ?>.</div><?php endif; ?>
+  <ol style="margin:0 0 10px 18px;padding:0;color:#5d6278">
+    <li>Entre em <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> com a conta dona da pasta e crie um projeto.</li>
+    <li>Apague o que estiver lá, cole o script abaixo e salve.</li>
+    <li>Clique em <b>Implantar → Nova implantação</b>, tipo <b>App da Web</b>: "Executar como" = <b>Eu</b>; "Quem pode acessar" = <b>Qualquer pessoa</b>. Autorize e copie a <b>URL do app da Web</b> (termina em <code>/exec</code>).</li>
+    <li>Cole a URL aqui embaixo e clique em <b>Ligar</b> — o portal testa na hora.</li>
+  </ol>
+  <button type="button" class="bb-btn sec" data-copiar="#bb-script-push">Copiar script</button>
+  <pre class="bb-codigo" id="bb-script-push"><?= h($pushScript) ?></pre>
+  <div class="bb-linha-form">
+    <form method="post" class="bb-linha-form"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_url">
+      <label>URL do app da Web <input class="bb-campo" type="url" name="push_url" value="<?= h($pushUrl) ?>" size="60" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="bb-btn" type="submit"><?= $pushUrl ? 'Salvar e testar' : 'Ligar' ?></button></form>
+    <?php if ($pushUrl): ?><form method="post" onsubmit="return confirm('Enviar ao Drive o .ofx de todas as contas e meses? Pode levar alguns minutos.')"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_tudo"><button class="bb-btn sec" type="submit">Enviar tudo agora</button></form><?php endif; ?>
+  </div>
+  <div class="bb-linha-form" style="margin-top:8px">
+    <form method="post" class="bb-linha-form"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_pasta">
+      <label>Pasta do Drive (link ou código) <input class="bb-campo" type="text" name="push_pasta" value="<?= h($pushPasta) ?>" size="44"></label><button class="bb-btn sec" type="submit">Trocar pasta</button></form>
+    <form method="post" onsubmit="return confirm('Gerar um código novo? O script publicado no Google para de aceitar até você colar o novo e publicar de novo.')"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="push_token"><button class="bb-btn perigo" type="submit">Gerar código novo</button></form>
+  </div>
+</section>
+
 <section class="bb-card" id="drive">
-  <h2>Atualização automática pela pasta do Drive</h2>
+  <h2>Atualização automática pela pasta do Drive (antiga: o portal busca na pasta)</h2>
   <p>Um pequeno script do Google confere a pasta a cada 15 minutos e manda para cá os .ofx novos, incluindo os das subpastas. A pasta (IMOBILIARIA / VERTICAL / MZ7) é usada para sugerir a empresa das contas novas.
      <?= $ultima ? 'Última sincronização recebida: <b>' . h(date('d/m/Y H:i', strtotime((string)$ultima))) . '</b>.' : '<b>Ainda não recebemos nenhuma sincronização</b> — instale o script abaixo (uma vez só).' ?></p>
   <?php if (($_GET['ok'] ?? '') === 'token'): ?><div class="bb-alerta">Código novo gerado. O script antigo parou de funcionar: copie o script de novo e substitua no Google.</div><?php endif; ?>
