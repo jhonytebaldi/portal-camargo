@@ -252,12 +252,22 @@
     const A = (H.adi || []).filter(x => x.iso >= de && x.iso <= ate), ta = A.reduce((t, x) => t + x.valor, 0);
     const desde = H.itens.filter(x => x.classe !== 'ignorar').map(x => x.iso).sort()[0];
     const quando = H.per === 'tudo' ? (desde ? 'desde ' + desde.slice(8, 10) + '/' + desde.slice(5, 7) + '/' + desde.slice(0, 4) : '') : (de.split('-').reverse().join('/') + ' a ' + ate.split('-').reverse().join('/'));
-    k.innerHTML = `<div class="per">${PER.map(([c, t]) => `<button type="button" data-per="${c}"${H.per === c ? ' class="on"' : ''}>${t}</button>`).join('')}</div>
-      <div class="kpi"><div class="big">${brl(dv + jr)}</div><small>total descontado · ${L.length} desconto${L.length === 1 ? '' : 's'}${quando ? ' · ' + esc(quando) : ''}</small></div>
-      <div class="kpi"><div class="big">${brl(dv)}</div><small>dívida</small></div>
-      <div class="kpi"><div class="big">${brl(jr)}</div><small>juros de adiantamento</small></div>
-      <div class="kpi"><div class="big">${brl(ta)}</div><small>total adiantado (valor bruto) · ${A.length} título${A.length === 1 ? '' : 's'} [ADIANTADO]${ta ? ' · juros = ' + (jr / ta * 100).toLocaleString('pt-BR', {maximumFractionDigits: 2}) + '%' : ''}</small></div>
-      <div class="kpi"><div class="big">${H.pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
+    const pct = ta ? ' · os juros equivalem a ' + (jr / ta * 100).toLocaleString('pt-BR', {maximumFractionDigits: 2}) + '% do adiantado' : '';
+    k.innerHTML = `<div class="per">${PER.map(([c, t]) => `<button type="button" data-per="${c}"${H.per === c ? ' class="on"' : ''}>${t}</button>`).join('')}
+        ${quando ? `<span class="per-q">${esc(quando)}</span>` : ''}</div>
+      <div class="grupo g1">
+        <div class="tit">Descontos dos relatórios no período</div>
+        <div class="big">${brl(dv + jr)}</div>
+        <div class="det">dos quais <b>${brl(dv)}</b> referente a dívidas<br>e <b>${brl(jr)}</b> referente a juros de adiantamento</div>
+        <small>${L.length} desconto${L.length === 1 ? '' : 's'}</small>
+      </div>
+      <div class="grupo">
+        <div class="tit">Adiantamentos concedidos a corretores no período</div>
+        <div class="big">${brl(ta)}</div>
+        <div class="det">valor bruto de ${A.length} título${A.length === 1 ? '' : 's'} com [ADIANTADO] na Nota Fiscal</div>
+        <small>${pct.replace(' · ', '')}</small>
+      </div>
+      <div class="fila-q">${H.pend ? `<b>${H.pend}</b> título${H.pend === 1 ? '' : 's'} na fila do Pix (zerar o Valor do Pagamento)` : 'Fila do Pix vazia'}</div>`;
     $$('[data-per]', k).forEach(b => b.onclick = () => { H.per = b.dataset.per; kpis(); });
   }
 

@@ -58,3 +58,14 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .kpis .per{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .kpis .per button{font:500 14px Ubuntu,sans-serif;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#d3ddf7;cursor:pointer}
 .kpis .per button.on{background:var(--acc);border-color:var(--acc);color:#121a3a;font-weight:700}
+.kpis{grid-template-columns:1fr 1fr;gap:0 56px}
+@media (max-width:760px){.kpis{grid-template-columns:1fr}.kpis .grupo+.grupo{margin-top:18px}}
+.kpis .per{align-items:center}.kpis .per-q{margin-left:8px;font-size:13px;color:#d3ddf7}
+.kpis .grupo{padding:14px 0 6px;border-top:3px solid rgba(255,255,255,.85)}
+.kpis .grupo.g1{border-top-color:var(--acc)}
+.kpis .grupo .tit{font:500 14px Ubuntu,sans-serif;color:#d3ddf7;text-transform:uppercase;letter-spacing:.04em}
+.kpis .grupo .big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:clamp(36px,4.4vw,56px);line-height:1.05;color:#fff;margin:4px 0}
+.kpis .grupo.g1 .big{color:var(--acc)}
+.kpis .grupo .det{font-size:15px;color:#fff;line-height:1.5}.kpis .grupo .det b{font-weight:700}
+.kpis .grupo small{display:block;font-size:13px;color:#d3ddf7;margin-top:4px}
+.kpis .fila-q{grid-column:1/-1;font-size:13px;color:#d3ddf7;margin-top:14px}
