@@ -38,7 +38,8 @@
         </div></div>
         <div id="dd-op"></div>
       ${fecha()}
-      ${abre('dd-fila', true)}${fecha()}
+      ${PAGINA ? abre('dd-hist', true) + fecha() : ''}
+      ${abre('dd-fila', !PAGINA)}${fecha()}
       ${abre('dd-lista')}${fecha()}`;
     let tmo;
     $('#dd-busca').addEventListener('input', e => {
@@ -57,6 +58,7 @@
     $('#dd-buscar').onclick = buscar;
     if (D.op) renderOp();
     lista();
+    if (PAGINA) hist(true);
   }
   function msg(t, tipo) { const o = $('#dd-op'); if (o) o.insertAdjacentHTML('afterbegin', `<div class="${tipo === 'erro' ? 'erro' : tipo === 'nota' ? 'ao-nota' : 'ok-box'}" data-msg>${esc(t)}</div>`); }
 
@@ -132,6 +134,7 @@
     try {
       const r = await post({a: 'desc_executar', emp: emp(), forn: D.forn, forn_nome: dec(D.fornNome), data: br(D.data), itens: Object.entries(D.sel).map(([id, v]) => [id, num(v)]), r_id: D.rid, obs_desc: D.obsDesc, obs_rec: D.obsRec});
       D.op = null; D.sel = {}; D.valor = '';
+      if (PAGINA) hist(false);
       $('#dd-op').innerHTML = r.ok ? '<div class="ok-box">Desconto lançado. Veja o resultado e a fila do Pix abaixo.</div>' : `<div class="erro">Não concluiu: ${esc(r.msg)} — veja abaixo o que foi feito.</div>`;
       lista();
     } catch (err) { b.disabled = false; b.textContent = 'Executar desconto no Omie'; alert(err.message); }
@@ -145,7 +148,7 @@
     try {
       const j = await get({a: 'desc_lista'});
       const pend = j.fila.filter(f => f.status === 'pendente').length;
-      kpis(j, pend);
+      H.pend = pend; kpis();
       $('#dd-fila').innerHTML = `<div class="ao-alt-top"><h2 style="margin:0">Fila do Pix — zerar o "Valor do Pagamento" (${pend} pendente${pend === 1 ? '' : 's'})</h2>
           <div><button type="button" class="ao-link" id="dd-conf">conferir todos agora</button></div></div>
         <p class="cf-dica">A API do Omie não altera esse campo; com ele zerado o Omie paga o saldo. Uma tarefa agendada do Claude zera no Chrome do Jhony <b>de segunda a sexta, de hora em hora, das 8h às 19h</b> (precisa do computador dele ligado), e o portal confere sozinho pela API. Títulos enviados pela Capa Financeira desde 08/12/2026 já nascem zerados — a fila só recebe os mais antigos.</p>
@@ -165,17 +168,82 @@
     } catch (err) { $('#dd-lista').innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
   }
 
-  // números do topo (só na página própria): semana atual (seg–dom) e mês, descontos válidos (sem desfeitos/erros)
-  function kpis(j, pend) {
+  /* ---------------- histórico de descontos lido do Omie (só na página própria) ---------------- */
+  const H = {itens: [], sync: {}, emps: [], f: {mes: '', tipo: '', q: ''}, pend: 0, rodando: false};
+  const TIPOS = {divida: 'Dívida', juros: 'Juros de adiantamento', misto: 'Juros + dívida'};
+  const iso = d => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+  const hojeIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  async function hist(auto) {
+    const el = document.getElementById('dd-hist'); if (!el) return;
+    try {
+      const j = await get({a: 'hist_lista'}); H.itens = j.itens; H.sync = j.sync || {}; H.emps = j.empresas || [];
+      renderHist(); kpis();
+      if (auto) {   // atualiza sozinho se a última leitura de alguma empresa tem mais de 6 h
+        const velhas = H.emps.filter(e => !H.sync[e] || (Date.now() - new Date(H.sync[e].em.replace(' ', 'T')).getTime()) > 6 * 3600e3);
+        if (velhas.length) sincronizar(velhas);
+      }
+    } catch (err) { el.innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
+  }
+  async function sincronizar(emps) {
+    if (H.rodando) return; H.rodando = true; renderHist();
+    const erros = [];
+    for (const e of emps) { try { await post({a: 'hist_sync', emp: e}); } catch (err) { erros.push(e + ': ' + err.message); } }
+    H.rodando = false; await hist(false);
+    if (erros.length) document.getElementById('dd-hist').insertAdjacentHTML('afterbegin', `<div class="erro">${esc(erros.join(' · '))}</div>`);
+  }
+  function filtrados() {
+    const q = H.f.q.trim().toLowerCase();
+    return H.itens.filter(x => (!H.f.mes || x.iso.slice(0, 7) === H.f.mes)
+      && (!H.f.tipo || (H.f.tipo === 'revisar' ? (x.classe === 'misto' && !(x.juros > 0)) : H.f.tipo === 'juros' ? x.juros > 0 : H.f.tipo === 'divida' ? x.divida > 0 : true))
+      && (!q || (dec(x.forn) + ' ' + x.doc + ' ' + x.nf + ' ' + x.obs).toLowerCase().includes(q)));
+  }
+  function renderHist() {
+    const el = document.getElementById('dd-hist'); if (!el) return;
+    const meses = [...new Set(H.itens.map(x => x.iso.slice(0, 7)))].sort().reverse();
+    const nomeMes = m => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'});
+    const ult = Object.values(H.sync).map(x => x.em).sort().pop();
+    const L = filtrados(), tj = L.reduce((t, x) => t + x.juros, 0), td = L.reduce((t, x) => t + x.divida, 0);
+    const revisar = H.itens.filter(x => x.classe === 'misto' && !(x.juros > 0)).length;
+    el.innerHTML = `<div class="ao-alt-top"><div><h2>Histórico de descontos</h2>
+        <p class="kick" style="margin:0">Todos os descontos dados no Omie (pela ferramenta ou direto na tela), lidos das baixas do contas a pagar. Título com <b>[ADIANTADO]</b> na Nota Fiscal: o desconto que é uma % do valor conta como <b>juros de adiantamento</b>; o resto é <b>dívida</b>.</p></div>
+        <div style="text-align:right">${H.rodando ? '<span class="ao-spin"></span>lendo o Omie…' : `<button type="button" class="btn" id="dh-sync">Buscar no Omie</button>`}
+        <div class="cf-dica">${ult ? 'atualizado em ' + esc(ult.slice(8, 10) + '/' + ult.slice(5, 7) + ' ' + ult.slice(11, 16)) : 'ainda não lido'}</div></div></div>
+      ${revisar ? `<div class="ao-nota">${revisar} desconto${revisar === 1 ? '' : 's'} com juros e dívida juntos sem valor separado — escolha "Juros + dívida" e informe quanto é juros (filtro "a revisar").</div>` : ''}
+      <div class="ao-op"><div class="lin">
+        <label>Mês<select id="dh-mes"><option value="">Todos</option>${meses.map(m => `<option value="${m}"${H.f.mes === m ? ' selected' : ''}>${esc(nomeMes(m))}</option>`).join('')}</select></label>
+        <label>Tipo<select id="dh-tipo">${[['', 'Todos'], ['divida', 'Dívida'], ['juros', 'Juros de adiantamento'], ['revisar', 'A revisar']].map(([v, t]) => `<option value="${v}"${H.f.tipo === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label style="flex:1;min-width:220px">Corretor, documento ou observação<input id="dh-q" value="${esc(H.f.q)}" placeholder="buscar…"></label>
+      </div></div>
+      <div class="ao-res"><span>${L.length} desconto${L.length === 1 ? '' : 's'}</span><span>Dívida: <b>${brl(td)}</b></span><span>Juros de adiantamento: <b>${brl(tj)}</b></span><span>Total: <b>${brl(td + tj)}</b></span></div>
+      ${L.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
+        <tr><td>${esc(x.data)}${H.emps.length > 1 ? `<div class="cf-dica">${esc(x.empresa)}</div>` : ''}</td><td>${esc(dec(x.forn))}${x.ferramenta ? ' <span class="st">pela ferramenta</span>' : ''}</td><td>${esc(x.doc)}</td><td>${esc(x.nf)}</td>
+        <td class="n">${x.valor_titulo ? brl(x.valor_titulo) : ''}</td><td class="n"><b>${brl(x.desconto)}</b></td>
+        <td><select data-hc="${x.id}" title="${x.manual ? 'corrigido à mão (automático: ' + esc(TIPOS[x.auto]) + ')' : 'automático'}">${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}"${x.classe === v ? ' selected' : ''}>${t}${x.manual && x.classe === v ? ' ✎' : ''}</option>`).join('')}${x.manual ? '<option value="">↺ voltar ao automático</option>' : ''}</select></td>
+        <td class="n">${x.juros ? brl(x.juros) : ''}${x.classe === 'misto' && !(x.juros > 0) ? '<span class="is aviso">a revisar</span>' : ''}</td><td class="n">${x.divida ? brl(x.divida) : ''}</td>
+        <td style="max-width:340px;font-size:13px">${esc(dec(x.obs).replace(/\|/g, ' ⏎ ')).slice(0, 220)}</td></tr>`).join('')}</tbody></table></div>
+        ${L.length > (H.limite || 200) ? `<p><button type="button" class="ao-link" id="dh-mais">mostrar todos (${L.length})</button></p>` : ''}` : '<p class="cf-dica">Nenhum desconto com esses filtros.</p>'}`;
+    const b = document.getElementById('dh-sync'); if (b) b.onclick = () => sincronizar(H.emps);
+    document.getElementById('dh-mes').onchange = e => { H.f.mes = e.target.value; renderHist(); };
+    document.getElementById('dh-tipo').onchange = e => { H.f.tipo = e.target.value; renderHist(); };
+    const q = document.getElementById('dh-q'); q.oninput = e => { H.f.q = e.target.value; clearTimeout(H.t); H.t = setTimeout(() => { renderHist(); const n = document.getElementById('dh-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+    const m = document.getElementById('dh-mais'); if (m) m.onclick = () => { H.limite = 100000; renderHist(); };
+    $$('[data-hc]', el).forEach(s => s.onchange = async () => {
+      const x = H.itens.find(i => i.id === +s.dataset.hc); let juros = '';
+      if (s.value === 'misto') { juros = prompt(`Quanto dos ${brl(x.desconto)} é juros de adiantamento? (o resto conta como dívida)`, x.juros ? fmt(x.juros) : ''); if (juros === null) { renderHist(); return; } }
+      try { await post({a: 'hist_corrigir', id: x.id, classe: s.value, juros}); await hist(false); } catch (err) { alert(err.message); renderHist(); }
+    });
+  }
+
+  // números do topo (só na página própria): semana atual (seg–dom) e mês, a partir do histórico do Omie
+  function kpis() {
     const k = document.getElementById('dc-kpis'); if (!k) return;
     const hoje = new Date(), ini = new Date(hoje); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7));
-    const dt = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? new Date(+m[3], m[2] - 1, +m[1]) : null; };
-    const val = j.descontos.filter(d => ['ok', 'aviso', 'parcial'].includes(d.status));
-    const sem = val.filter(d => dt(d.em) >= ini), mes = val.filter(d => { const x = dt(d.em); return x && x.getMonth() === hoje.getMonth() && x.getFullYear() === hoje.getFullYear(); });
-    const soma = a => a.reduce((t, d) => t + d.valor, 0);
-    k.innerHTML = `<div class="kpi"><div class="big">${brl(soma(sem))}</div><small>descontado nesta semana · ${sem.length} lançamento${sem.length === 1 ? '' : 's'}</small></div>
-      <div class="kpi"><div class="big">${brl(soma(mes))}</div><small>no mês · ${mes.length} lançamento${mes.length === 1 ? '' : 's'}</small></div>
-      <div class="kpi"><div class="big">${pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
+    const iniIso = new Date(ini - ini.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), mes = hojeIso().slice(0, 7);
+    const sem = H.itens.filter(x => x.iso >= iniIso), m = H.itens.filter(x => x.iso.slice(0, 7) === mes);
+    const s = (a, c) => a.reduce((t, x) => t + x[c], 0);
+    k.innerHTML = `<div class="kpi"><div class="big">${brl(s(sem, 'divida') + s(sem, 'juros'))}</div><small>descontado nesta semana · dívida ${brl(s(sem, 'divida'))} · juros ${brl(s(sem, 'juros'))}</small></div>
+      <div class="kpi"><div class="big">${brl(s(m, 'divida') + s(m, 'juros'))}</div><small>no mês · dívida ${brl(s(m, 'divida'))} · juros ${brl(s(m, 'juros'))}</small></div>
+      <div class="kpi"><div class="big">${H.pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
   }
 
   if (PAGINA) { D.carregado = true; tela(); }

@@ -7,6 +7,9 @@
    quem lança desconto não precisa de acesso à alteração em massa.
    A lógica é a do Alterador (alterador-omie/lib/AoDesconto.php); as ações
    JSON ficam em alterador-omie/api.php, liberadas para as duas ferramentas.
+   Histórico (09/12/2026): todos os descontos dados no Omie, lidos das baixas
+   do contas a pagar e separados em dívida × juros de adiantamento — regras em
+   alterador-omie/lib/AoHistorico.php.
    Visual: linguagem da Área do Construtor (marinho #2A4797, dourado #F2B705,
    Barlow Condensed + Ubuntu).
    ===================================================================== */

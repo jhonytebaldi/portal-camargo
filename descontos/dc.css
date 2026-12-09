@@ -53,3 +53,4 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .ao-spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--navy);border-radius:50%;animation:dcspin .8s linear infinite;vertical-align:-2px;margin-right:8px}
 @keyframes dcspin{to{transform:rotate(360deg)}}
 .rodape{text-align:center;color:var(--mut);font-size:13px;padding:24px}
+.ao-ptbl select{min-height:34px;border:1px solid var(--line);border-radius:8px;padding:0 6px;font:13px Ubuntu,sans-serif;background:#fff;max-width:190px}

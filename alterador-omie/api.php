@@ -10,7 +10,7 @@ require_login();
 ao_instalar_se_preciso();   // admin: cria tabelas e registra a ferramenta antes da checagem de acesso (1ª visita)
 // ações da ferramenta "Descontos de Corretores" (/descontos/): liberadas para quem tem essa ferramenta OU o Alterador;
 // todas as outras exigem o Alterador (quem só lança desconto não altera títulos em massa)
-const AO_ACOES_DESCONTO = ['forn', 'desc_opcoes', 'desc_lista', 'desc_executar', 'desc_desfazer', 'fila', 'fila_conferir', 'fila_erro', 'fila_disparar'];
+const AO_ACOES_DESCONTO = ['forn', 'desc_opcoes', 'desc_lista', 'desc_executar', 'desc_desfazer', 'fila', 'fila_conferir', 'fila_erro', 'fila_disparar', 'hist_lista', 'hist_sync', 'hist_corrigir'];
 $aPedida = (string)($_GET['a'] ?? $_POST['a'] ?? '');
 if ($aPedida === '' && isset($_POST['dados'])) $aPedida = (string)((json_decode((string)$_POST['dados'], true) ?: [])['a'] ?? '');
 if (in_array($aPedida, AO_ACOES_DESCONTO, true) && user_has_tool('descontos-omie')) $u = require_login();
@@ -77,6 +77,25 @@ try {
         ao_json(['P' => array_map($lim, $o['P']), 'R' => array_map($lim, $o['R']), 'ad' => $ad, 'erro_ad' => $erroAd,
             'sugestao' => $ult ? ['valor' => (float)$ult['valor'], 'r_id' => (string)$ult['r_id'], 'obs_desc' => (string)$ult['obs_desc']] : null,
             'cache' => ['P' => AoCache::estado($emp, 'P'), 'R' => AoCache::estado($emp, 'R')]]);
+    }
+    if ($a === 'hist_lista') {   // histórico de descontos lido do Omie (todas as empresas)
+        $ok = fn($d) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d) ? (string)$d : null;
+        ao_json(['itens' => AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null)), 'sync' => AoHistorico::estado(), 'empresas' => array_keys(ao_empresas())]);
+    }
+    if ($a === 'hist_sync') {    // relê do Omie as baixas de desconto de UMA empresa (lock: uma leitura por vez)
+        if (!$post) ao_json(['erro' => 'use POST'], 405);
+        $emp = ao_empresa((string)($in['emp'] ?? ''));
+        $lk = fopen(AoCache::dir() . '/desc-hist.lock', 'c');
+        if (!$lk || !flock($lk, LOCK_EX | LOCK_NB)) ao_json(['erro' => 'já tem uma atualização do histórico rodando — tente em 1 minuto'], 409);
+        @set_time_limit(170);
+        try { $r = AoHistorico::sincronizar($emp); } finally { flock($lk, LOCK_UN); fclose($lk); }
+        ao_json($r);
+    }
+    if ($a === 'hist_corrigir') {
+        if (!$post) ao_json(['erro' => 'use POST'], 405);
+        $jr = trim((string)($in['juros'] ?? ''));
+        AoHistorico::corrigir((int)($in['id'] ?? 0), (string)($in['classe'] ?? ''), $jr !== '' ? (float)str_replace(',', '.', str_replace('.', '', $jr)) : null);
+        ao_json(['ok' => true]);
     }
     if ($a === 'desc_lista') {
         $rs = $pdo->query("SELECT d.*, us.nome AS por FROM ao_descontos d LEFT JOIN users us ON us.id = d.criado_por ORDER BY d.id DESC LIMIT 60")->fetchAll();

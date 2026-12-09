@@ -179,6 +179,7 @@ final class AoDesconto
         }
         $log($avisos ? 'aviso' : 'ok', ($avisos ? implode('; ', $avisos) . ' — confira mais tarde. ' : 'Desconto e recebimento lançados e conferidos. ') . ($fila ? "$fila título(s) na fila para zerar o Valor do Pagamento do Pix." : ''));
         if ($fila) AoFila::disparar($pdo);
+        try { AoHistorico::registrarDaFerramenta($did, $emp, (string)$forn, $fornNome, $feitos); } catch (Throwable $e) { /* entra na próxima sincronização */ }
         return ['id' => $did, 'ok' => true, 'msg' => ''];
     }
 
@@ -198,6 +199,7 @@ final class AoDesconto
             catch (Throwable $e) { $erros[] = $f['doc'] . ': ' . $e->getMessage(); }
         }
         $pdo->prepare("UPDATE ao_fila_pix SET status = 'cancelado', msg = 'desconto desfeito' WHERE desconto_id = ? AND status = 'pendente'")->execute([$did]);
+        if (!$erros) { try { AoHistorico::tabela($pdo); $pdo->prepare('DELETE FROM ao_desc_hist WHERE desconto_id = ?')->execute([$did]); } catch (Throwable $e) {} }
         $pdo->prepare('UPDATE ao_descontos SET status = ?, msg = ? WHERE id = ?')->execute([$erros ? 'erro' : 'desfeito', $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas (o Nº do documento gerado continua no título)', $did]);
         return $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas';
     }
