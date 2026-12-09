@@ -62,6 +62,18 @@ final class AoHistorico
             visto_em DATETIME NOT NULL,
             UNIQUE KEY uq_adh (empresa, baixa_id), KEY ix_adh_data (data), KEY ix_adh_forn (forn_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS ao_adiantados (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            empresa VARCHAR(20) NOT NULL,
+            titulo_id BIGINT UNSIGNED NOT NULL,
+            doc VARCHAR(40) NOT NULL DEFAULT '',
+            nf VARCHAR(40) NOT NULL DEFAULT '',
+            forn_nome VARCHAR(200) NOT NULL DEFAULT '',
+            valor DECIMAL(12,2) NOT NULL,                 -- valor bruto do título adiantado
+            data DATE NOT NULL,                           -- quando foi pago (1ª baixa com valor)
+            visto_em DATETIME NOT NULL,
+            UNIQUE KEY uq_aad (empresa, titulo_id), KEY ix_aad_data (data)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $ok = true;
     }
 
@@ -131,7 +143,9 @@ final class AoHistorico
         // 2 leituras: títulos quitados (filtro por data de pagamento) + títulos com pagamento parcial — estes vêm SEM
         // data de pagamento e ficariam de fora (ex.: desconto que não quitou o título). Ler tudo sem filtro dá 37 páginas na Vertical.
         $filtros = [['dDtPagtoDe' => '01/01/2023', 'dDtPagtoAte' => date('d/m/Y', strtotime('+1 day'))], ['cStatus' => 'PAGTO_PARCIAL']];
-        $n = 0; $vistos = [];
+        $n = 0; $vistos = []; $adVistos = [];
+        $adUp = $pdo->prepare("INSERT INTO ao_adiantados (empresa, titulo_id, doc, nf, forn_nome, valor, data, visto_em) VALUES (?,?,?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE doc=VALUES(doc), nf=VALUES(nf), forn_nome=VALUES(forn_nome), valor=VALUES(valor), data=VALUES(data), visto_em=VALUES(visto_em)");
         foreach ($filtros as $filtro) { $pag = 1;
         do {
             $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 500, 'cNatureza' => 'P'] + $filtro);
@@ -141,6 +155,15 @@ final class AoHistorico
                 $bs = [];
                 foreach ($t['lancamentos'] ?? [] as $l) if ((float)($l['nDesconto'] ?? 0) > 0)
                     $bs[] = ['id' => (int)$l['nCodLanc'], 'desconto' => round((float)$l['nDesconto'], 2), 'obs' => (string)($l['cObsLanc'] ?? ''), 'data' => (string)($l['dDtLanc'] ?? '')];
+                // títulos adiantados ([ADIANTADO] na NF): valor bruto + data em que foi pago (1ª baixa com valor), para o card "total adiantado"
+                if (stripos((string)($h['cNumDocFiscal'] ?? ''), '[ADIANTADO]') !== false && !isset($adVistos[(int)($h['nCodTitulo'] ?? 0)])) {
+                    $adVistos[(int)$h['nCodTitulo']] = true;
+                    $pg = array_filter(array_map(fn($l) => (float)($l['nValLanc'] ?? 0) > 0 ? DateTime::createFromFormat('d/m/Y', (string)$l['dDtLanc']) : null, $t['lancamentos'] ?? []));
+                    usort($pg, fn($a, $b) => $a <=> $b);
+                    $dp = $pg[0] ?? (DateTime::createFromFormat('d/m/Y', (string)($h['dDtPagamento'] ?? '')) ?: null);
+                    if ($dp) { $fa = (string)($h['nCodCliente'] ?? '');
+                        $adUp->execute([$emp, (int)$h['nCodTitulo'], (string)($h['cNumTitulo'] ?? ''), (string)$h['cNumDocFiscal'], $nomes[$fa] ?? ('cadastro ' . $fa), (float)($h['nValorTitulo'] ?? 0), $dp->format('Y-m-d'), $inicio]); }
+                }
                 if (!$bs) continue;
                 $nf = (string)($h['cNumDocFiscal'] ?? '');
                 $cls = self::classificar(stripos($nf, '[ADIANTADO]') !== false, (float)($h['nValorTitulo'] ?? 0), $bs);
@@ -161,6 +184,7 @@ final class AoHistorico
         }
         // baixas que não vieram mais (estornadas ou título excluído)
         $del = $pdo->prepare('DELETE FROM ao_desc_hist WHERE empresa = ? AND visto_em < ?'); $del->execute([$emp, $inicio]);
+        $pdo->prepare('DELETE FROM ao_adiantados WHERE empresa = ? AND visto_em < ?')->execute([$emp, $inicio]);
         self::estado($emp, ['em' => date('Y-m-d H:i:s'), 'n' => $n]);
         return ['empresa' => $emp, 'baixas' => $n, 'removidas' => $del->rowCount()];
     }
@@ -202,6 +226,14 @@ final class AoHistorico
                 'classe' => $classe, 'auto' => $r['classe'], 'manual' => (bool)$r['classe_manual'], 'juros' => round($juros, 2), 'divida' => $classe === 'ignorar' ? 0.0 : round((float)$r['desconto'] - $juros, 2),
                 'obs' => (string)$r['obs'], 'ferramenta' => (bool)$r['desconto_id']];
         }, $st->fetchAll());
+    }
+
+    /** títulos adiantados (para o card "total adiantado"), a partir de 01/09/2026 */
+    public static function adiantados(): array
+    {
+        $pdo = db(); self::tabela($pdo);
+        $st = $pdo->prepare('SELECT data, valor, forn_nome, doc FROM ao_adiantados WHERE data >= ? ORDER BY data'); $st->execute([self::INICIO]);
+        return array_map(fn($r) => ['iso' => $r['data'], 'valor' => (float)$r['valor'], 'forn' => $r['forn_nome'], 'doc' => $r['doc']], $st->fetchAll());
     }
 
     /** correção manual da classificação de uma baixa (classe '' = volta para a automática) */

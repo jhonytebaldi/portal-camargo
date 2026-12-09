@@ -176,7 +176,7 @@
   async function hist(auto) {
     const el = document.getElementById('dd-hist'); if (!el) return;
     try {
-      const j = await get({a: 'hist_lista'}); H.itens = j.itens; H.sync = j.sync || {}; H.emps = j.empresas || [];
+      const j = await get({a: 'hist_lista'}); H.itens = j.itens; H.adi = j.adiantados || []; H.sync = j.sync || {}; H.emps = j.empresas || [];
       renderHist(); kpis();
       if (auto) {   // atualiza sozinho se a última leitura de alguma empresa tem mais de 6 h
         const velhas = H.emps.filter(e => !H.sync[e] || (Date.now() - new Date(H.sync[e].em.replace(' ', 'T')).getTime()) > 6 * 3600e3);
@@ -249,12 +249,14 @@
     H.per = H.per || 'tudo';
     const [de, ate] = periodo(H.per), L = H.itens.filter(x => x.iso >= de && x.iso <= ate && x.classe !== 'ignorar');
     const dv = L.reduce((t, x) => t + x.divida, 0), jr = L.reduce((t, x) => t + x.juros, 0);
+    const A = (H.adi || []).filter(x => x.iso >= de && x.iso <= ate), ta = A.reduce((t, x) => t + x.valor, 0);
     const desde = H.itens.filter(x => x.classe !== 'ignorar').map(x => x.iso).sort()[0];
     const quando = H.per === 'tudo' ? (desde ? 'desde ' + desde.slice(8, 10) + '/' + desde.slice(5, 7) + '/' + desde.slice(0, 4) : '') : (de.split('-').reverse().join('/') + ' a ' + ate.split('-').reverse().join('/'));
     k.innerHTML = `<div class="per">${PER.map(([c, t]) => `<button type="button" data-per="${c}"${H.per === c ? ' class="on"' : ''}>${t}</button>`).join('')}</div>
       <div class="kpi"><div class="big">${brl(dv + jr)}</div><small>total descontado · ${L.length} desconto${L.length === 1 ? '' : 's'}${quando ? ' · ' + esc(quando) : ''}</small></div>
       <div class="kpi"><div class="big">${brl(dv)}</div><small>dívida</small></div>
       <div class="kpi"><div class="big">${brl(jr)}</div><small>juros de adiantamento</small></div>
+      <div class="kpi"><div class="big">${brl(ta)}</div><small>total adiantado (valor bruto) · ${A.length} título${A.length === 1 ? '' : 's'} [ADIANTADO]${ta ? ' · juros = ' + (jr / ta * 100).toLocaleString('pt-BR', {maximumFractionDigits: 2}) + '%' : ''}</small></div>
       <div class="kpi"><div class="big">${H.pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
     $$('[data-per]', k).forEach(b => b.onclick = () => { H.per = b.dataset.per; kpis(); });
   }

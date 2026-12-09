@@ -80,7 +80,7 @@ try {
     }
     if ($a === 'hist_lista') {   // histórico de descontos lido do Omie (todas as empresas)
         $ok = fn($d) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d) ? (string)$d : null;
-        ao_json(['itens' => AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null)), 'sync' => AoHistorico::estado(), 'empresas' => array_keys(ao_empresas())]);
+        ao_json(['itens' => AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null)), 'adiantados' => AoHistorico::adiantados(), 'sync' => AoHistorico::estado(), 'empresas' => array_keys(ao_empresas())]);
     }
     if ($a === 'hist_sync') {    // relê do Omie as baixas de desconto de UMA empresa (lock: uma leitura por vez)
         if (!$post) ao_json(['erro' => 'use POST'], 405);
