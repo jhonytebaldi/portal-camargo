@@ -5,7 +5,7 @@ se entradas e saídas registradas na planilha antiga de fato aconteceram.
 
 - `index.php` busca (caixa única: nome, CPF/CNPJ, valor, data, nº de cobrança) + detalhes, conferido, anotação, exportação
 - `cobertura.php` grade conta × mês, buracos, conferência pelo saldo, o que cada banco informa
-- `importar.php` upload de .ofx + script do Google que sincroniza a pasta do Drive (`api-importar.php`, token em `bb_config`)
+- `importar.php` upload de .ofx; a cada importação manda o .ofx de cada conta/mês mexido para a pasta do Google Drive (`lib/DrivePush.php` + Apps Script publicado como app da Web; só reenvia o que mudou, tabela `bb_drive_push`). A sincronização antiga (Drive → portal, `api-importar.php`) foi removida em 09/12/2026.
 - `conferencia.php` confere uma planilha (Livro Diário em .csv) linha a linha contra os extratos
 - `omie.php` extrato do banco × extrato do Omie (usa `recibos-omie/lib/OmieApi.php` e `OMIE_CONTAS`)
 - `contas.php` empresa/apelido/conta do Omie de cada conta, logos dos bancos, nomes próprios (transferências internas)

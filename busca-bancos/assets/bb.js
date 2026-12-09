@@ -112,6 +112,38 @@
     }).catch(() => { alert('Não consegui salvar. Recarregue a página e tente de novo.'); b.disabled = false; });
   }));
 
+  // barra de progresso: const b = bbProgresso(onde); b.passo('texto', 0.4) (fração 0–1, ou null = sem previsão); b.fim(true|false, 'texto')
+  window.bbProgresso = function (onde, depois) {
+    let el = onde.querySelector(':scope > .bb-prog');
+    if (!el) { el = document.createElement('div'); el.className = 'bb-prog'; el.innerHTML = '<div class="bb-prog-txt"></div><div class="bb-prog-barra"><i></i></div>'; depois ? depois.after(el) : onde.appendChild(el); }
+    el.hidden = false; el.className = 'bb-prog indet';
+    const txt = el.querySelector('.bb-prog-txt'), i = el.querySelector('i');
+    return {
+      el: el,
+      passo(t, f) { if (t != null) txt.textContent = t; if (f == null) { el.className = 'bb-prog indet'; i.style.width = ''; } else { el.className = 'bb-prog'; i.style.width = Math.max(2, Math.min(100, f * 100)).toFixed(1) + '%'; } },
+      fim(ok, t) { el.className = 'bb-prog ' + (ok ? 'ok' : 'erro'); i.style.width = '100%'; if (t != null) txt.textContent = t; }
+    };
+  };
+  // formulários que demoram: mostram a barra ao enviar (data-demora="texto")
+  document.querySelectorAll('form[data-demora]').forEach(f => f.addEventListener('submit', () => {
+    setTimeout(() => { f.querySelectorAll('button').forEach(b => b.disabled = true); }, 0);
+    bbProgresso(f.parentNode, f).passo(f.dataset.demora || 'Processando… aguarde.', null);
+  }));
+  // envio de arquivos com a porcentagem do upload; depois, a barra fica andando enquanto o portal processa
+  document.querySelectorAll('form[data-upload]').forEach(f => f.addEventListener('submit', ev => {
+    if (!window.FormData || !window.XMLHttpRequest) return;
+    ev.preventDefault();
+    const b = bbProgresso(f.parentNode, f), btn = f.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
+    b.passo('Enviando os arquivos… 0%', 0);
+    const x = new XMLHttpRequest();
+    x.open('POST', f.getAttribute('action') || location.href);
+    x.upload.onprogress = e => { if (e.lengthComputable) b.passo('Enviando os arquivos… ' + Math.round(e.loaded / e.total * 100) + '%', e.loaded / e.total * 0.5); };
+    x.upload.onload = () => b.passo(f.dataset.upload || 'Arquivos recebidos. Lendo e importando os lançamentos… aguarde.', null);
+    x.onload = () => { if (x.status >= 200 && x.status < 400 && /<html/i.test(x.responseText)) { history.replaceState(null, '', x.responseURL || location.href); document.open(); document.write(x.responseText); document.close(); window.scrollTo(0, 0); } else { b.fim(false, 'O portal não respondeu (HTTP ' + x.status + '). Os arquivos podem ter sido importados mesmo assim: recarregue a página e confira em "Todas as tentativas de envio".'); if (btn) btn.disabled = false; } };
+    x.onerror = () => { b.fim(false, 'A conexão caiu durante o envio. Recarregue a página e confira em "Todas as tentativas de envio" antes de mandar de novo.'); if (btn) btn.disabled = false; };
+    x.send(new FormData(f));
+  }));
+
   // área de soltar arquivos
   document.querySelectorAll('.bb-solta').forEach(z => {
     const inp = z.querySelector('input[type=file]');

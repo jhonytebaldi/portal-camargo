@@ -79,7 +79,7 @@ final class BbDrivePush
         foreach ($pares as [$cid, $mes]) {
             if ($res['parou']) break;
             try { $a = self::arquivo($pdo, $cid, $mes); } catch (Throwable $e) { $res['erros'][] = $mes . ': ' . $e->getMessage(); continue; }
-            if (!$a) continue;
+            if (!$a || trim($a['conteudo']) === '') continue;   // nada para gravar (não manda arquivo vazio)
             $hash = sha1($a['caminho'] . '/' . $a['nome'] . "\n" . preg_replace('~<DTSERVER>[^\r\n<]*~', '', $a['conteudo']));   // a data de geração do recriado muda a cada vez
             if (!$forcar && ($ja[$cid . '|' . $mes] ?? '') === $hash) { $res['iguais']++; continue; }
             $b64 = base64_encode($a['conteudo']);
@@ -105,7 +105,7 @@ final class BbDrivePush
         return $out;
     }
 
-    public const VERSAO_SCRIPT = 3;
+    public const VERSAO_SCRIPT = 4;
 
     /** confere se o script publicado responde, está na versão atual e tem todas as autorizações; lança exceção com o motivo */
     public static function testar(PDO $pdo): array
@@ -116,9 +116,9 @@ final class BbDrivePush
     }
 
     /** apaga as cópias repetidas (mesmo nome na mesma pasta) que a conta do script puder apagar */
-    public static function limpar(PDO $pdo): array
+    public static function limpar(PDO $pdo, string $caminho): array
     {
-        return self::post($pdo, ['acao' => 'limpar']);
+        return self::post($pdo, ['acao' => 'limpar', 'caminho' => $caminho]);
     }
 
     private static function post(PDO $pdo, array $dados): array
@@ -169,11 +169,17 @@ function doPost(e) {
       const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + PASTA_RAIZ + '?fields=name,capabilities/canAddChildren&supportsAllDrives=true',
         {headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions: true});
       if (r.getResponseCode() >= 300) return saida({erro: 'a conta do script não consegue ler a pasta (' + r.getResponseCode() + ')', versao: VERSAO});
-      return saida({ok: true, pasta: raiz.getName(), versao: VERSAO});
+      const pastas = ['']; const anos = raiz.getFolders();
+      while (anos.hasNext()) { const a = anos.next(); pastas.push(a.getName()); const ms = a.getFolders(); while (ms.hasNext()) pastas.push(a.getName() + '/' + ms.next().getName()); }
+      return saida({ok: true, pasta: raiz.getName(), versao: VERSAO, pastas: pastas.sort()});
     }
     const trava = LockService.getScriptLock(); trava.waitLock(120000);
     try {
-      if (d.acao === 'limpar') return saida(limpar(raiz));
+      if (d.acao === 'limpar') {
+        let p = raiz;
+        for (const n of String(d.caminho || '').split('/').filter(String)) { const it = p.getFoldersByName(n); if (!it.hasNext()) return saida({ok: true, apagadas: 0, presas: []}); p = it.next(); }
+        return saida(limpar(p, String(d.caminho || '')));
+      }
       const out = [];
       (d.arquivos || []).forEach(function (a) {
         try { out.push({nome: a.caminho + '/' + a.nome, id: gravar(raiz, a)}); }
@@ -208,16 +214,14 @@ function gravar(raiz, a) {
   return l[0].getId();
 }
 
-// cópias repetidas (mesmo nome na mesma pasta): fica a mais antiga com conteúdo; as outras vão para a lixeira
-function limpar(pasta) {
+// cópias repetidas (mesmo nome) nesta pasta, sem entrar nas subpastas: fica a mais antiga com conteúdo; as outras vão para a lixeira
+function limpar(pasta, caminho) {
   const res = {ok: true, apagadas: 0, presas: []};
-  const nomes = {}; const it = pasta.getFiles(); while (it.hasNext()) { const f = it.next(); nomes[f.getName()] = (nomes[f.getName()] || 0) + 1; }
+  const nomes = {}; const it = pasta.getFiles(); while (it.hasNext()) { const n = it.next().getName(); nomes[n] = (nomes[n] || 0) + 1; }
   Object.keys(nomes).forEach(function (n) {
     if (nomes[n] < 2) return;
-    mesmos(pasta, n).slice(1).forEach(function (f) { try { f.setTrashed(true); res.apagadas++; } catch (x) { res.presas.push(pasta.getName() + '/' + n); } });
+    mesmos(pasta, n).slice(1).forEach(function (f) { try { f.setTrashed(true); res.apagadas++; } catch (x) { res.presas.push((caminho ? caminho + '/' : '') + n); } });
   });
-  const sub = pasta.getFolders();
-  while (sub.hasNext()) { const r = limpar(sub.next()); res.apagadas += r.apagadas; res.presas = res.presas.concat(r.presas); }
   return res;
 }
 

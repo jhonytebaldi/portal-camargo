@@ -74,12 +74,12 @@
     ext.saldo = s;
   }
 
-  async function ler(arq) {
+  async function ler(arq, aoPassar) {
     const bytes = new Uint8Array(await arq.arrayBuffer()), imgs = imagens(bytes);
     const ext = {arquivo: arq.name, agencia: '', conta: '', de: '', ate: '', saldo_anterior: null, cliente: '', lanc: [], problemas: []};
     if (!imgs.length) { ext.problemas.push('Este PDF não tem a imagem do extrato (pode ser outro tipo de PDF). Me envie o arquivo para converter.'); return ext; }
     if (!worker) worker = await Tesseract.createWorker('por', 1, {workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true});
-    for (const img of imgs) { const r = await worker.recognize(img); interpretar(r.data.lines, ext); }
+    for (let k = 0; k < imgs.length; k++) { if (aoPassar) aoPassar(k, imgs.length); const r = await worker.recognize(imgs[k]); interpretar(r.data.lines, ext); }
     if (!ext.conta) ext.problemas.push('Não achei o número da conta no cabeçalho.');
     if (!ext.de) ext.problemas.push('Não achei o período dos lançamentos no cabeçalho.');
     if (ext.saldo_anterior == null) ext.problemas.push('Não achei o saldo anterior: sem ele não dá para conferir a conta.');
@@ -98,13 +98,19 @@
           '</td><td class="num ' + (l.valor >= 0 ? 'ent' : 'sai') + '">' + brl(l.valor) + '</td><td class="num">' + brl(l.saldo) + '</td></tr>').join('') + '</tbody></table></div>' : '')).join('') +
       (bons.length ? '<p>Confira os nomes acima (a leitura de imagem pode trocar uma letra; os valores estão garantidos pelo saldo).</p><button type="button" class="bb-btn" data-enviar>Importar ' + bons.length + ' extrato(s)</button>' : '');
     const b = saida.querySelector('[data-enviar]');
-    if (b) b.addEventListener('click', () => { const f = sec.querySelector('form[data-envio]'); f.querySelector('[name=dados]').value = JSON.stringify(bons); f.submit(); });
+    if (b) b.addEventListener('click', () => { const f = sec.querySelector('form[data-envio]'); f.querySelector('[name=dados]').value = JSON.stringify(bons); b.disabled = true; if (window.bbProgresso) bbProgresso(saida).passo('Importando ' + bons.length + ' extrato(s)… aguarde.', null); f.submit(); });
   }
 
   inp.addEventListener('change', async () => {
     if (!inp.files.length) return;
-    saida.innerHTML = '<div class="bb-nota">Lendo ' + inp.files.length + ' arquivo(s)… a primeira leitura demora alguns segundos (carrega o leitor de imagens).</div>';
-    try { const exts = []; for (const f of inp.files) exts.push(await ler(f)); mostrar(exts); }
+    saida.innerHTML = '';
+    const b = window.bbProgresso ? bbProgresso(saida) : {passo() {}, fim() {}}, n = inp.files.length;
+    b.passo('Carregando o leitor de imagens (a primeira vez demora alguns segundos)…', null);
+    try {
+      const exts = [];
+      for (let a = 0; a < n; a++) exts.push(await ler(inp.files[a], (pg, tot) => b.passo('Lendo ' + inp.files[a].name + ' — página ' + (pg + 1) + ' de ' + tot + (n > 1 ? ' (arquivo ' + (a + 1) + ' de ' + n + ')' : ''), (a + pg / tot) / n)));
+      mostrar(exts);
+    }
     catch (e) { saida.innerHTML = '<div class="bb-alerta erro">Não consegui ler o PDF neste navegador (' + esc(e && e.message || e) + '). Tente no Chrome atualizado ou me envie o arquivo para converter.</div>'; }
   });
 })();
