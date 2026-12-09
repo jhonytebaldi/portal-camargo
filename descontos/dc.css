@@ -80,3 +80,4 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .dc-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden}.dc-bar span{display:block;height:100%;background:var(--ok)}
 .dc-acform{background:var(--soft);border-radius:12px;padding:16px 18px;margin:14px 0}
 @media (max-width:760px){.dc-ac{grid-template-columns:1fr}}
+.ao-ptbl input[data-mo],.ao-ptbl input[data-acv]{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:14px Ubuntu,sans-serif;background:#fff}

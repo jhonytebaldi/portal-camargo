@@ -22,7 +22,7 @@
   function proximaQuinta() { const d = new Date(); d.setDate(d.getDate() + ((4 - d.getDay() + 7) % 7)); return d.toISOString().slice(0, 10); }
   const br = iso => iso ? iso.split('-').reverse().join('/') : '';
 
-  const D = {forn: '', fornNome: '', data: proximaQuinta(), op: null, sel: {}, rid: '', acs: {}, valor: '', obsDesc: 'Referente a renegociação de dívida.', obsRec: 'Descontado no relatório {doc}.', carregado: false};
+  const D = {forn: '', fornNome: '', data: proximaQuinta(), op: null, sel: {}, rid: '', acs: {}, acR: {}, acObs: {}, valor: '', obsDesc: 'Referente a renegociação de dívida.', obsRec: 'Descontado no relatório {doc}.', carregado: false};
   const emp = () => $('#ao-emp').value;
 
   function tela() {
@@ -69,11 +69,12 @@
     const o = $('#dd-op'); o.innerHTML = '<p><span class="ao-spin"></span>buscando as contas direto no Omie…</p>';
     try {
       D.op = await get({a: 'desc_opcoes', emp: emp(), forn: D.forn, data: br(D.data)});
-      D.sel = {}; D.rid = ''; D.acs = {};
+      D.sel = {}; D.rid = ''; D.acs = {}; D.acR = {}; D.acObs = {};
       const s = D.op.sugestao, acs = (D.op.acordos || []).filter(a => a.sugestao > 0);
       if (s && D.op.R.some(r => r.id === s.r_id)) D.rid = s.r_id; else if (D.op.R.length === 1) D.rid = D.op.R[0].id;
       // o combinado no acordo vem primeiro — um acordo por lançamento (cada um recebe na sua conta a receber)
-      if (acs.length) { D.acs[acs[0].id] = fmt(acs[0].sugestao); if (acs[0].r_sug && D.op.R.some(r => r.id === acs[0].r_sug)) D.rid = acs[0].r_sug; somaAcordos(); }
+      // todos os acordos com desconto sugerido já vêm marcados (vários = lançamentos separados, cada um na sua conta a receber)
+      if (acs.length) { acs.forEach(a => marcaAcordo(a)); if (acs.length === 1 && acs[0].r_sug && D.op.R.some(r => r.id === acs[0].r_sug)) D.rid = acs[0].r_sug; somaAcordos(); }
       else if (s) { D.valor = fmt(s.valor); if (s.obs_desc) D.obsDesc = s.obs_desc; }
       if (D.valor) distribuir();
       renderOp();
@@ -82,10 +83,29 @@
 
   // valor e observação do desconto a partir dos acordos marcados
   function somaAcordos() {
-    const acs = (D.op && D.op.acordos) || [], ids = Object.keys(D.acs);
+    const ids = Object.keys(D.acs);
     if (!ids.length) return;
     D.valor = fmt(ids.reduce((t, id) => t + num(D.acs[id]), 0));
-    D.obsDesc = ids.map(id => { const a = acs.find(x => String(x.id) === id); return a ? (num(D.acs[id]) === a.sugestao && a.obs_sug ? a.obs_sug : `Desconto referente ao acordo (${a.titulo}) — R$ ${D.acs[id]}.`) : ''; }).filter(Boolean).join(' | ');
+    if (ids.length === 1) D.obsDesc = D.acObs[ids[0]] || D.obsDesc;
+  }
+  function marcaAcordo(a) {
+    D.acs[a.id] = fmt(a.sugestao || 0);
+    if (a.r_sug && D.op.R.some(r => r.id === a.r_sug)) D.acR[a.id] = a.r_sug;
+    D.acObs[a.id] = a.obs_sug || `Desconto referente ao acordo (${a.titulo}).`;
+  }
+  // vários acordos: um lançamento por acordo. Cada um pega, se der, uma conta a pagar só dele (a menor que cubra); senão completa
+  // com o que sobrou das maiores — sem passar do valor de cada conta.
+  function planoMulti() {
+    const op = D.op, cap = {}; op.P.forEach(p => { cap[p.id] = p.valor; });
+    const ids = Object.keys(D.acs).sort((x, y) => num(D.acs[y]) - num(D.acs[x]));
+    return ids.map(id => {
+      const a = op.acordos.find(x => String(x.id) === id), v = Math.round(num(D.acs[id]) * 100) / 100, itens = [];
+      let falta = v;
+      const cobre = op.P.filter(p => cap[p.id] === p.valor && p.valor + 0.004 >= v).sort((x, y) => x.valor - y.valor)[0];
+      if (cobre && v > 0) { itens.push([cobre.id, v]); cap[cobre.id] = Math.round((cap[cobre.id] - v) * 100) / 100; falta = 0; }
+      for (const p of [...op.P].sort((x, y) => cap[y.id] - cap[x.id])) { if (falta <= 0.004) break; const x = Math.min(cap[p.id], falta); if (x <= 0) continue; itens.push([p.id, Math.round(x * 100) / 100]); cap[p.id] = Math.round((cap[p.id] - x) * 100) / 100; falta = Math.round((falta - x) * 100) / 100; }
+      return {id, a, valor: v, itens, falta, rid: D.acR[id] || '', obs: D.acObs[id] || ''};
+    });
   }
   const regraTxt = a => (a.regra === 'pct' ? `${String(a.pct).replace('.', ',')}% do relatório${a.teto ? ', até ' + brl(a.teto) : ''}` : `${brl(a.valor)}${a.parcelas ? ' × ' + a.parcelas : ''}${a.valor_ultima ? ' (última ' + brl(a.valor_ultima) + ')' : ''}`) + (a.freq === 'mes' ? ', 1 por mês' : ', 1 por semana');
 
@@ -107,10 +127,30 @@
     if (op.erro_ad) h += `<div class="erro">${esc(op.erro_ad)}</div>`;
     if ((op.acordos || []).length) {
       h += `<div class="dc-acbox"><h3 style="margin:0 0 6px">O que foi combinado com ${esc(dec(D.fornNome))}</h3><table class="ao-ptbl"><thead><tr><th></th><th>Acordo</th><th>Regra</th><th>Pago</th><th>Falta</th><th>Neste relatório</th></tr></thead><tbody>${op.acordos.map(a => `
-        <tr><td><input type="checkbox" data-ac="${a.id}"${D.acs[a.id] !== undefined ? ' checked' : ''} title="um acordo por lançamento"></td><td><b>${esc(a.titulo)}</b>${a.termo ? ` <a href="${API}?a=acordo_termo_ver&id=${a.id}" target="_blank" rel="noopener" class="cf-dica">termo</a>` : ''}</td>
+        <tr><td><input type="checkbox" data-ac="${a.id}"${D.acs[a.id] !== undefined ? ' checked' : ''}></td><td><b>${esc(a.titulo)}</b>${a.termo ? ` <a href="${API}?a=acordo_termo_ver&id=${a.id}" target="_blank" rel="noopener" class="cf-dica">termo</a>` : ''}</td>
         <td>${esc(regraTxt(a))}${a.prox ? `<div class="cf-dica" style="margin:2px 0 0">parcela no contas a receber: venc. <b>${esc(a.prox.venc)}</b>${a.prox.vencidas > 1 ? ` · ${a.prox.vencidas} vencidas` : ''}</div>` : ''}</td><td class="n">${brl(a.pago)}${a.regra === 'fixo' && a.parcelas ? `<div class="cf-dica" style="margin:0">${a.parcelas_feitas} de ${a.parcelas} parcelas</div>` : ''}</td><td class="n">${brl(a.saldo)}</td>
         <td>${a.sugestao > 0 || D.acs[a.id] !== undefined ? `<input data-acv="${a.id}" value="${esc(D.acs[a.id] ?? fmt(a.sugestao))}" style="width:100px"${D.acs[a.id] === undefined ? ' disabled' : ''}>` : ''}${a.motivo ? `<div class="cf-dica" style="margin:2px 0 0">${esc(a.motivo)}</div>` : ''}${a.ultimo ? `<div class="cf-dica" style="margin:2px 0 0">último: ${brl(a.ultimo.valor)} em ${esc(br(a.ultimo.data))}</div>` : ''}</td></tr>`).join('')}</tbody></table>
-        ${(() => { const out = op.acordos.filter(a => a.sugestao > 0 && D.acs[a.id] === undefined); return out.length ? `<p class="cf-dica" style="margin:6px 0 0">Depois deste, lance também: ${out.map(a => `<b>${esc(a.titulo)}</b> (${brl(a.sugestao)})`).join(', ')} — um acordo por lançamento, cada um recebe na sua conta a receber.</p>` : ''; })()}</div>`;
+        ${Object.keys(D.acs).length > 1 ? '<p class="cf-dica" style="margin:6px 0 0">Mais de um acordo marcado: cada um vira um lançamento separado, recebendo na sua conta a receber.</p>' : ''}</div>`;
+    }
+    const multi = Object.keys(D.acs).length > 1;
+    if (multi) {
+      const pl = planoMulti(), docP = id => { const p = op.P.find(x => x.id === id); return p ? (p.doc || 'título de ' + brl(p.valor)) : id; };
+      const ok = pl.every(x => x.valor > 0 && x.falta <= 0.004 && x.rid);
+      h += `<h3 style="margin:14px 0 4px">Lançamentos separados (${pl.length})</h3><div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Acordo</th><th>Valor</th><th>Desconta de (contas a pagar de ${esc(br(D.data))})</th><th>Recebe em (conta a receber)</th><th>Observação do desconto</th></tr></thead><tbody>${pl.map(x => `
+        <tr><td><b>${esc(x.a.titulo)}</b></td><td class="n"><b>${brl(x.valor)}</b></td>
+        <td>${x.itens.map(([pid, v]) => `<div>${esc(docP(pid))}: ${brl(v)}</div>`).join('')}${x.falta > 0.004 ? `<div class="is erro">faltam ${brl(x.falta)} — o relatório não cobre</div>` : ''}</td>
+        <td><select data-mr="${x.id}" style="max-width:260px"><option value="">escolha…</option>${op.R.map(r => `<option value="${r.id}"${x.rid === r.id ? ' selected' : ''}>${esc((r.doc ? r.doc + ' · ' : '') + brl(r.valor) + ' · venc. ' + r.venc)}</option>`).join('')}</select></td>
+        <td><input data-mo="${x.id}" value="${esc(x.obs)}" style="width:100%;min-width:260px"></td></tr>`).join('')}</tbody></table></div>
+        <div class="ao-op"><div class="lin"><label style="flex:1"><span>Observação do recebimento (contas a receber) — <code>{doc}</code> vira o Nº do documento</span><input id="dd-obsr" value="${esc(D.obsRec)}" style="width:100%"></label></div></div>`;
+      h += ok ? `<div class="ao-conf"><span>${esc(dec(D.fornNome))}: ${pl.length} lançamentos separados, total ${brl(pl.reduce((t, x) => t + x.valor, 0))}.</span><button type="button" class="btn" id="dd-exec-m">Executar ${pl.length} lançamentos no Omie</button></div>`
+        : '<div class="ao-res"><span class="bl">confira os valores e escolha a conta a receber de cada lançamento</span></div>';
+      o.innerHTML = h;
+      $$('[data-mr]', o).forEach(i => i.onchange = () => { D.acR[i.dataset.mr] = i.value; renderOp(); });
+      $$('[data-mo]', o).forEach(i => i.oninput = () => { D.acObs[i.dataset.mo] = i.value; });
+      $('#dd-obsr').oninput = e => { D.obsRec = e.target.value; };
+      ligaAcordos(o);
+      const xm = $('#dd-exec-m'); if (xm) xm.onclick = () => executarMulti(pl);
+      return;
     }
     h += `<div class="ao-op"><div class="lin">
         <label>Valor do desconto<input id="dd-valor" value="${esc(D.valor)}" placeholder="0,00" style="width:130px"></label>
@@ -144,13 +184,46 @@
     $('#dd-obsd').oninput = e => { D.obsDesc = e.target.value; };
     $('#dd-obsr').oninput = e => { D.obsRec = e.target.value; };
     const t = $('#dd-todas'); if (t) t.onclick = () => { D.data = ''; $('#dd-data').value = ''; buscar(); };
+    ligaAcordos(o);
+    const x = $('#dd-exec'); if (x) x.onclick = executar;
+  }
+
+  function ligaAcordos(o) {
+    const op = D.op;
     $$('[data-ac]', o).forEach(c => c.onchange = () => {
       const a = op.acordos.find(x => String(x.id) === c.dataset.ac);
-      D.acs = {}; if (c.checked) { D.acs[a.id] = fmt(a.sugestao || 0); if (a.r_sug && op.R.some(r => r.id === a.r_sug)) D.rid = a.r_sug; }
-      somaAcordos(); if (!Object.keys(D.acs).length) D.valor = ''; distribuir(); renderOp();
+      if (c.checked) marcaAcordo(a); else { delete D.acs[a.id]; delete D.acR[a.id]; delete D.acObs[a.id]; }
+      const ids = Object.keys(D.acs);
+      if (ids.length === 1 && D.acR[ids[0]]) D.rid = D.acR[ids[0]];
+      somaAcordos(); if (!ids.length) D.valor = ''; distribuir(); renderOp();
     });
-    $$('[data-acv]', o).forEach(i => i.onchange = () => { D.acs[i.dataset.acv] = i.value; somaAcordos(); distribuir(); renderOp(); });
-    const x = $('#dd-exec'); if (x) x.onclick = executar;
+    $$('[data-acv]', o).forEach(i => i.onchange = () => {
+      D.acs[i.dataset.acv] = i.value;
+      const a = op.acordos.find(x => String(x.id) === i.dataset.acv);   // valor mudado à mão: a observação perde o "completando"
+      if (a && num(i.value) !== a.sugestao) D.acObs[a.id] = `Desconto referente ao acordo (${a.titulo}) — R$ ${i.value}.`;
+      somaAcordos(); distribuir(); renderOp();
+    });
+  }
+
+  // vários acordos: executa um desconto por acordo, em sequência (para no primeiro erro)
+  async function executarMulti(pl) {
+    if (!confirm(`Lançar no Omie ${pl.length} descontos separados para ${dec(D.fornNome)}:\n\n` + pl.map(x => `• ${x.a.titulo}: ${brl(x.valor)}`).join('\n') + '\n\nCada um com o recebimento na sua conta a receber.')) return;
+    const b = $('#dd-exec-m'); b.disabled = true;
+    const res = [];
+    for (const [i, x] of pl.entries()) {
+      b.textContent = `executando ${i + 1} de ${pl.length}… (até ~20 s cada)`;
+      try {
+        const r = await post({a: 'desc_executar', emp: emp(), forn: D.forn, forn_nome: dec(D.fornNome), data: br(D.data), itens: x.itens, r_id: x.rid, obs_desc: x.obs, obs_rec: D.obsRec, acordos: [[x.id, x.valor]]});
+        res.push(`${x.a.titulo}: ${r.ok ? 'lançado' : 'não concluiu — ' + r.msg}`);
+        if (!r.ok) break;
+      } catch (err) { res.push(`${x.a.titulo}: erro — ${err.message}`); break; }
+      if (i < pl.length - 1) await new Promise(r => setTimeout(r, 3000));   // o Omie não gosta de mexer no mesmo título em sequência
+    }
+    D.op = null; D.sel = {}; D.valor = ''; D.acs = {}; D.acR = {}; D.acObs = {};
+    if (PAGINA) { hist(false); agenda(); acordos(); }
+    const tudo = res.length === pl.length && res.every(t => / lançado$/.test(t));
+    $('#dd-op').innerHTML = `<div class="${tudo ? 'ok-box' : 'erro'}">${res.map(esc).join('<br>')}${tudo ? '' : '<br>Veja abaixo o que foi feito.'}</div>`;
+    lista();
   }
 
   async function executar() {
@@ -159,7 +232,7 @@
     b.disabled = true; b.textContent = 'executando… (até ~20 s)';
     try {
       const r = await post({a: 'desc_executar', emp: emp(), forn: D.forn, forn_nome: dec(D.fornNome), data: br(D.data), itens: Object.entries(D.sel).map(([id, v]) => [id, num(v)]), r_id: D.rid, obs_desc: D.obsDesc, obs_rec: D.obsRec, acordos: Object.entries(D.acs).map(([id, v]) => [id, num(v)])});
-      D.op = null; D.sel = {}; D.valor = ''; D.acs = {};
+      D.op = null; D.sel = {}; D.valor = ''; D.acs = {}; D.acR = {}; D.acObs = {};
       if (PAGINA) { hist(false); agenda(); acordos(); }
       $('#dd-op').innerHTML = r.ok ? '<div class="ok-box">Desconto lançado. Veja o resultado e a fila do Pix abaixo.</div>' : `<div class="erro">Não concluiu: ${esc(r.msg)} — veja abaixo o que foi feito.</div>`;
       lista();
