@@ -224,7 +224,7 @@ final class AoHistorico
             return ['id' => (int)$r['id'], 'emp' => $r['empresa'], 'baixa_id' => (string)$r['baixa_id'], 'forn_id' => (string)$r['forn_id'], 'empresa' => $emps[$r['empresa']] ?? $r['empresa'], 'data' => date('d/m/Y', strtotime($r['data'])), 'iso' => $r['data'],
                 'doc' => $r['doc'], 'nf' => $r['nf'], 'forn' => $r['forn_nome'], 'valor_titulo' => (float)$r['valor_titulo'], 'desconto' => (float)$r['desconto'],
                 'classe' => $classe, 'auto' => $r['classe'], 'manual' => (bool)$r['classe_manual'], 'juros' => round($juros, 2), 'divida' => $classe === 'ignorar' ? 0.0 : round((float)$r['desconto'] - $juros, 2),
-                'obs' => (string)$r['obs'], 'ferramenta' => (bool)$r['desconto_id']];
+                'obs' => (string)$r['obs'], 'ferramenta' => (bool)$r['desconto_id'], 'desconto_id' => (int)$r['desconto_id']];
         }, $st->fetchAll());
     }
 

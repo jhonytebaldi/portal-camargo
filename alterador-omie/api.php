@@ -105,10 +105,13 @@ try {
         $itens = AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null));
         // acordos: a que acordo cada baixa está ligada, e quais acordos a pessoa tem (para vincular na linha)
         AoAcordos::tabela($pdo); $lig = [];
-        foreach ($pdo->query('SELECT empresa, baixa_id, acordo_id, valor, origem FROM ao_acordo_lanc WHERE baixa_id IS NOT NULL')->fetchAll() as $l) $lig[$l['empresa'] . ':' . $l['baixa_id']] = $l;
+        $ligD = [];
+        foreach ($pdo->query('SELECT empresa, baixa_id, desconto_id, acordo_id, valor, origem FROM ao_acordo_lanc')->fetchAll() as $l) {
+            if ($l['baixa_id'] !== null) $lig[$l['empresa'] . ':' . $l['baixa_id']] = $l; elseif ($l['desconto_id']) $ligD[(int)$l['desconto_id']] = $l;   // lançado pela ferramenta: liga pelo desconto
+        }
         $acs = []; foreach ($pdo->query('SELECT id, empresa, chave, titulo FROM ao_acordos')->fetchAll() as $x) $acs[$x['empresa'] . ':' . $x['chave']][] = ['id' => (int)$x['id'], 'titulo' => $x['titulo']];
         foreach ($itens as &$it) {
-            $k = AoAcordos::chaveDe($it['emp'], $it['forn_id']); $l = $lig[$it['emp'] . ':' . $it['baixa_id']] ?? null;
+            $k = AoAcordos::chaveDe($it['emp'], $it['forn_id']); $l = $lig[$it['emp'] . ':' . $it['baixa_id']] ?? ($it['desconto_id'] ? ($ligD[$it['desconto_id']] ?? null) : null);
             $it['acordos'] = $acs[$it['emp'] . ':' . $k] ?? [];
             $it['acordo'] = $l ? ['id' => (int)$l['acordo_id'], 'valor' => (float)$l['valor'], 'origem' => $l['origem']] : null;
         }
