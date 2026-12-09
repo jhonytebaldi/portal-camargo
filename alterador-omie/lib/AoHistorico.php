@@ -117,10 +117,13 @@ final class AoHistorico
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE titulo_id=VALUES(titulo_id), doc=VALUES(doc), nf=VALUES(nf), forn_id=VALUES(forn_id), forn_nome=VALUES(forn_nome), data=VALUES(data),
               valor_titulo=VALUES(valor_titulo), desconto=VALUES(desconto), classe=VALUES(classe), juros=VALUES(juros), obs=VALUES(obs), desconto_id=VALUES(desconto_id), visto_em=VALUES(visto_em)");
-        $n = 0; $pag = 1;
+        // 2 leituras: títulos quitados (filtro por data de pagamento) + títulos com pagamento parcial — estes vêm SEM
+        // data de pagamento e ficariam de fora (ex.: desconto que não quitou o título). Ler tudo sem filtro dá 37 páginas na Vertical.
+        $filtros = [['dDtPagtoDe' => '01/01/2023', 'dDtPagtoAte' => date('d/m/Y', strtotime('+1 day'))], ['cStatus' => 'PAGTO_PARCIAL']];
+        $n = 0; $vistos = [];
+        foreach ($filtros as $filtro) { $pag = 1;
         do {
-            $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 500, 'cNatureza' => 'P',
-                'dDtPagtoDe' => '01/01/2023', 'dDtPagtoAte' => date('d/m/Y', strtotime('+1 day'))]);
+            $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 500, 'cNatureza' => 'P'] + $filtro);
             $tot = (int)($r['nTotPaginas'] ?? 1);
             foreach ($r['titulosEncontrados'] ?? [] as $t) {
                 $h = $t['cabecTitulo'] ?? [];
@@ -132,6 +135,7 @@ final class AoHistorico
                 $cls = self::classificar(stripos($nf, '[ADIANTADO]') !== false, (float)($h['nValorTitulo'] ?? 0), $bs);
                 $forn = (string)($h['nCodCliente'] ?? '');
                 foreach ($bs as $b) {
+                    if (isset($vistos[$b['id']])) continue; $vistos[$b['id']] = true;
                     [$classe, $juros] = $cls[$b['id']];
                     if (isset($daFerramenta[$b['id']])) { $classe = 'divida'; $juros = 0.0; }   // a ferramenta só lança desconto de dívida
                     $dt = DateTime::createFromFormat('d/m/Y', $b['data']) ?: new DateTime();
@@ -142,6 +146,7 @@ final class AoHistorico
             }
             $pag++;
         } while ($pag <= $tot);
+        }
         // baixas que não vieram mais (estornadas ou título excluído)
         $del = $pdo->prepare('DELETE FROM ao_desc_hist WHERE empresa = ? AND visto_em < ?'); $del->execute([$emp, $inicio]);
         self::estado($emp, ['em' => date('Y-m-d H:i:s'), 'n' => $n]);
