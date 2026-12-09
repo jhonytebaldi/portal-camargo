@@ -200,7 +200,7 @@
     $$('[data-acv]', o).forEach(i => i.onchange = () => {
       D.acs[i.dataset.acv] = i.value;
       const a = op.acordos.find(x => String(x.id) === i.dataset.acv);   // valor mudado à mão: a observação perde o "completando"
-      if (a && num(i.value) !== a.sugestao) D.acObs[a.id] = `Desconto referente ao acordo (${a.titulo}) — R$ ${i.value}.`;
+      if (a && num(i.value) !== a.sugestao) D.acObs[a.id] = `Desconto referente ao acordo (${a.titulo}) - R$ ${i.value}.`;
       somaAcordos(); distribuir(); renderOp();
     });
   }
@@ -344,7 +344,7 @@
         ${irmaos.length ? `<label>Não no mesmo relatório que<select id="af-excl"><option value="">—</option>${irmaos.map(x => `<option value="${x.id}"${a.exclusivo_com === x.id ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</select></label>` : ''}
         <label><span>Situação</span><select id="af-ativo"><option value="1"${a.ativo ? ' selected' : ''}>Ativo</option><option value="0"${a.ativo ? '' : ' selected'}>Encerrado</option></select></label>
       </div><div class="lin">
-        <label style="flex:1"><span>Observação da baixa — <code>{pago}</code> <code>{total}</code> <code>{parcela}</code> <code>{saldo}</code> <code>{valor}</code> viram os valores</span><input id="af-obs" value="${esc(a.obs_modelo || '')}" placeholder="Desconto referente ao acordo ({titulo}) — completando {pago} de {total}." style="width:100%"></label>
+        <label style="flex:1"><span>Observação da baixa — <code>{pago}</code> <code>{total}</code> <code>{parcela}</code> <code>{saldo}</code> <code>{valor}</code> viram os valores</span><input id="af-obs" value="${esc(a.obs_modelo || '')}" placeholder="Desconto referente ao acordo ({titulo}) - completando {pago} de {total}." style="width:100%"></label>
       </div><div class="lin">
         <label style="flex:1">Notas<input id="af-notas" value="${esc(a.notas || '')}" style="width:100%"></label>
         <label>Termo assinado (PDF/Word/imagem)<input id="af-termo" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"></label>

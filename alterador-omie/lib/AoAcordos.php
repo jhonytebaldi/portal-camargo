@@ -198,10 +198,10 @@ final class AoAcordos
     public static function obs(array $a, float $v): string
     {
         $pagoDepois = $a['pago'] + $v;
-        $tpl = $a['obs_modelo'] !== '' ? $a['obs_modelo'] : 'Desconto referente ao acordo ({titulo}) — completando {pago} de {total}.';
+        $tpl = $a['obs_modelo'] !== '' ? $a['obs_modelo'] : 'Desconto referente ao acordo ({titulo}) - completando {pago} de {total}.';
         $parc = $a['regra'] === 'fixo' && $a['parcelas'] ? ($a['parcelas_feitas'] + 1) . '/' . $a['parcelas'] : '';
-        return strtr($tpl, ['{titulo}' => $a['titulo'], '{valor}' => 'R$ ' . number_format($v, 2, ',', '.'), '{pago}' => 'R$ ' . number_format($pagoDepois, 2, ',', '.'),
-            '{total}' => 'R$ ' . number_format($a['saldo_total'], 2, ',', '.'), '{parcela}' => $parc, '{saldo}' => 'R$ ' . number_format(max(0, $a['saldo_total'] - $pagoDepois), 2, ',', '.')]);
+        return AoDesconto::textoOmie(strtr($tpl, ['{titulo}' => $a['titulo'], '{valor}' => 'R$ ' . number_format($v, 2, ',', '.'), '{pago}' => 'R$ ' . number_format($pagoDepois, 2, ',', '.'),
+            '{total}' => 'R$ ' . number_format($a['saldo_total'], 2, ',', '.'), '{parcela}' => $parc, '{saldo}' => 'R$ ' . number_format(max(0, $a['saldo_total'] - $pagoDepois), 2, ',', '.')]));
     }
 
     /** relatórios (contas a pagar em aberto com previsão na data) de todas as pessoas com acordo ativo → agenda do dia */

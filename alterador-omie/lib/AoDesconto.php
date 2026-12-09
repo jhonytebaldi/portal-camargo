@@ -107,8 +107,17 @@ final class AoDesconto
      * Grava o andamento em ao_descontos a cada passo (o que já foi feito fica registrado mesmo se algo falhar).
      * @return array{id:int, ok:bool, msg:string}
      */
+    /** o Omie grava a observação da baixa em Latin-1: travessão, aspas curvas e reticências viram "¿¿¿" — troca pelos equivalentes simples */
+    public static function textoOmie(string $t): string
+    {
+        $t = strtr($t, ['—' => '-', '–' => '-', '‒' => '-', '―' => '-', '“' => '"', '”' => '"', '„' => '"', '‘' => "'", '’' => "'", '…' => '...', "\u{00A0}" => ' ', '•' => '-', '✓' => 'ok', '→' => '->', '×' => 'x']);
+        // qualquer outro caractere fora do Latin-1 sai (acentos comuns ficam)
+        return preg_replace('/[^\x{0000}-\x{00FF}]/u', '', $t);
+    }
+
     public static function executar(PDO $pdo, array $u, string $emp, int $forn, string $fornNome, string $data, array $itens, int $rid, string $obsDesc, string $obsRecTpl): array
     {
+        $obsDesc = self::textoOmie($obsDesc); $obsRecTpl = self::textoOmie($obsRecTpl);
         $hoje = date('d/m/Y');
         $total = round(array_sum(array_map(fn($x) => (float)$x[1], $itens)), 2);
         if ($total <= 0) throw new RuntimeException('informe o valor do desconto');
