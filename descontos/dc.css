@@ -54,3 +54,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 @keyframes dcspin{to{transform:rotate(360deg)}}
 .rodape{text-align:center;color:var(--mut);font-size:13px;padding:24px}
 .ao-ptbl select{min-height:34px;border:1px solid var(--line);border-radius:8px;padding:0 6px;font:13px Ubuntu,sans-serif;background:#fff;max-width:190px}
+.ao-ptbl tr.ign td{color:#9aa1b9}.ao-ptbl tr.ign td b{font-weight:500}
+.kpis .per{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.kpis .per button{font:500 14px Ubuntu,sans-serif;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#d3ddf7;cursor:pointer}
+.kpis .per button.on{background:var(--acc);border-color:var(--acc);color:#121a3a;font-weight:700}

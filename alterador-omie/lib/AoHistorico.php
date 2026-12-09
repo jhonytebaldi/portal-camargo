@@ -15,6 +15,10 @@
    menor % é juros e as outras dívida. Uma baixa cuja observação traz os dois
    ("R$37,15 … adiantamento 2 meses | R$508,71 … quitação") é dividida pelos
    valores R$ de cada parte; sem valores, vira "misto" (a revisar).
+   Sem [ADIANTADO] é dívida, salvo observação inequívoca de juros de adiantamento.
+   "Desconsiderar" (ignorar): não entra nos totais — automático para baixas
+   antes de 01/09/2026 (antes da gestão atual) e escolhido à mão em casos
+   como "Recebeu adiantado… (planilha Beier)".
    A classificação automática pode ser corrigida na tela (classe_manual).
 
    Leitura: PesquisarLancamentos (contas a pagar, pagamento de 01/01/2023 até
@@ -27,6 +31,10 @@ final class AoHistorico
 {
     /** observação com cara de juros de adiantamento */
     const RX_JUROS = '/adiantad[oa]\s+de\s+\d{1,2}\/\d{1,2}\/\d{2,4}\s+para|adiantamento\s*(de\s*)?\d+\s*(m[eê]s|meses|dias)|\d+\s*(m[eê]s|meses|dias)\b|\d+(?:[.,]\d+)?\s*%|juros|<\s*30|&lt;\s*\d/iu';
+    /** para título SEM [ADIANTADO]: só conta como juros com o texto inequívoco de juros de adiantamento */
+    const RX_JUROS_FORTE = '/adiantad[oa]\s+de\s+\d{1,2}\/\d{1,2}\/\d{2,4}\s+para|adiantamento\s*(de\s*)?\d+\s*(m[eê]s|meses|dias)|\d+(?:[.,]\d+)?\s*%[^|]{0,40}adiant|juros/iu';
+    /** baixas antes desta data são de antes da gestão atual (set/2026): entram como "desconsiderar" */
+    const INICIO = '2026-09-01';
     /** observação com cara de dívida (vale mais que o juros quando não há %) */
     const RX_DIVIDA = '/d[ií]vida|acordo|empr[eé]stimo|parcela|cart[aã]o|tr[aá]fego|fone|notebook|campanha|renegocia|quita|recebeu adiantado|planilha|adiantamento\s*(de\s*)?(r\$\s*)?\d{2,}[.,]\d{2}|adiantamento\s*(dia\s*)?\d{1,2}\/\d{1,2}|adiantamento\s*-\s*\d/iu';
 
@@ -45,7 +53,7 @@ final class AoHistorico
             data DATE NOT NULL,
             valor_titulo DECIMAL(12,2) NOT NULL DEFAULT 0,
             desconto DECIMAL(12,2) NOT NULL,
-            classe VARCHAR(10) NOT NULL,                  -- juros | divida | misto (automática)
+            classe VARCHAR(10) NOT NULL,                  -- juros | divida | misto | ignorar (automática)
             juros DECIMAL(12,2) NOT NULL DEFAULT 0,        -- parte de juros (automática)
             classe_manual VARCHAR(10) NULL,                -- correção feita na tela
             juros_manual DECIMAL(12,2) NULL,
@@ -68,12 +76,15 @@ final class AoHistorico
     public static function classificar(bool $adiantado, float $valorTitulo, array $baixas): array
     {
         $out = [];
-        if (!$adiantado) { foreach ($baixas as $b) $out[$b['id']] = ['divida', 0.0]; return $out; }
+        // sem [ADIANTADO]: dívida, a não ser que a observação diga claramente que é juros de adiantamento (critério mais
+        // rígido: "%"/"N meses" soltos aparecem em acordos — "30% por relatório" — e não contam aqui)
+        $fraco = !$adiantado;
         $semPista = [];
         foreach ($baixas as $b) {
             $obs = html_entity_decode((string)$b['obs'], ENT_QUOTES, 'UTF-8');
             $partes = array_values(array_filter(array_map('trim', preg_split('/\||\n/', $obs)), fn($p) => $p !== ''));
-            $tipos = array_map(fn($p) => preg_match(self::RX_JUROS, $p) && !preg_match('/d[ií]vida|acordo|empr[eé]stimo|parcela|tr[aá]fego|quita/iu', $p) ? 'j' : (preg_match(self::RX_DIVIDA, $p) ? 'd' : '?'), $partes);
+            $tipos = array_map(fn($p) => preg_match($fraco ? self::RX_JUROS_FORTE : self::RX_JUROS, $p) && !preg_match('/d[ií]vida|acordo|empr[eé]stimo|parcela|tr[aá]fego|quita|relat[oó]rio/iu', $p) ? 'j' : (preg_match(self::RX_DIVIDA, $p) ? 'd' : '?'), $partes);
+            if ($fraco) $tipos = array_map(fn($t) => $t === '?' ? 'd' : $t, $tipos);
             $temJ = in_array('j', $tipos, true); $temD = in_array('d', $tipos, true);
             if ($temJ && $temD) {
                 // as duas coisas na mesma baixa: tenta separar pelos valores "R$ x" de cada parte
@@ -95,7 +106,7 @@ final class AoHistorico
             usort($semPista, fn($a, $b) => $a['desconto'] <=> $b['desconto']);
             foreach ($semPista as $i => $b) {
                 $pct = $valorTitulo > 0 ? $b['desconto'] / $valorTitulo : 1;
-                $juros = !$jaTemJuros && $i === 0 && $pct < 0.5;
+                $juros = !$fraco && !$jaTemJuros && $i === 0 && $pct < 0.5;
                 $out[$b['id']] = $juros ? ['juros', $b['desconto']] : ['divida', 0.0];
             }
         }
@@ -139,6 +150,7 @@ final class AoHistorico
                     [$classe, $juros] = $cls[$b['id']];
                     if (isset($daFerramenta[$b['id']])) { $classe = 'divida'; $juros = 0.0; }   // a ferramenta só lança desconto de dívida
                     $dt = DateTime::createFromFormat('d/m/Y', $b['data']) ?: new DateTime();
+                    if ($dt->format('Y-m-d') < self::INICIO) { $classe = 'ignorar'; $juros = 0.0; }
                     $up->execute([$emp, $b['id'], (int)($h['nCodTitulo'] ?? 0), (string)($h['cNumTitulo'] ?? ''), $nf, $forn !== '' ? (int)$forn : null, $nomes[$forn] ?? ('cadastro ' . $forn),
                         $dt->format('Y-m-d'), (float)($h['nValorTitulo'] ?? 0), $b['desconto'], $classe, $juros, html_entity_decode($b['obs'], ENT_QUOTES, 'UTF-8'), $daFerramenta[$b['id']] ?? null, $inicio]);
                     $n++;
@@ -184,10 +196,10 @@ final class AoHistorico
         $emps = ao_empresas();
         return array_map(function ($r) use ($emps) {
             $classe = $r['classe_manual'] ?: $r['classe'];
-            $juros = $r['classe_manual'] ? ($classe === 'juros' ? (float)$r['desconto'] : ($classe === 'divida' ? 0.0 : (float)$r['juros_manual'])) : (float)$r['juros'];
+            $juros = $classe === 'ignorar' ? 0.0 : ($r['classe_manual'] ? ($classe === 'juros' ? (float)$r['desconto'] : ($classe === 'divida' ? 0.0 : (float)$r['juros_manual'])) : (float)$r['juros']);
             return ['id' => (int)$r['id'], 'empresa' => $emps[$r['empresa']] ?? $r['empresa'], 'data' => date('d/m/Y', strtotime($r['data'])), 'iso' => $r['data'],
                 'doc' => $r['doc'], 'nf' => $r['nf'], 'forn' => $r['forn_nome'], 'valor_titulo' => (float)$r['valor_titulo'], 'desconto' => (float)$r['desconto'],
-                'classe' => $classe, 'auto' => $r['classe'], 'manual' => (bool)$r['classe_manual'], 'juros' => round($juros, 2), 'divida' => round((float)$r['desconto'] - $juros, 2),
+                'classe' => $classe, 'auto' => $r['classe'], 'manual' => (bool)$r['classe_manual'], 'juros' => round($juros, 2), 'divida' => $classe === 'ignorar' ? 0.0 : round((float)$r['desconto'] - $juros, 2),
                 'obs' => (string)$r['obs'], 'ferramenta' => (bool)$r['desconto_id']];
         }, $st->fetchAll());
     }
@@ -195,7 +207,7 @@ final class AoHistorico
     /** correção manual da classificação de uma baixa (classe '' = volta para a automática) */
     public static function corrigir(int $id, string $classe, ?float $juros): void
     {
-        if (!in_array($classe, ['', 'juros', 'divida', 'misto'], true)) throw new RuntimeException('tipo inválido');
+        if (!in_array($classe, ['', 'juros', 'divida', 'misto', 'ignorar'], true)) throw new RuntimeException('tipo inválido');
         $pdo = db(); self::tabela($pdo);
         $d = $pdo->prepare('SELECT desconto FROM ao_desc_hist WHERE id = ?'); $d->execute([$id]);
         $tot = $d->fetchColumn(); if ($tot === false) throw new RuntimeException('baixa não encontrada');

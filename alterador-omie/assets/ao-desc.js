@@ -170,7 +170,7 @@
 
   /* ---------------- histórico de descontos lido do Omie (só na página própria) ---------------- */
   const H = {itens: [], sync: {}, emps: [], f: {mes: '', tipo: '', q: ''}, pend: 0, rodando: false};
-  const TIPOS = {divida: 'Dívida', juros: 'Juros de adiantamento', misto: 'Juros + dívida'};
+  const TIPOS = {divida: 'Dívida', juros: 'Juros de adiantamento', misto: 'Juros + dívida', ignorar: 'Desconsiderar'};
   const iso = d => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
   const hojeIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   async function hist(auto) {
@@ -194,7 +194,7 @@
   function filtrados() {
     const q = H.f.q.trim().toLowerCase();
     return H.itens.filter(x => (!H.f.mes || x.iso.slice(0, 7) === H.f.mes)
-      && (!H.f.tipo || (H.f.tipo === 'revisar' ? (x.classe === 'misto' && !(x.juros > 0)) : H.f.tipo === 'juros' ? x.juros > 0 : H.f.tipo === 'divida' ? x.divida > 0 : true))
+      && (!H.f.tipo || (H.f.tipo === 'revisar' ? (x.classe === 'misto' && !(x.juros > 0)) : H.f.tipo === 'juros' ? x.juros > 0 : H.f.tipo === 'divida' ? x.divida > 0 : H.f.tipo === 'ignorar' ? x.classe === 'ignorar' : true))
       && (!q || (dec(x.forn) + ' ' + x.doc + ' ' + x.nf + ' ' + x.obs).toLowerCase().includes(q)));
   }
   function renderHist() {
@@ -202,21 +202,21 @@
     const meses = [...new Set(H.itens.map(x => x.iso.slice(0, 7)))].sort().reverse();
     const nomeMes = m => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'});
     const ult = Object.values(H.sync).map(x => x.em).sort().pop();
-    const L = filtrados(), tj = L.reduce((t, x) => t + x.juros, 0), td = L.reduce((t, x) => t + x.divida, 0);
+    const L = filtrados(), nIgn = L.filter(x => x.classe === 'ignorar').length, tj = L.reduce((t, x) => t + x.juros, 0), td = L.reduce((t, x) => t + x.divida, 0);
     const revisar = H.itens.filter(x => x.classe === 'misto' && !(x.juros > 0)).length;
     el.innerHTML = `<div class="ao-alt-top"><div><h2>Histórico de descontos</h2>
-        <p class="kick" style="margin:0">Todos os descontos dados no Omie (pela ferramenta ou direto na tela), lidos das baixas do contas a pagar. Título com <b>[ADIANTADO]</b> na Nota Fiscal: o desconto que é uma % do valor conta como <b>juros de adiantamento</b>; o resto é <b>dívida</b>.</p></div>
+        <p class="kick" style="margin:0">Todos os descontos dados no Omie (pela ferramenta ou direto na tela), lidos das baixas do contas a pagar. Título com <b>[ADIANTADO]</b> na Nota Fiscal: o desconto que é uma % do valor conta como <b>juros de adiantamento</b>; os outros são classificados pela observação da baixa. <b>Desconsiderar</b> tira dos totais (automático para baixas antes de 01/09/2026).</p></div>
         <div style="text-align:right">${H.rodando ? '<span class="ao-spin"></span>lendo o Omie…' : `<button type="button" class="btn" id="dh-sync">Buscar no Omie</button>`}
         <div class="cf-dica">${ult ? 'atualizado em ' + esc(ult.slice(8, 10) + '/' + ult.slice(5, 7) + ' ' + ult.slice(11, 16)) : 'ainda não lido'}</div></div></div>
       ${revisar ? `<div class="ao-nota">${revisar} desconto${revisar === 1 ? '' : 's'} com juros e dívida juntos sem valor separado — escolha "Juros + dívida" e informe quanto é juros (filtro "a revisar").</div>` : ''}
       <div class="ao-op"><div class="lin">
         <label>Mês<select id="dh-mes"><option value="">Todos</option>${meses.map(m => `<option value="${m}"${H.f.mes === m ? ' selected' : ''}>${esc(nomeMes(m))}</option>`).join('')}</select></label>
-        <label>Tipo<select id="dh-tipo">${[['', 'Todos'], ['divida', 'Dívida'], ['juros', 'Juros de adiantamento'], ['revisar', 'A revisar']].map(([v, t]) => `<option value="${v}"${H.f.tipo === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Tipo<select id="dh-tipo">${[['', 'Todos'], ['divida', 'Dívida'], ['juros', 'Juros de adiantamento'], ['revisar', 'A revisar'], ['ignorar', 'Desconsiderados']].map(([v, t]) => `<option value="${v}"${H.f.tipo === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label style="flex:1;min-width:220px">Corretor, documento ou observação<input id="dh-q" value="${esc(H.f.q)}" placeholder="buscar…"></label>
       </div></div>
-      <div class="ao-res"><span>${L.length} desconto${L.length === 1 ? '' : 's'}</span><span>Dívida: <b>${brl(td)}</b></span><span>Juros de adiantamento: <b>${brl(tj)}</b></span><span>Total: <b>${brl(td + tj)}</b></span></div>
+      <div class="ao-res"><span>${L.length - nIgn} desconto${L.length - nIgn === 1 ? '' : 's'}${nIgn ? ` <span class="cf-dica">(+${nIgn} desconsiderado${nIgn === 1 ? '' : 's'})</span>` : ''}</span><span>Dívida: <b>${brl(td)}</b></span><span>Juros de adiantamento: <b>${brl(tj)}</b></span><span>Total: <b>${brl(td + tj)}</b></span></div>
       ${L.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
-        <tr><td>${esc(x.data)}${H.emps.length > 1 ? `<div class="cf-dica">${esc(x.empresa)}</div>` : ''}</td><td>${esc(dec(x.forn))}${x.ferramenta ? ' <span class="st">pela ferramenta</span>' : ''}</td><td>${esc(x.doc)}</td><td>${esc(x.nf)}</td>
+        <tr${x.classe === 'ignorar' ? ' class="ign"' : ''}><td>${esc(x.data)}${H.emps.length > 1 ? `<div class="cf-dica">${esc(x.empresa)}</div>` : ''}</td><td>${esc(dec(x.forn))}${x.ferramenta ? ' <span class="st">pela ferramenta</span>' : ''}</td><td>${esc(x.doc)}</td><td>${esc(x.nf)}</td>
         <td class="n">${x.valor_titulo ? brl(x.valor_titulo) : ''}</td><td class="n"><b>${brl(x.desconto)}</b></td>
         <td><select data-hc="${x.id}" title="${x.manual ? 'corrigido à mão (automático: ' + esc(TIPOS[x.auto]) + ')' : 'automático'}">${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}"${x.classe === v ? ' selected' : ''}>${t}${x.manual && x.classe === v ? ' ✎' : ''}</option>`).join('')}${x.manual ? '<option value="">↺ voltar ao automático</option>' : ''}</select></td>
         <td class="n">${x.juros ? brl(x.juros) : ''}${x.classe === 'misto' && !(x.juros > 0) ? '<span class="is aviso">a revisar</span>' : ''}</td><td class="n">${x.divida ? brl(x.divida) : ''}</td>
@@ -234,16 +234,29 @@
     });
   }
 
-  // números do topo (só na página própria): semana atual (seg–dom) e mês, a partir do histórico do Omie
+  // números do topo (só na página própria), a partir do histórico do Omie, no período escolhido (padrão: tudo)
+  const PER = [['tudo', 'Tudo'], ['ano', 'Este ano'], ['mes', 'Este mês'], ['mesant', 'Mês passado'], ['semana', 'Esta semana']];
+  function periodo(c) {
+    const h = hojeIso(), d = new Date(h + 'T12:00:00'), f = x => new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    if (c === 'ano') return [h.slice(0, 4) + '-01-01', h];
+    if (c === 'mes') return [h.slice(0, 7) + '-01', h];
+    if (c === 'mesant') { const i = new Date(d.getFullYear(), d.getMonth() - 1, 1), fim = new Date(d.getFullYear(), d.getMonth(), 0); return [f(i), f(fim)]; }
+    if (c === 'semana') { const i = new Date(d); i.setDate(i.getDate() - ((i.getDay() + 6) % 7)); return [f(i), h]; }
+    return ['0000', '9999'];
+  }
   function kpis() {
     const k = document.getElementById('dc-kpis'); if (!k) return;
-    const hoje = new Date(), ini = new Date(hoje); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7));
-    const iniIso = new Date(ini - ini.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), mes = hojeIso().slice(0, 7);
-    const sem = H.itens.filter(x => x.iso >= iniIso), m = H.itens.filter(x => x.iso.slice(0, 7) === mes);
-    const s = (a, c) => a.reduce((t, x) => t + x[c], 0);
-    k.innerHTML = `<div class="kpi"><div class="big">${brl(s(sem, 'divida') + s(sem, 'juros'))}</div><small>descontado nesta semana · dívida ${brl(s(sem, 'divida'))} · juros ${brl(s(sem, 'juros'))}</small></div>
-      <div class="kpi"><div class="big">${brl(s(m, 'divida') + s(m, 'juros'))}</div><small>no mês · dívida ${brl(s(m, 'divida'))} · juros ${brl(s(m, 'juros'))}</small></div>
+    H.per = H.per || 'tudo';
+    const [de, ate] = periodo(H.per), L = H.itens.filter(x => x.iso >= de && x.iso <= ate && x.classe !== 'ignorar');
+    const dv = L.reduce((t, x) => t + x.divida, 0), jr = L.reduce((t, x) => t + x.juros, 0);
+    const desde = H.itens.filter(x => x.classe !== 'ignorar').map(x => x.iso).sort()[0];
+    const quando = H.per === 'tudo' ? (desde ? 'desde ' + desde.slice(8, 10) + '/' + desde.slice(5, 7) + '/' + desde.slice(0, 4) : '') : (de.split('-').reverse().join('/') + ' a ' + ate.split('-').reverse().join('/'));
+    k.innerHTML = `<div class="per">${PER.map(([c, t]) => `<button type="button" data-per="${c}"${H.per === c ? ' class="on"' : ''}>${t}</button>`).join('')}</div>
+      <div class="kpi"><div class="big">${brl(dv + jr)}</div><small>total descontado · ${L.length} desconto${L.length === 1 ? '' : 's'}${quando ? ' · ' + esc(quando) : ''}</small></div>
+      <div class="kpi"><div class="big">${brl(dv)}</div><small>dívida</small></div>
+      <div class="kpi"><div class="big">${brl(jr)}</div><small>juros de adiantamento</small></div>
       <div class="kpi"><div class="big">${H.pend}</div><small>na fila do Pix (zerar o Valor do Pagamento)</small></div>`;
+    $$('[data-per]', k).forEach(b => b.onclick = () => { H.per = b.dataset.per; kpis(); });
   }
 
   if (PAGINA) { D.carregado = true; tela(); }
