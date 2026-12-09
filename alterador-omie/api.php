@@ -81,6 +81,7 @@ try {
             AoAcordos::autoVincular($emp);
             $k = AoAcordos::chaveDe($emp, (string)$forn);
             $acordos = array_values(array_filter(AoAcordos::lista($ref, $emp), fn($x) => $x['chave'] === $k && $x['ativo']));
+            $acordos = AoAcordos::marcarParcelas($acordos, array_map(fn($t) => ['id' => $t['id'], 'forn' => $t['forn'], 'valor' => $t['valor'], 'venc' => $t['venc'], 'doc' => $t['doc']], $o['R']), $emp, $ref);
             $base = $data !== '' ? array_sum(array_map(fn($t) => (float)$t['valor'], $o['P'])) : 0;
             $sug = AoAcordos::sugerir($acordos, $ref, round($base, 2));
             // conta a receber de cada acordo: parcela fixa → a mais antiga em aberto com esse valor; % → a de maior valor (a dívida consolidada)
@@ -88,7 +89,7 @@ try {
             foreach ($acordos as &$ac) {
                 $s = $sug[$ac['id']] ?? ['valor' => 0, 'motivo' => '']; $ac['sugestao'] = $s['valor']; $ac['motivo'] = $s['motivo']; $ac['obs_sug'] = $s['valor'] > 0 ? AoAcordos::obs($ac, $s['valor']) : '';
                 $r = null;
-                if ($ac['regra'] === 'fixo') foreach ($rs as $x) if (abs((float)$x['valor'] - (float)$ac['valor']) < 0.01) { $r = $x; break; }
+                if (!empty($ac['prox'])) foreach ($rs as $x) if ((string)$x['id'] === $ac['prox']['id']) { $r = $x; break; }   // a parcela que vence primeiro
                 if (!$r && $rs) { $m = $rs; usort($m, fn($x, $y) => (float)$y['valor'] <=> (float)$x['valor']); $r = $m[0]; }
                 $ac['r_sug'] = $r ? (string)$r['id'] : '';
                 unset($ac['lanc']);
@@ -137,7 +138,14 @@ try {
     }
     if ($a === 'acordos_lista') {
         $ref = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['ref'] ?? '')) ? (string)$_GET['ref'] : null;
-        ao_json(['acordos' => AoAcordos::lista($ref)]);
+        $acs = AoAcordos::lista($ref); $out = [];
+        foreach (array_unique(array_column($acs, 'empresa')) as $e) {   // parcelas no contas a receber (cache do Alterador)
+            $rs = [];
+            foreach ((AoCache::titulos($e, 'R')['itens'] ?? []) as $t) if (empty($t['pago']) && stripos((string)($t['status'] ?? ''), 'CANCEL') === false)
+                $rs[] = ['id' => $t['id'], 'forn' => $t['forn'], 'valor' => $t['valor'], 'venc' => $t['venc'], 'doc' => $t['doc']];
+            $out = array_merge($out, AoAcordos::marcarParcelas(array_values(array_filter($acs, fn($a) => $a['empresa'] === $e)), $rs, $e, $ref ?: date('Y-m-d')));
+        }
+        ao_json(['acordos' => $out]);
     }
     if ($a === 'acordos_agenda') {   // quem tem acordo e relatório na data, com a sugestão de cada acordo
         $emp = ao_empresa((string)($_GET['emp'] ?? ''));

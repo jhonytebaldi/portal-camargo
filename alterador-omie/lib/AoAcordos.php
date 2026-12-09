@@ -143,6 +143,7 @@ final class AoAcordos
             if ($a['saldo'] <= 0.004) $m = 'acordo quitado';
             elseif ($ref < $a['inicio']) $m = 'começa em ' . date('d/m/Y', strtotime($a['inicio']));
             elseif ($a['feito_periodo'] > 0) $m = 'já descontado ' . ($a['freq'] === 'mes' ? 'neste mês' : 'nesta semana') . ' (' . number_format($a['feito_periodo'], 2, ',', '.') . ')';
+            elseif (!empty($a['prox']) && $a['prox']['iso'] > $ref) $m = 'próxima parcela vence em ' . $a['prox']['venc'];
             else {
                 // o acordo "exclusivo_com" tem prioridade no relatório: se ele está pendente agora ou já foi feito nesta semana, este fica para outro relatório
                 $o = $a['exclusivo_com'] ? ($por[$a['exclusivo_com']] ?? null) : null;
@@ -170,6 +171,27 @@ final class AoAcordos
             if ($tot > $base + 0.004) foreach ($out as &$s) if ($s['valor'] > 0) { $s['valor'] = round($s['valor'] * $base / $tot, 2); $s['motivo'] = 'reduzido: o relatório não cobre todos os descontos'; }
         }
         return $out;
+    }
+
+    /**
+     * Acordos de parcela fixa que já estão parcelados no contas a receber (títulos em aberto da pessoa com o mesmo valor da parcela):
+     * marca em cada acordo a próxima parcela ('prox': id, vencimento, nº de vencidas até a data do relatório), para a sugestão
+     * respeitar o vencimento. $rs = títulos a receber em aberto [id, forn, valor, venc(dd/mm/aaaa), doc].
+     */
+    public static function marcarParcelas(array $acordos, array $rs, string $emp, string $ref): array
+    {
+        $iso = fn($d) => preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', (string)$d, $m) ? "$m[3]-$m[2]-$m[1]" : '';
+        foreach ($acordos as &$a) {
+            $a['prox'] = null;
+            if ($a['regra'] !== 'fixo' || !$a['valor']) continue;
+            $ps = array_values(array_filter($rs, fn($r) => self::chaveDe($emp, (string)$r['forn']) === $a['chave'] && abs((float)$r['valor'] - (float)$a['valor']) < 0.01 && $iso($r['venc']) !== ''));
+            if (!$ps) continue;
+            usort($ps, fn($x, $y) => strcmp($iso($x['venc']), $iso($y['venc'])));
+            $venc = count(array_filter($ps, fn($r) => $iso($r['venc']) <= $ref));
+            $a['prox'] = ['id' => (string)$ps[0]['id'], 'venc' => (string)$ps[0]['venc'], 'iso' => $iso($ps[0]['venc']), 'doc' => (string)($ps[0]['doc'] ?? ''), 'vencidas' => $venc, 'abertas' => count($ps)];
+        }
+        unset($a);
+        return $acordos;
     }
 
     /** observação sugerida para a baixa, a partir do modelo do acordo */
@@ -201,6 +223,11 @@ final class AoAcordos
             }
             $tot = (int)($r['nTotPaginas'] ?? 1); $pag++;
         } while ($pag <= $tot);
+        // parcelas já lançadas no contas a receber (cache do Alterador — pode estar algumas horas atrasado)
+        $rs = [];
+        foreach ((AoCache::titulos($emp, 'R')['itens'] ?? []) as $t) if (empty($t['pago']) && stripos((string)($t['status'] ?? ''), 'CANCEL') === false)
+            $rs[] = ['id' => $t['id'], 'forn' => $t['forn'], 'valor' => $t['valor'], 'venc' => $t['venc'], 'doc' => $t['doc']];
+        $acs = self::marcarParcelas($acs, $rs, $emp, $refIso);
         $porChave = []; foreach ($acs as $a) $porChave[$a['chave']][] = $a;
         $nomes = []; try { foreach (AoCache::cadastros($emp) as $id => $c) $nomes[(string)$id] = $c['nome']; } catch (Throwable $e) {}
         $out = [];
@@ -209,7 +236,7 @@ final class AoAcordos
             $sug = self::sugerir($lista, $refIso, $b);
             arsort($cad[$k]); $forn = $cad[$k] ? (string)array_key_first($cad[$k]) : '';
             $out[] = ['chave' => $k, 'corretor' => $lista[0]['corretor'], 'base' => $b, 'forn' => $forn, 'forn_nome' => $nomes[$forn] ?? '',
-                'acordos' => array_map(fn($a) => ['id' => $a['id'], 'titulo' => $a['titulo'], 'saldo' => $a['saldo'], 'sugestao' => $sug[$a['id']]['valor'] ?? 0, 'motivo' => $sug[$a['id']]['motivo'] ?? ''], $lista),
+                'acordos' => array_map(fn($a) => ['id' => $a['id'], 'titulo' => $a['titulo'], 'saldo' => $a['saldo'], 'prox' => $a['prox'] ?? null, 'sugestao' => $sug[$a['id']]['valor'] ?? 0, 'motivo' => $sug[$a['id']]['motivo'] ?? ''], $lista),
                 'total' => round(array_sum(array_map(fn($s) => $s['valor'], $sug)), 2)];
         }
         usort($out, fn($x, $y) => [$y['total'] > 0, $y['base']] <=> [$x['total'] > 0, $x['base']]);
