@@ -29,7 +29,7 @@
     el.innerHTML = `
       ${abre('')}
         <h2 style="margin-top:0">Novo desconto</h2>
-        <p class="cf-dica" style="margin-top:0">Lança o desconto no contas a pagar do corretor (baixa de desconto na conta <b>Adiantamento ao Fornecedor</b>, sem mexer no Pix) e o recebimento do mesmo valor no contas a receber da dívida. Tudo pela API, na hora, conferido.</p>
+        <p class="cf-dica" style="margin-top:0">Desconta o valor do relatório do corretor e lança o recebimento na dívida dele, conferidos na hora.</p>
         <div class="ao-op"><div class="lin">
           <label>Previsão de pagamento<input type="date" id="dd-data" value="${esc(D.data)}"></label>
           <label>Corretor / fornecedor (nome ou CPF/CNPJ)<input id="dd-busca" placeholder="digite 2+ letras" style="min-width:260px"></label>
@@ -151,7 +151,7 @@
       H.pend = pend; kpis();
       $('#dd-fila').innerHTML = `<div class="ao-alt-top"><h2 style="margin:0">Fila do Pix — zerar o "Valor do Pagamento" (${pend} pendente${pend === 1 ? '' : 's'})</h2>
           <div><button type="button" class="ao-link" id="dd-conf">conferir todos agora</button></div></div>
-        <p class="cf-dica">A API do Omie não altera esse campo; com ele zerado o Omie paga o saldo. Uma tarefa agendada do Claude zera no Chrome do Jhony <b>de segunda a sexta, de hora em hora, das 8h às 19h</b> (precisa do computador dele ligado), e o portal confere sozinho pela API. Títulos enviados pela Capa Financeira desde 08/12/2026 já nascem zerados — a fila só recebe os mais antigos.</p>
+        <p class="cf-dica">Depois do desconto, o Pix precisa pagar só o saldo. Os títulos da fila são ajustados automaticamente <b>de segunda a sexta, de hora em hora, das 8h às 19h</b>.</p>
         ${j.fila.length ? `<table class="ao-ptbl"><thead><tr><th>Quando</th><th>Empresa</th><th>Fornecedor</th><th>Nº documento</th><th>Valor do Pagamento</th><th>Saldo</th><th>Situação</th></tr></thead><tbody>${j.fila.map(f => `
           <tr><td>${esc(f.em)}</td><td>${esc(f.empresa)}</td><td>${esc(dec(f.forn))}</td><td><b>${esc(f.doc)}</b></td><td class="n">${brl(f.valor_pag)} → 0,00</td><td class="n">${brl(f.saldo)}</td>
           <td><span class="is ${FSC[f.status] || ''}">${esc(FS[f.status] || f.status)}</span>${f.msg ? `<div class="cf-dica" style="margin:2px 0 0">${esc(f.msg)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="cf-dica">Nada na fila.</p>'}`;
@@ -205,7 +205,7 @@
     const L = filtrados(), nIgn = L.filter(x => x.classe === 'ignorar').length, tj = L.reduce((t, x) => t + x.juros, 0), td = L.reduce((t, x) => t + x.divida, 0);
     const revisar = H.itens.filter(x => x.classe === 'misto' && !(x.juros > 0)).length;
     el.innerHTML = `<div class="ao-alt-top"><div><h2>Histórico de descontos</h2>
-        <p class="kick" style="margin:0">Todos os descontos dados no Omie (pela ferramenta ou direto na tela), lidos das baixas do contas a pagar. Título com <b>[ADIANTADO]</b> na Nota Fiscal: o desconto que é uma % do valor conta como <b>juros de adiantamento</b>; os outros são classificados pela observação da baixa. <b>Desconsiderar</b> tira dos totais (automático para baixas antes de 01/09/2026).</p></div>
+        <p class="kick" style="margin:0">Todos os descontos dos relatórios, lançados por aqui ou direto no Omie. Se algum estiver no tipo errado, corrija na própria linha; <b>Desconsiderar</b> tira o desconto dos totais.</p></div>
         <div style="text-align:right">${H.rodando ? '<span class="ao-spin"></span>lendo o Omie…' : `<button type="button" class="btn" id="dh-sync">Buscar no Omie</button>`}
         <div class="cf-dica">${ult ? 'atualizado em ' + esc(ult.slice(8, 10) + '/' + ult.slice(5, 7) + ' ' + ult.slice(11, 16)) : 'ainda não lido'}</div></div></div>
       ${revisar ? `<div class="ao-nota">${revisar} desconto${revisar === 1 ? '' : 's'} com juros e dívida juntos sem valor separado — escolha "Juros + dívida" e informe quanto é juros (filtro "a revisar").</div>` : ''}
@@ -264,10 +264,10 @@
       <div class="grupo">
         <div class="tit">Adiantamentos concedidos a corretores no período</div>
         <div class="big">${brl(ta)}</div>
-        <div class="det">valor bruto de ${A.length} título${A.length === 1 ? '' : 's'} com [ADIANTADO] na Nota Fiscal</div>
+        <div class="det">valor bruto de ${A.length} título${A.length === 1 ? '' : 's'} adiantado${A.length === 1 ? '' : 's'}</div>
         <small>${pct.replace(' · ', '')}</small>
       </div>
-      <div class="fila-q">${H.pend ? `<b>${H.pend}</b> título${H.pend === 1 ? '' : 's'} na fila do Pix (zerar o Valor do Pagamento)` : 'Fila do Pix vazia'}</div>`;
+      <div class="fila-q">${H.pend ? `<b>${H.pend}</b> título${H.pend === 1 ? '' : 's'} na fila do Pix` : 'Fila do Pix vazia'}</div>`;
     $$('[data-per]', k).forEach(b => b.onclick = () => { H.per = b.dataset.per; kpis(); });
   }
 

@@ -38,7 +38,7 @@ $css = '/descontos/dc.css?v=' . (@filemtime(__DIR__ . '/dc.css') ?: 1);
 <header class="band hero"><div class="wrap">
   <div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · FINANCEIRO</div>
   <h1>Descontos de <b>corretores</b></h1>
-  <p class="kick">Desconto semanal da dívida no relatório do corretor: baixa de desconto no contas a pagar e o recebimento do mesmo valor no contas a receber, no Omie, conferidos na hora.</p>
+  <p class="kick">Descontos nos relatórios dos corretores e adiantamentos concedidos.</p>
 <?php if ($empresas): ?>
   <div class="emp"><label for="ao-emp">Empresa</label>
     <select id="ao-emp"><?php foreach ($empresas as $id => $nome): ?><option value="<?= h($id) ?>"<?= $id === 'vertical' ? ' selected' : '' ?>><?= h($nome) ?></option><?php endforeach; ?></select></div>
