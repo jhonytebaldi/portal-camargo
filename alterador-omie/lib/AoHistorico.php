@@ -221,7 +221,7 @@ final class AoHistorico
         return array_map(function ($r) use ($emps) {
             $classe = $r['classe_manual'] ?: $r['classe'];
             $juros = $classe === 'ignorar' ? 0.0 : ($r['classe_manual'] ? ($classe === 'juros' ? (float)$r['desconto'] : ($classe === 'divida' ? 0.0 : (float)$r['juros_manual'])) : (float)$r['juros']);
-            return ['id' => (int)$r['id'], 'empresa' => $emps[$r['empresa']] ?? $r['empresa'], 'data' => date('d/m/Y', strtotime($r['data'])), 'iso' => $r['data'],
+            return ['id' => (int)$r['id'], 'emp' => $r['empresa'], 'baixa_id' => (string)$r['baixa_id'], 'forn_id' => (string)$r['forn_id'], 'empresa' => $emps[$r['empresa']] ?? $r['empresa'], 'data' => date('d/m/Y', strtotime($r['data'])), 'iso' => $r['data'],
                 'doc' => $r['doc'], 'nf' => $r['nf'], 'forn' => $r['forn_nome'], 'valor_titulo' => (float)$r['valor_titulo'], 'desconto' => (float)$r['desconto'],
                 'classe' => $classe, 'auto' => $r['classe'], 'manual' => (bool)$r['classe_manual'], 'juros' => round($juros, 2), 'divida' => $classe === 'ignorar' ? 0.0 : round((float)$r['desconto'] - $juros, 2),
                 'obs' => (string)$r['obs'], 'ferramenta' => (bool)$r['desconto_id']];

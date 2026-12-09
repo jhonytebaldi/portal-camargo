@@ -11,6 +11,7 @@ require_once __DIR__ . '/lib/AoCache.php';
 require_once __DIR__ . '/lib/AoExec.php';
 require_once __DIR__ . '/lib/AoDesconto.php';
 require_once __DIR__ . '/lib/AoHistorico.php';
+require_once __DIR__ . '/lib/AoAcordos.php';
 
 function ao_json(array $d, int $code = 200): void
 {

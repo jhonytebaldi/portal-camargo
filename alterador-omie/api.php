@@ -10,7 +10,7 @@ require_login();
 ao_instalar_se_preciso();   // admin: cria tabelas e registra a ferramenta antes da checagem de acesso (1ª visita)
 // ações da ferramenta "Descontos de Corretores" (/descontos/): liberadas para quem tem essa ferramenta OU o Alterador;
 // todas as outras exigem o Alterador (quem só lança desconto não altera títulos em massa)
-const AO_ACOES_DESCONTO = ['forn', 'desc_opcoes', 'desc_lista', 'desc_executar', 'desc_desfazer', 'fila', 'fila_conferir', 'fila_erro', 'fila_disparar', 'hist_lista', 'hist_sync', 'hist_corrigir'];
+const AO_ACOES_DESCONTO = ['forn', 'desc_opcoes', 'desc_lista', 'desc_executar', 'desc_desfazer', 'fila', 'fila_conferir', 'fila_erro', 'fila_disparar', 'hist_lista', 'hist_sync', 'hist_corrigir', 'hist_vincular', 'acordos_lista', 'acordos_agenda', 'acordo_salvar', 'acordo_excluir', 'acordo_termo', 'acordo_termo_ver'];
 $aPedida = (string)($_GET['a'] ?? $_POST['a'] ?? '');
 if ($aPedida === '' && isset($_POST['dados'])) $aPedida = (string)((json_decode((string)$_POST['dados'], true) ?: [])['a'] ?? '');
 if (in_array($aPedida, AO_ACOES_DESCONTO, true) && user_has_tool('descontos-omie')) $u = require_login();
@@ -74,13 +74,45 @@ try {
         $ctx = AoCache::nomes(AoCache::contexto($emp));
         $lim = fn($t) => ['id' => (string)$t['id'], 'doc' => $t['doc'], 'nf' => $t['nf'], 'parc' => $t['parc'], 'venc' => $t['venc'], 'prev' => $t['prev'], 'valor' => $t['valor'],
             'status' => $t['status'], 'obs' => $t['obs'], 'cc' => $ctx['cc'][(string)$t['cc']] ?? (string)$t['cc'], 'cat' => $t['cat'], 'ci' => $t['ci']];
-        ao_json(['P' => array_map($lim, $o['P']), 'R' => array_map($lim, $o['R']), 'ad' => $ad, 'erro_ad' => $erroAd,
+        // acordos da pessoa (PF/PJ) com a sugestão para este relatório (base = valor bruto das contas a pagar da data)
+        $acordos = [];
+        try {
+            $ref = preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $data, $mm) ? "$mm[3]-$mm[2]-$mm[1]" : date('Y-m-d');
+            AoAcordos::autoVincular($emp);
+            $k = AoAcordos::chaveDe($emp, (string)$forn);
+            $acordos = array_values(array_filter(AoAcordos::lista($ref, $emp), fn($x) => $x['chave'] === $k && $x['ativo']));
+            $base = $data !== '' ? array_sum(array_map(fn($t) => (float)$t['valor'], $o['P'])) : 0;
+            $sug = AoAcordos::sugerir($acordos, $ref, round($base, 2));
+            // conta a receber de cada acordo: parcela fixa → a mais antiga em aberto com esse valor; % → a de maior valor (a dívida consolidada)
+            $rs = $o['R']; usort($rs, fn($x, $y) => strcmp(implode('', array_reverse(explode('/', (string)$x['venc']))), implode('', array_reverse(explode('/', (string)$y['venc'])))));
+            foreach ($acordos as &$ac) {
+                $s = $sug[$ac['id']] ?? ['valor' => 0, 'motivo' => '']; $ac['sugestao'] = $s['valor']; $ac['motivo'] = $s['motivo']; $ac['obs_sug'] = $s['valor'] > 0 ? AoAcordos::obs($ac, $s['valor']) : '';
+                $r = null;
+                if ($ac['regra'] === 'fixo') foreach ($rs as $x) if (abs((float)$x['valor'] - (float)$ac['valor']) < 0.01) { $r = $x; break; }
+                if (!$r && $rs) { $m = $rs; usort($m, fn($x, $y) => (float)$y['valor'] <=> (float)$x['valor']); $r = $m[0]; }
+                $ac['r_sug'] = $r ? (string)$r['id'] : '';
+                unset($ac['lanc']);
+            }
+            unset($ac);
+        } catch (Throwable $e) { $acordos = []; }
+        ao_json(['acordos' => $acordos, 'P' => array_map($lim, $o['P']), 'R' => array_map($lim, $o['R']), 'ad' => $ad, 'erro_ad' => $erroAd,
             'sugestao' => $ult ? ['valor' => (float)$ult['valor'], 'r_id' => (string)$ult['r_id'], 'obs_desc' => (string)$ult['obs_desc']] : null,
             'cache' => ['P' => AoCache::estado($emp, 'P'), 'R' => AoCache::estado($emp, 'R')]]);
     }
     if ($a === 'hist_lista') {   // histórico de descontos lido do Omie (todas as empresas)
         $ok = fn($d) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d) ? (string)$d : null;
-        ao_json(['itens' => AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null)), 'adiantados' => AoHistorico::adiantados(), 'sync' => AoHistorico::estado(), 'empresas' => array_keys(ao_empresas())]);
+        $itens = AoHistorico::lista($ok($_GET['de'] ?? null), $ok($_GET['ate'] ?? null));
+        // acordos: a que acordo cada baixa está ligada, e quais acordos a pessoa tem (para vincular na linha)
+        AoAcordos::tabela($pdo); $lig = [];
+        foreach ($pdo->query('SELECT empresa, baixa_id, acordo_id, valor, origem FROM ao_acordo_lanc WHERE baixa_id IS NOT NULL')->fetchAll() as $l) $lig[$l['empresa'] . ':' . $l['baixa_id']] = $l;
+        $acs = []; foreach ($pdo->query('SELECT id, empresa, chave, titulo FROM ao_acordos')->fetchAll() as $x) $acs[$x['empresa'] . ':' . $x['chave']][] = ['id' => (int)$x['id'], 'titulo' => $x['titulo']];
+        foreach ($itens as &$it) {
+            $k = AoAcordos::chaveDe($it['emp'], $it['forn_id']); $l = $lig[$it['emp'] . ':' . $it['baixa_id']] ?? null;
+            $it['acordos'] = $acs[$it['emp'] . ':' . $k] ?? [];
+            $it['acordo'] = $l ? ['id' => (int)$l['acordo_id'], 'valor' => (float)$l['valor'], 'origem' => $l['origem']] : null;
+        }
+        unset($it);
+        ao_json(['itens' => $itens, 'adiantados' => AoHistorico::adiantados(), 'sync' => AoHistorico::estado(), 'empresas' => array_keys(ao_empresas())]);
     }
     if ($a === 'hist_sync') {    // relê do Omie as baixas de desconto de UMA empresa (lock: uma leitura por vez)
         if (!$post) ao_json(['erro' => 'use POST'], 405);
@@ -88,7 +120,7 @@ try {
         $lk = fopen(AoCache::dir() . '/desc-hist.lock', 'c');
         if (!$lk || !flock($lk, LOCK_EX | LOCK_NB)) ao_json(['erro' => 'já tem uma atualização do histórico rodando — tente em 1 minuto'], 409);
         @set_time_limit(170);
-        try { $r = AoHistorico::sincronizar($emp); } finally { flock($lk, LOCK_UN); fclose($lk); }
+        try { $r = AoHistorico::sincronizar($emp); $r['vinculadas'] = AoAcordos::autoVincular($emp); } finally { flock($lk, LOCK_UN); fclose($lk); }
         ao_json($r);
     }
     if ($a === 'hist_corrigir') {
@@ -97,6 +129,38 @@ try {
         AoHistorico::corrigir((int)($in['id'] ?? 0), (string)($in['classe'] ?? ''), $jr !== '' ? (float)str_replace(',', '.', str_replace('.', '', $jr)) : null);
         ao_json(['ok' => true]);
     }
+    if ($a === 'hist_vincular') {
+        if (!$post) ao_json(['erro' => 'use POST'], 405);
+        $v = trim((string)($in['valor'] ?? ''));
+        AoAcordos::vincular((int)($in['id'] ?? 0), (int)($in['acordo'] ?? 0), $v !== '' ? (float)str_replace(',', '.', str_replace('.', '', $v)) : null);
+        ao_json(['ok' => true]);
+    }
+    if ($a === 'acordos_lista') {
+        $ref = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['ref'] ?? '')) ? (string)$_GET['ref'] : null;
+        ao_json(['acordos' => AoAcordos::lista($ref)]);
+    }
+    if ($a === 'acordos_agenda') {   // quem tem acordo e relatório na data, com a sugestão de cada acordo
+        $emp = ao_empresa((string)($_GET['emp'] ?? ''));
+        $ref = (string)($_GET['data'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $ref)) ao_json(['erro' => 'data inválida'], 400);
+        try { AoAcordos::autoVincular($emp); } catch (Throwable $e) {}
+        ao_json(['itens' => AoAcordos::agenda($emp, $ref)]);
+    }
+    if ($a === 'acordo_salvar') {
+        if (!$post) ao_json(['erro' => 'use POST'], 405);
+        $id = AoAcordos::salvar((array)($in['acordo'] ?? []));
+        if (!empty($_FILES['termo']['name'])) AoAcordos::salvarTermo($id, $_FILES['termo']);
+        ao_json(['id' => $id]);
+    }
+    if ($a === 'acordo_excluir') {
+        if (!$post) ao_json(['erro' => 'use POST'], 405);
+        AoAcordos::excluir((int)($in['id'] ?? 0)); ao_json(['ok' => true]);
+    }
+    if ($a === 'acordo_termo') {
+        if (!$post || empty($_FILES['termo']['name'])) ao_json(['erro' => 'envie o arquivo'], 400);
+        AoAcordos::salvarTermo((int)($in['id'] ?? 0), $_FILES['termo']); ao_json(['ok' => true]);
+    }
+    if ($a === 'acordo_termo_ver') AoAcordos::baixarTermo((int)($_GET['id'] ?? 0));
     if ($a === 'desc_lista') {
         $rs = $pdo->query("SELECT d.*, us.nome AS por FROM ao_descontos d LEFT JOIN users us ON us.id = d.criado_por ORDER BY d.id DESC LIMIT 60")->fetchAll();
         $fila = $pdo->query("SELECT * FROM ao_fila_pix WHERE status = 'pendente' OR feito_em > NOW() - INTERVAL 3 DAY OR criado_em > NOW() - INTERVAL 3 DAY ORDER BY id DESC LIMIT 100")->fetchAll();
@@ -258,6 +322,8 @@ try {
         if ($obsRec === '') $obsRec = 'Descontado no relatório {doc}.';
         @set_time_limit(120);
         $r = AoDesconto::executar($pdo, $u, $emp, (int)$in['forn'], (string)($in['forn_nome'] ?? ''), (string)($in['data'] ?? ''), $itens, (int)$in['r_id'], $obsDesc, $obsRec);
+        $partes = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['acordos'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
+        if ($partes && !empty($r['id']) && ($r['ok'] ?? false)) { try { AoAcordos::registrarDesconto((int)$r['id'], $emp, $partes); } catch (Throwable $e) {} }
         // o cache local passa a mostrar as baixas
         foreach ($itens as [$pid]) { try { AoCache::lembrar($emp, ['tipo' => 'P'] + array_diff_key(AoDesconto::ler($emp, 'P', $pid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
         try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$in['r_id']), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {}

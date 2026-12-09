@@ -22,7 +22,7 @@
   function proximaQuinta() { const d = new Date(); d.setDate(d.getDate() + ((4 - d.getDay() + 7) % 7)); return d.toISOString().slice(0, 10); }
   const br = iso => iso ? iso.split('-').reverse().join('/') : '';
 
-  const D = {forn: '', fornNome: '', data: proximaQuinta(), op: null, sel: {}, rid: '', valor: '', obsDesc: 'Referente a renegociação de dívida.', obsRec: 'Descontado no relatório {doc}.', carregado: false};
+  const D = {forn: '', fornNome: '', data: proximaQuinta(), op: null, sel: {}, rid: '', acs: {}, valor: '', obsDesc: 'Referente a renegociação de dívida.', obsRec: 'Descontado no relatório {doc}.', carregado: false};
   const emp = () => $('#ao-emp').value;
 
   function tela() {
@@ -36,8 +36,10 @@
           <label>Escolhido<select id="dd-forn" style="min-width:320px">${D.forn ? `<option value="${esc(D.forn)}" selected>${esc(D.fornNome)}</option>` : '<option value="">nenhum</option>'}</select></label>
           <button type="button" class="btn" id="dd-buscar">Buscar contas</button>
         </div></div>
+        ${PAGINA ? '<div id="dd-agenda"></div>' : ''}
         <div id="dd-op"></div>
       ${fecha()}
+      ${PAGINA ? abre('dd-acordos') + fecha() : ''}
       ${PAGINA ? abre('dd-hist', true) + fecha() : ''}
       ${abre('dd-fila', !PAGINA)}${fecha()}
       ${abre('dd-lista')}${fecha()}`;
@@ -54,11 +56,11 @@
       }, 300);
     });
     $('#dd-forn').addEventListener('change', e => { D.forn = e.target.value; D.fornNome = e.target.value ? e.target.selectedOptions[0].textContent.replace(/ — [\d./-]+$/, '') : ''; if (D.forn) buscar(); });
-    $('#dd-data').addEventListener('change', e => { D.data = e.target.value; if (D.forn) buscar(); });
+    $('#dd-data').addEventListener('change', e => { D.data = e.target.value; agenda(); if (D.forn) buscar(); });
     $('#dd-buscar').onclick = buscar;
     if (D.op) renderOp();
     lista();
-    if (PAGINA) hist(true);
+    if (PAGINA) { hist(true); agenda(); acordos(); }
   }
   function msg(t, tipo) { const o = $('#dd-op'); if (o) o.insertAdjacentHTML('afterbegin', `<div class="${tipo === 'erro' ? 'erro' : tipo === 'nota' ? 'ao-nota' : 'ok-box'}" data-msg>${esc(t)}</div>`); }
 
@@ -67,14 +69,25 @@
     const o = $('#dd-op'); o.innerHTML = '<p><span class="ao-spin"></span>buscando as contas direto no Omie…</p>';
     try {
       D.op = await get({a: 'desc_opcoes', emp: emp(), forn: D.forn, data: br(D.data)});
-      D.sel = {}; D.rid = '';
-      const s = D.op.sugestao;
-      if (s) { D.valor = fmt(s.valor); if (D.op.R.some(r => r.id === s.r_id)) D.rid = s.r_id; if (s.obs_desc) D.obsDesc = s.obs_desc; }
-      else if (D.op.R.length === 1) D.rid = D.op.R[0].id;
+      D.sel = {}; D.rid = ''; D.acs = {};
+      const s = D.op.sugestao, acs = (D.op.acordos || []).filter(a => a.sugestao > 0);
+      if (s && D.op.R.some(r => r.id === s.r_id)) D.rid = s.r_id; else if (D.op.R.length === 1) D.rid = D.op.R[0].id;
+      // o combinado no acordo vem primeiro — um acordo por lançamento (cada um recebe na sua conta a receber)
+      if (acs.length) { D.acs[acs[0].id] = fmt(acs[0].sugestao); if (acs[0].r_sug && D.op.R.some(r => r.id === acs[0].r_sug)) D.rid = acs[0].r_sug; somaAcordos(); }
+      else if (s) { D.valor = fmt(s.valor); if (s.obs_desc) D.obsDesc = s.obs_desc; }
       if (D.valor) distribuir();
       renderOp();
     } catch (err) { o.innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
   }
+
+  // valor e observação do desconto a partir dos acordos marcados
+  function somaAcordos() {
+    const acs = (D.op && D.op.acordos) || [], ids = Object.keys(D.acs);
+    if (!ids.length) return;
+    D.valor = fmt(ids.reduce((t, id) => t + num(D.acs[id]), 0));
+    D.obsDesc = ids.map(id => { const a = acs.find(x => String(x.id) === id); return a ? (num(D.acs[id]) === a.sugestao && a.obs_sug ? a.obs_sug : `Desconto referente ao acordo (${a.titulo}) — R$ ${D.acs[id]}.`) : ''; }).filter(Boolean).join(' | ');
+  }
+  const regraTxt = a => (a.regra === 'pct' ? `${String(a.pct).replace('.', ',')}% do relatório${a.teto ? ', até ' + brl(a.teto) : ''}` : `${brl(a.valor)}${a.parcelas ? ' × ' + a.parcelas : ''}${a.valor_ultima ? ' (última ' + brl(a.valor_ultima) + ')' : ''}`) + (a.freq === 'mes' ? ', 1 por mês' : ', 1 por semana');
 
   // Sugere de onde descontar: um título que cubra o valor inteiro (o menor que cubra); se nenhum cobrir, enche do maior para o menor.
   function distribuir() {
@@ -92,6 +105,13 @@
     const r = op.R.find(x => x.id === D.rid);
     let h = '';
     if (op.erro_ad) h += `<div class="erro">${esc(op.erro_ad)}</div>`;
+    if ((op.acordos || []).length) {
+      h += `<div class="dc-acbox"><h3 style="margin:0 0 6px">O que foi combinado com ${esc(dec(D.fornNome))}</h3><table class="ao-ptbl"><thead><tr><th></th><th>Acordo</th><th>Regra</th><th>Pago</th><th>Falta</th><th>Neste relatório</th></tr></thead><tbody>${op.acordos.map(a => `
+        <tr><td><input type="checkbox" data-ac="${a.id}"${D.acs[a.id] !== undefined ? ' checked' : ''} title="um acordo por lançamento"></td><td><b>${esc(a.titulo)}</b>${a.termo ? ` <a href="${API}?a=acordo_termo_ver&id=${a.id}" target="_blank" rel="noopener" class="cf-dica">termo</a>` : ''}</td>
+        <td>${esc(regraTxt(a))}</td><td class="n">${brl(a.pago)}${a.regra === 'fixo' && a.parcelas ? `<div class="cf-dica" style="margin:0">${a.parcelas_feitas} de ${a.parcelas} parcelas</div>` : ''}</td><td class="n">${brl(a.saldo)}</td>
+        <td>${a.sugestao > 0 || D.acs[a.id] !== undefined ? `<input data-acv="${a.id}" value="${esc(D.acs[a.id] ?? fmt(a.sugestao))}" style="width:100px"${D.acs[a.id] === undefined ? ' disabled' : ''}>` : ''}${a.motivo ? `<div class="cf-dica" style="margin:2px 0 0">${esc(a.motivo)}</div>` : ''}${a.ultimo ? `<div class="cf-dica" style="margin:2px 0 0">último: ${brl(a.ultimo.valor)} em ${esc(br(a.ultimo.data))}</div>` : ''}</td></tr>`).join('')}</tbody></table>
+        ${(() => { const out = op.acordos.filter(a => a.sugestao > 0 && D.acs[a.id] === undefined); return out.length ? `<p class="cf-dica" style="margin:6px 0 0">Depois deste, lance também: ${out.map(a => `<b>${esc(a.titulo)}</b> (${brl(a.sugestao)})`).join(', ')} — um acordo por lançamento, cada um recebe na sua conta a receber.</p>` : ''; })()}</div>`;
+    }
     h += `<div class="ao-op"><div class="lin">
         <label>Valor do desconto<input id="dd-valor" value="${esc(D.valor)}" placeholder="0,00" style="width:130px"></label>
         <button type="button" class="ao-link" id="dd-dist">sugerir de onde descontar</button>
@@ -124,6 +144,12 @@
     $('#dd-obsd').oninput = e => { D.obsDesc = e.target.value; };
     $('#dd-obsr').oninput = e => { D.obsRec = e.target.value; };
     const t = $('#dd-todas'); if (t) t.onclick = () => { D.data = ''; $('#dd-data').value = ''; buscar(); };
+    $$('[data-ac]', o).forEach(c => c.onchange = () => {
+      const a = op.acordos.find(x => String(x.id) === c.dataset.ac);
+      D.acs = {}; if (c.checked) { D.acs[a.id] = fmt(a.sugestao || 0); if (a.r_sug && op.R.some(r => r.id === a.r_sug)) D.rid = a.r_sug; }
+      somaAcordos(); if (!Object.keys(D.acs).length) D.valor = ''; distribuir(); renderOp();
+    });
+    $$('[data-acv]', o).forEach(i => i.onchange = () => { D.acs[i.dataset.acv] = i.value; somaAcordos(); distribuir(); renderOp(); });
     const x = $('#dd-exec'); if (x) x.onclick = executar;
   }
 
@@ -132,9 +158,9 @@
     if (!confirm(`Lançar no Omie: desconto de ${brl(num(D.valor))} para ${dec(D.fornNome)} e o recebimento do mesmo valor na conta a receber?`)) return;
     b.disabled = true; b.textContent = 'executando… (até ~20 s)';
     try {
-      const r = await post({a: 'desc_executar', emp: emp(), forn: D.forn, forn_nome: dec(D.fornNome), data: br(D.data), itens: Object.entries(D.sel).map(([id, v]) => [id, num(v)]), r_id: D.rid, obs_desc: D.obsDesc, obs_rec: D.obsRec});
-      D.op = null; D.sel = {}; D.valor = '';
-      if (PAGINA) hist(false);
+      const r = await post({a: 'desc_executar', emp: emp(), forn: D.forn, forn_nome: dec(D.fornNome), data: br(D.data), itens: Object.entries(D.sel).map(([id, v]) => [id, num(v)]), r_id: D.rid, obs_desc: D.obsDesc, obs_rec: D.obsRec, acordos: Object.entries(D.acs).map(([id, v]) => [id, num(v)])});
+      D.op = null; D.sel = {}; D.valor = ''; D.acs = {};
+      if (PAGINA) { hist(false); agenda(); acordos(); }
       $('#dd-op').innerHTML = r.ok ? '<div class="ok-box">Desconto lançado. Veja o resultado e a fila do Pix abaixo.</div>' : `<div class="erro">Não concluiu: ${esc(r.msg)} — veja abaixo o que foi feito.</div>`;
       lista();
     } catch (err) { b.disabled = false; b.textContent = 'Executar desconto no Omie'; alert(err.message); }
@@ -166,6 +192,118 @@
         b.disabled = true; try { const r = await post({a: 'desc_desfazer', id: b.dataset.desf}); alert(r.msg); } catch (err) { alert(err.message); } lista();
       });
     } catch (err) { $('#dd-lista').innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
+  }
+
+  /* ---------------- acordos (termos de autorização de descontos) — só na página própria ---------------- */
+  const AC = {lista: [], edit: null, aberto: {}};
+  // agenda: quem tem acordo e relatório na data escolhida, e quanto o acordo pede
+  async function agenda() {
+    const el = document.getElementById('dd-agenda'); if (!el) return;
+    if (!D.data) { el.innerHTML = ''; return; }
+    el.innerHTML = `<p class="cf-dica"><span class="ao-spin"></span>conferindo os acordos com relatório em ${esc(br(D.data))}…</p>`;
+    try {
+      const j = await get({a: 'acordos_agenda', emp: emp(), data: D.data});
+      if (!j.itens.length) { el.innerHTML = ''; return; }
+      const pend = j.itens.filter(x => x.total > 0), sem = j.itens.filter(x => !(x.total > 0));
+      el.innerHTML = `<div class="dc-agenda"><h3 style="margin:0 0 6px">Acordos a descontar no relatório de ${esc(br(D.data))}</h3>
+        ${pend.length ? `<table class="ao-ptbl"><thead><tr><th>Corretor</th><th>Relatório</th><th>Combinado</th><th>Sugestão</th><th></th></tr></thead><tbody>${pend.map(x => `
+          <tr><td><b>${esc(dec(x.corretor))}</b></td><td class="n">${brl(x.base)}</td>
+          <td>${x.acordos.map(a => `<div>${esc(a.titulo)}: ${a.sugestao > 0 ? '<b>' + brl(a.sugestao) + '</b>' : `<span class="cf-dica">${esc(a.motivo || '—')}</span>`}</div>`).join('')}</td>
+          <td class="n"><b>${brl(x.total)}</b></td><td>${x.forn ? `<button type="button" class="btn" data-ag="${esc(x.forn)}" data-agn="${esc(x.forn_nome)}">Lançar</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+          : '<p class="cf-dica" style="margin:0">Nenhum acordo pendente para este relatório.</p>'}
+        ${sem.length ? `<p class="cf-dica" style="margin:8px 0 0">Sem desconto a fazer: ${sem.map(x => esc(dec(x.corretor)) + ' (' + esc(x.base > 0 ? x.acordos.map(a => a.motivo).filter(Boolean)[0] || 'nada pendente' : 'sem relatório nesta data') + ')').join(' · ')}</p>` : ''}</div>`;
+      $$('[data-ag]', el).forEach(b => b.onclick = () => {
+        D.forn = b.dataset.ag; D.fornNome = b.dataset.agn;
+        $('#dd-forn').innerHTML = `<option value="${esc(D.forn)}" selected>${esc(D.fornNome)}</option>`;
+        buscar(); document.getElementById('dd-op').scrollIntoView({behavior: 'smooth', block: 'start'});
+      });
+    } catch (err) { el.innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
+  }
+
+  async function acordos() {
+    const el = document.getElementById('dd-acordos'); if (!el) return;
+    try { AC.lista = (await get({a: 'acordos_lista'})).acordos; } catch (err) { el.innerHTML = `<div class="erro">${esc(err.message)}</div>`; return; }
+    renderAcordos();
+  }
+  function renderAcordos() {
+    const el = document.getElementById('dd-acordos'); if (!el) return;
+    const grupos = {}; AC.lista.forEach(a => { (grupos[a.chave] = grupos[a.chave] || []).push(a); });
+    const ks = Object.keys(grupos).sort((x, y) => grupos[x][0].corretor.localeCompare(grupos[y][0].corretor));
+    const barra = a => { const p = a.saldo_total ? Math.min(100, a.pago / a.saldo_total * 100) : 0; return `<div class="dc-bar"><span style="width:${p.toFixed(1)}%"></span></div>`; };
+    el.innerHTML = `<div class="ao-alt-top"><div><h2>Acordos</h2><p class="kick" style="margin:0">O que foi combinado com cada corretor. O desconto do relatório já vem sugerido no "Novo desconto".</p></div>
+        <div><button type="button" class="btn" id="ac-novo">Novo acordo</button></div></div>
+      <div id="ac-form"></div>
+      ${ks.length ? ks.map(k => { const g = grupos[k]; return `<div class="dc-acord">
+        <div class="dc-acord-h"><b>${esc(dec(g[0].corretor))}</b><span class="cf-dica">${g.length} acordo${g.length === 1 ? '' : 's'} · falta ${brl(g.reduce((t, a) => t + (a.ativo ? a.saldo : 0), 0))}</span></div>
+        ${g.map(a => `<div class="dc-ac${a.ativo ? '' : ' ign'}">
+          <div class="dc-ac-t"><b>${esc(a.titulo)}</b>${a.ativo ? '' : ' <span class="st">encerrado</span>'}<div class="cf-dica" style="margin:0">${esc(regraTxt(a))} · desde ${esc(br(a.inicio))}${a.exclusivo_com ? ' · não no mesmo relatório que "' + esc((AC.lista.find(x => x.id === a.exclusivo_com) || {}).titulo || '') + '"' : ''}</div></div>
+          <div class="dc-ac-n">${barra(a)}<div class="cf-dica" style="margin:2px 0 0">pago ${brl(a.pago)} de ${brl(a.saldo_total)} · <b>falta ${brl(a.saldo)}</b>${a.regra === 'fixo' && a.parcelas ? ' · ' + a.parcelas_feitas + '/' + a.parcelas + ' parcelas' : ''}${a.ultimo ? ' · último ' + brl(a.ultimo.valor) + ' em ' + esc(br(a.ultimo.data)) : ''}</div></div>
+          <div class="dc-ac-b">${a.termo ? `<a href="${API}?a=acordo_termo_ver&id=${a.id}" target="_blank" rel="noopener" class="ao-link">termo</a>` : '<span class="cf-dica">sem termo</span>'}
+            <button type="button" class="ao-link" data-acver="${a.id}">${AC.aberto[a.id] ? 'ocultar' : 'descontos'}</button><button type="button" class="ao-link" data-aced="${a.id}">editar</button></div>
+          ${AC.aberto[a.id] ? `<div class="dc-ac-l">${a.pago_inicial ? `<div class="cf-dica">até ${esc(br(a.data_base))}: ${brl(a.pago_inicial)} (já descontado antes do cadastro)</div>` : ''}${a.lanc.length ? a.lanc.map(l => `<div class="cf-dica">${esc(br(l.data))} · <b>${brl(l.valor)}</b>${l.doc ? ' · ' + esc(l.doc) : ''}${l.obs ? ' · ' + esc(dec(l.obs)).slice(0, 120) : ''}</div>`).join('') : (a.pago_inicial ? '' : '<div class="cf-dica">nenhum desconto ainda</div>')}${a.notas ? `<div class="cf-dica" style="margin-top:6px"><b>Notas:</b> ${esc(a.notas)}</div>` : ''}</div>` : ''}
+        </div>`).join('')}</div>`; }).join('') : '<p class="cf-dica">Nenhum acordo cadastrado.</p>'}`;
+    $('#ac-novo').onclick = () => formAcordo(null);
+    $$('[data-aced]', el).forEach(b => b.onclick = () => formAcordo(AC.lista.find(a => a.id === +b.dataset.aced)));
+    $$('[data-acver]', el).forEach(b => b.onclick = () => { AC.aberto[b.dataset.acver] = !AC.aberto[b.dataset.acver]; renderAcordos(); });
+  }
+  function formAcordo(a) {
+    const f = document.getElementById('ac-form'), hoje = hojeIso();
+    a = a || {regra: 'fixo', freq: 'semana', inicio: hoje, data_base: hoje, pago_inicial: 0, ativo: true};
+    const irmaos = a.chave ? AC.lista.filter(x => x.chave === a.chave && x.id !== a.id) : [];
+    const v = x => x === null || x === undefined ? '' : (typeof x === 'number' ? fmt(x) : x);
+    f.innerHTML = `<div class="dc-acform"><h3 style="margin-top:0">${a.id ? 'Editar acordo' : 'Novo acordo'}</h3>
+      <div class="ao-op"><div class="lin">
+        ${a.id ? `<label>Corretor<input value="${esc(dec(a.corretor))}" disabled style="min-width:280px"></label>` : `<label>Corretor (nome ou CPF/CNPJ)<input id="af-busca" placeholder="digite 2+ letras" style="min-width:220px"></label><label>Escolhido<select id="af-forn" style="min-width:300px"><option value="">nenhum</option></select></label>`}
+        <label style="flex:1;min-width:220px">O que está sendo pago<input id="af-titulo" value="${esc(a.titulo || '')}" placeholder="ex.: Adiantamentos de campanha"></label>
+      </div><div class="lin">
+        <label>Regra<select id="af-regra"><option value="fixo"${a.regra === 'fixo' ? ' selected' : ''}>Valor fixo</option><option value="pct"${a.regra === 'pct' ? ' selected' : ''}>% do relatório</option></select></label>
+        <label class="af-fixo">Valor de cada desconto<input id="af-valor" value="${esc(v(a.valor))}" style="width:120px"></label>
+        <label class="af-fixo">Nº de parcelas<input id="af-parc" type="number" min="1" value="${esc(a.parcelas ?? '')}" style="width:90px"></label>
+        <label class="af-fixo">Última parcela (se diferente)<input id="af-ult" value="${esc(v(a.valor_ultima))}" style="width:120px"></label>
+        <label class="af-pct">%<input id="af-pct" value="${esc(v(a.pct))}" style="width:70px"></label>
+        <label class="af-pct">Teto por relatório<input id="af-teto" value="${esc(v(a.teto))}" style="width:120px"></label>
+        <label>Frequência<select id="af-freq"><option value="semana"${a.freq === 'semana' ? ' selected' : ''}>1 por semana</option><option value="mes"${a.freq === 'mes' ? ' selected' : ''}>1 por mês</option></select></label>
+      </div><div class="lin">
+        <label>Valor total do acordo<input id="af-total" value="${esc(v(a.saldo_total))}" style="width:130px"></label>
+        <label>Início<input id="af-inicio" type="date" value="${esc(a.inicio || hoje)}"></label>
+        <label>Já descontado antes do cadastro<input id="af-pago" value="${esc(v(a.pago_inicial))}" style="width:120px"></label>
+        <label>…até a data<input id="af-base" type="date" value="${esc(a.data_base || hoje)}"></label>
+        ${irmaos.length ? `<label>Não no mesmo relatório que<select id="af-excl"><option value="">—</option>${irmaos.map(x => `<option value="${x.id}"${a.exclusivo_com === x.id ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</select></label>` : ''}
+        <label><span>Situação</span><select id="af-ativo"><option value="1"${a.ativo ? ' selected' : ''}>Ativo</option><option value="0"${a.ativo ? '' : ' selected'}>Encerrado</option></select></label>
+      </div><div class="lin">
+        <label style="flex:1"><span>Observação da baixa — <code>{pago}</code> <code>{total}</code> <code>{parcela}</code> <code>{saldo}</code> <code>{valor}</code> viram os valores</span><input id="af-obs" value="${esc(a.obs_modelo || '')}" placeholder="Desconto referente ao acordo ({titulo}) — completando {pago} de {total}." style="width:100%"></label>
+      </div><div class="lin">
+        <label style="flex:1">Notas<input id="af-notas" value="${esc(a.notas || '')}" style="width:100%"></label>
+        <label>Termo assinado (PDF/Word/imagem)<input id="af-termo" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"></label>
+      </div></div>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button type="button" class="btn" id="af-salvar">Salvar acordo</button><button type="button" class="ao-link" id="af-cancelar">cancelar</button>
+        ${a.id ? '<span style="flex:1"></span><button type="button" class="ao-link" id="af-excluir" style="color:#a1262a">excluir acordo</button>' : ''}</div></div>`;
+    const regra = () => { const p = $('#af-regra').value === 'pct'; $$('.af-fixo', f).forEach(x => x.style.display = p ? 'none' : ''); $$('.af-pct', f).forEach(x => x.style.display = p ? '' : 'none'); };
+    $('#af-regra').onchange = regra; regra();
+    let forn = '', fornNome = '';
+    if (!a.id) {
+      let t; $('#af-busca').oninput = e => { clearTimeout(t); const q = e.target.value.trim(); if (q.length < 2) return; t = setTimeout(async () => {
+        try { const j = await get({a: 'forn', emp: emp(), q}); $('#af-forn').innerHTML = `<option value="">${j.itens.length ? 'escolha…' : 'nada encontrado'}</option>` + j.itens.map(x => `<option value="${esc(x.id)}">${esc(dec(x.nome) + (x.doc ? ' — ' + x.doc : ''))}</option>`).join(''); } catch (err) { alert(err.message); }
+      }, 300); };
+      $('#af-forn').onchange = e => { forn = e.target.value; fornNome = forn ? e.target.selectedOptions[0].textContent.replace(/ — [\d./-]+$/, '') : ''; };
+    }
+    $('#af-cancelar').onclick = () => { f.innerHTML = ''; };
+    const ex = $('#af-excluir'); if (ex) ex.onclick = async () => { if (!confirm(`Excluir o acordo "${a.titulo}" de ${dec(a.corretor)}? Os descontos no Omie não mudam.`)) return; try { await post({a: 'acordo_excluir', id: a.id}); f.innerHTML = ''; acordos(); agenda(); } catch (err) { alert(err.message); } };
+    $('#af-salvar').onclick = async () => {
+      const g = id => { const x = document.getElementById(id); return x ? x.value : ''; };
+      const dados = {id: a.id || 0, empresa: a.empresa || emp(), chave: a.chave || '', forn, corretor: a.corretor || dec(fornNome), titulo: g('af-titulo'), regra: g('af-regra'), valor: g('af-valor'), parcelas: g('af-parc'), valor_ultima: g('af-ult'),
+        pct: g('af-pct'), teto: g('af-teto'), freq: g('af-freq'), saldo_total: g('af-total'), inicio: g('af-inicio'), pago_inicial: g('af-pago'), data_base: g('af-base'), exclusivo_com: g('af-excl'),
+        ativo: g('af-ativo') === '1', obs_modelo: g('af-obs'), notas: g('af-notas')};
+      const fd = new FormData(); fd.append('csrf', CSRF); fd.append('dados', JSON.stringify({a: 'acordo_salvar', acordo: dados}));
+      const arq = $('#af-termo').files[0]; if (arq) fd.append('termo', arq);
+      const b = $('#af-salvar'); b.disabled = true;
+      try {
+        const r = await fetch(API, {method: 'POST', body: fd, credentials: 'same-origin'}); const j = await r.json().catch(() => ({erro: 'resposta inválida (HTTP ' + r.status + ')'}));
+        if (j.erro) throw new Error(j.erro);
+        f.innerHTML = ''; acordos(); agenda();
+      } catch (err) { b.disabled = false; alert(err.message); }
+    };
+    f.scrollIntoView({behavior: 'smooth', block: 'start'});
   }
 
   /* ---------------- histórico de descontos lido do Omie (só na página própria) ---------------- */
@@ -215,11 +353,12 @@
         <label style="flex:1;min-width:220px">Corretor, documento ou observação<input id="dh-q" value="${esc(H.f.q)}" placeholder="buscar…"></label>
       </div></div>
       <div class="ao-res"><span>${L.length - nIgn} desconto${L.length - nIgn === 1 ? '' : 's'}${nIgn ? ` <span class="cf-dica">(+${nIgn} desconsiderado${nIgn === 1 ? '' : 's'})</span>` : ''}</span><span>Dívida: <b>${brl(td)}</b></span><span>Juros de adiantamento: <b>${brl(tj)}</b></span><span>Total: <b>${brl(td + tj)}</b></span></div>
-      ${L.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
+      ${L.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Acordo</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
         <tr${x.classe === 'ignorar' ? ' class="ign"' : ''}><td>${esc(x.data)}${H.emps.length > 1 ? `<div class="cf-dica">${esc(x.empresa)}</div>` : ''}</td><td>${esc(dec(x.forn))}${x.ferramenta ? ' <span class="st">pela ferramenta</span>' : ''}</td><td>${esc(x.doc)}</td><td>${esc(x.nf)}</td>
         <td class="n">${x.valor_titulo ? brl(x.valor_titulo) : ''}</td><td class="n"><b>${brl(x.desconto)}</b></td>
         <td><select data-hc="${x.id}" title="${x.manual ? 'corrigido à mão (automático: ' + esc(TIPOS[x.auto]) + ')' : 'automático'}">${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}"${x.classe === v ? ' selected' : ''}>${t}${x.manual && x.classe === v ? ' ✎' : ''}</option>`).join('')}${x.manual ? '<option value="">↺ voltar ao automático</option>' : ''}</select></td>
         <td class="n">${x.juros ? brl(x.juros) : ''}${x.classe === 'misto' && !(x.juros > 0) ? '<span class="is aviso">a revisar</span>' : ''}</td><td class="n">${x.divida ? brl(x.divida) : ''}</td>
+        <td>${x.acordos && x.acordos.length && (x.divida > 0 || x.acordo) ? `<select data-hv="${x.id}" title="${x.acordo ? (x.acordo.origem === 'auto' ? 'vinculado automaticamente' : x.acordo.origem === 'ferramenta' ? 'lançado pela ferramenta' : 'vinculado à mão') + ' · ' + brl(x.acordo.valor) : 'não conta em nenhum acordo'}"><option value="0">—</option>${x.acordos.map(a => `<option value="${a.id}"${x.acordo && x.acordo.id === a.id ? ' selected' : ''}>${esc(a.titulo)}</option>`).join('')}</select>` : ''}</td>
         <td style="max-width:340px;font-size:13px">${esc(dec(x.obs).replace(/\|/g, ' ⏎ ')).slice(0, 220)}</td></tr>`).join('')}</tbody></table></div>
         ${L.length > (H.limite || 200) ? `<p><button type="button" class="ao-link" id="dh-mais">mostrar todos (${L.length})</button></p>` : ''}` : '<p class="cf-dica">Nenhum desconto com esses filtros.</p>'}`;
     const b = document.getElementById('dh-sync'); if (b) b.onclick = () => sincronizar(H.emps);
@@ -227,6 +366,11 @@
     document.getElementById('dh-tipo').onchange = e => { H.f.tipo = e.target.value; renderHist(); };
     const q = document.getElementById('dh-q'); q.oninput = e => { H.f.q = e.target.value; clearTimeout(H.t); H.t = setTimeout(() => { renderHist(); const n = document.getElementById('dh-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
     const m = document.getElementById('dh-mais'); if (m) m.onclick = () => { H.limite = 100000; renderHist(); };
+    $$('[data-hv]', el).forEach(s => s.onchange = async () => {
+      const x = H.itens.find(i => i.id === +s.dataset.hv); let valor = '';
+      if (+s.value && x.divida < x.desconto) valor = fmt(x.divida);
+      try { await post({a: 'hist_vincular', id: x.id, acordo: +s.value, valor}); await hist(false); acordos(); } catch (err) { alert(err.message); renderHist(); }
+    });
     $$('[data-hc]', el).forEach(s => s.onchange = async () => {
       const x = H.itens.find(i => i.id === +s.dataset.hc); let juros = '';
       if (s.value === 'misto') { juros = prompt(`Quanto dos ${brl(x.desconto)} é juros de adiantamento? (o resto conta como dívida)`, x.juros ? fmt(x.juros) : ''); if (juros === null) { renderHist(); return; } }

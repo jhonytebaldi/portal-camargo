@@ -10,6 +10,8 @@
    Histórico (09/12/2026): todos os descontos dados no Omie, lidos das baixas
    do contas a pagar e separados em dívida × juros de adiantamento — regras em
    alterador-omie/lib/AoHistorico.php.
+   Acordos (09/12/2026): termos de desconto por corretor, com sugestão do
+   desconto de cada relatório — alterador-omie/lib/AoAcordos.php.
    Visual: linguagem da Área do Construtor (marinho #2A4797, dourado #F2B705,
    Barlow Condensed + Ubuntu).
    ===================================================================== */

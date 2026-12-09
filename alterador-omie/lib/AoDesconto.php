@@ -200,6 +200,7 @@ final class AoDesconto
         }
         $pdo->prepare("UPDATE ao_fila_pix SET status = 'cancelado', msg = 'desconto desfeito' WHERE desconto_id = ? AND status = 'pendente'")->execute([$did]);
         if (!$erros) { try { AoHistorico::tabela($pdo); $pdo->prepare('DELETE FROM ao_desc_hist WHERE desconto_id = ?')->execute([$did]); } catch (Throwable $e) {} }
+        if (!$erros) { try { AoAcordos::tabela($pdo); $pdo->prepare('DELETE FROM ao_acordo_lanc WHERE desconto_id = ?')->execute([$did]); } catch (Throwable $e) {} }
         $pdo->prepare('UPDATE ao_descontos SET status = ?, msg = ? WHERE id = ?')->execute([$erros ? 'erro' : 'desfeito', $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas (o Nº do documento gerado continua no título)', $did]);
         return $erros ? 'estorno incompleto: ' . implode('; ', $erros) : 'baixas estornadas';
     }
