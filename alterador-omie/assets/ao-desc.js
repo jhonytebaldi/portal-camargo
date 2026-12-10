@@ -171,12 +171,10 @@
     const op = W.op;
     if (W.passo === 1) return `<p class="dc-exp">Comece pelo corretor: digite o nome ou o CPF/CNPJ e escolha na lista. A data é a do relatório (a quinta-feira de pagamento).</p>
       ${W.erro ? `<div class="erro">${esc(W.erro)}</div>` : ''}
-      <div class="ao-op"><div class="lin">
-        <label class="dc-lbl" style="flex:1;min-width:280px">Corretor
+      <div class="ao-op"><div class="lin"><label class="dc-lbl">Relatório de<input type="date" id="wz-d" value="${esc(W.data)}"></label></div></div>
+      <div class="ao-op"><div class="lin" style="display:block"><label class="dc-lbl" >Corretor
           <div class="dc-ac-w"><input id="wz-q" autocomplete="off" placeholder="Nome ou CPF/CNPJ" value="${esc(W.q)}" style="width:100%">
-          <div class="dc-ac-l" id="wz-l" role="listbox"${W.busca.length ? '' : ' hidden'}>${W.busca.map((x, i) => `<div role="option" class="${i === W.bi ? 'on' : ''}" data-i="${i}"><b>${esc(dec(x.nome))}</b>${x.doc ? `<span>${esc(x.doc)}</span>` : ''}</div>`).join('')}</div></div></label>
-        <label class="dc-lbl">Relatório de<input type="date" id="wz-d" value="${esc(W.data)}"></label>
-      </div></div>`;
+          <div class="dc-sug" id="wz-l" role="listbox"${W.busca.length ? '' : ' hidden'}>${W.busca.map((x, i) => `<div role="option" class="${i === W.bi ? 'on' : ''}" data-i="${i}"><b>${esc(dec(x.nome))}</b>${x.doc ? `<span>${esc(x.doc)}</span>` : ''}</div>`).join('')}</div></div></label></div></div>`;
     if (W.passo === 2) {
       const acs = op.acordos || [];
       return `<p class="dc-exp">Quanto descontar do relatório de ${esc(br(W.data) || 'qualquer data')}. ${acs.length ? 'O que foi combinado já vem preenchido — mude o valor para descontar menos (ou mais). Cada acordo marcado vira um lançamento separado.' : 'Este corretor não tem acordo cadastrado: informe o valor do desconto.'}</p>
@@ -230,7 +228,7 @@
       const escolher = x => { W.forn = x.id; W.fornNome = x.nome; W.q = dec(x.nome); W.busca = []; carregar(); };
       q.oninput = () => { W.q = q.value; clearTimeout(tmo); const t = q.value.trim(); if (t.length < 2) { W.busca = []; $('#wz-l', b).hidden = true; return; }
         tmo = setTimeout(async () => { try { const j = await get({a: 'forn', emp: emp(), q: t}); if (q.value.trim() !== t) return; W.busca = j.itens; W.bi = j.itens.length ? 0 : -1;
-          const l = $('#wz-l', b); l.innerHTML = j.itens.length ? j.itens.map((x, i) => `<div role="option" class="${i === W.bi ? 'on' : ''}" data-i="${i}"><b>${esc(dec(x.nome))}</b>${x.doc ? `<span>${esc(x.doc)}</span>` : ''}</div>`).join('') : '<div class="vazio">Nenhum cadastro encontrado</div>'; l.hidden = false;
+          const l = $('#wz-l', b); l.innerHTML = j.itens.length ? j.itens.map((x, i) => `<div role="option" class="${i === W.bi ? 'on' : ''}" data-i="${i}"><b>${esc(dec(x.nome))}</b>${x.doc ? `<span>${esc(x.doc)}</span>` : ''}</div>`).join('') : '<div class="vazio">Nenhum cadastro encontrado</div>'; l.hidden = false; l.scrollIntoView({block: 'nearest'});
           $$('[data-i]', l).forEach(o => o.onmousedown = e => { e.preventDefault(); escolher(W.busca[+o.dataset.i]); }); } catch (err) { W.erro = err.message; } }, 250); };
       q.onkeydown = e => { const l = $('#wz-l', b); if (!W.busca.length) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); W.bi = (W.bi + (e.key === 'ArrowDown' ? 1 : W.busca.length - 1)) % W.busca.length; $$('[data-i]', l).forEach((o, i) => o.classList.toggle('on', i === W.bi)); }
