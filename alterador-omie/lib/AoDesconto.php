@@ -136,25 +136,48 @@ final class AoDesconto
         return preg_replace('/[^\x{0000}-\x{00FF}]/u', '', $t);
     }
 
-    public static function executar(PDO $pdo, array $u, string $emp, int $forn, string $fornNome, string $data, array $itens, int $rid, string $obsDesc, string $obsRecTpl): array
+    /** coluna r_itens (vários recebimentos por desconto, 10/12/2026) — criada na primeira vez que precisar */
+    private static function colunaRItens(PDO $pdo): void
     {
+        static $ok = false; if ($ok) return;
+        $tem = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ao_descontos' AND COLUMN_NAME = 'r_itens'")->fetchColumn();
+        if (!$tem) $pdo->exec("ALTER TABLE ao_descontos ADD COLUMN r_itens TEXT NULL AFTER r_baixa");
+        $ok = true;
+    }
+
+    /**
+     * $rs = contas a receber que recebem o valor: [[id, valor], ...] (a soma tem de ser o total do desconto) — ou só o id
+     * (recebe tudo numa conta). Cada uma ganha um recebimento parcial na sua própria conta corrente.
+     */
+    public static function executar(PDO $pdo, array $u, string $emp, int $forn, string $fornNome, string $data, array $itens, int|array $rs, string $obsDesc, string $obsRecTpl): array
+    {
+        self::colunaRItens($pdo);
         $obsDesc = self::textoOmie($obsDesc); $obsRecTpl = self::textoOmie($obsRecTpl);
         $hoje = date('d/m/Y');
         $total = round(array_sum(array_map(fn($x) => (float)$x[1], $itens)), 2);
         if ($total <= 0) throw new RuntimeException('informe o valor do desconto');
+        if (is_int($rs)) $rs = [[$rs, $total]];
+        $rs = array_values(array_filter(array_map(fn($x) => [(int)$x[0], round((float)$x[1], 2)], $rs), fn($x) => $x[0] && $x[1] > 0));
+        if (!$rs) throw new RuntimeException('escolha a conta a receber que recebe o valor');
+        if (abs(array_sum(array_column($rs, 1)) - $total) > 0.009) throw new RuntimeException('o valor recebido nas contas a receber (' . AoTitulo::mostrar('valor', array_sum(array_column($rs, 1))) . ') tem de ser igual ao desconto (' . AoTitulo::mostrar('valor', $total) . ')');
+        $rid = $rs[0][0];
         $ad = self::contaAdiantamento($emp);
         $pdo->prepare('INSERT INTO ao_descontos (empresa, forn, forn_nome, data_prev, valor, obs_desc, r_id, p_itens, status, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)')
             ->execute([$emp, $forn, mb_substr($fornNome, 0, 200), $data, $total, $obsDesc, $rid, '[]', 'executando', $u['id']]);
         $did = (int)$pdo->lastInsertId();
-        $feitos = []; $log = function (string $status, string $msg, ?int $rb = null) use ($pdo, $did, &$feitos) {
-            $pdo->prepare('UPDATE ao_descontos SET p_itens = ?, status = ?, msg = ?, r_baixa = COALESCE(?, r_baixa) WHERE id = ?')
-                ->execute([json_encode($feitos, JSON_UNESCAPED_UNICODE), $status, $msg, $rb, $did]);
+        $feitos = []; $recs = []; $log = function (string $status, string $msg, ?int $rb = null) use ($pdo, $did, &$feitos, &$recs) {
+            $pdo->prepare('UPDATE ao_descontos SET p_itens = ?, r_itens = ?, status = ?, msg = ?, r_baixa = COALESCE(?, r_baixa) WHERE id = ?')
+                ->execute([json_encode($feitos, JSON_UNESCAPED_UNICODE), json_encode($recs, JSON_UNESCAPED_UNICODE), $status, $msg, $rb, $did]);
         };
         try {
             // 0) relê tudo antes de mexer (saldos de verdade, não do cache)
-            $r = self::ler($emp, 'R', $rid);
-            if ((int)$r['forn'] !== $forn) throw new RuntimeException('o título a receber escolhido é de outro cadastro');
-            if ($r['saldo'] + 0.004 < $total) throw new RuntimeException('o título a receber tem só ' . AoTitulo::mostrar('valor', $r['saldo']) . ' em aberto (desconto: ' . AoTitulo::mostrar('valor', $total) . ')');
+            $rts = [];
+            foreach ($rs as [$xid, $xv]) {
+                $r = self::ler($emp, 'R', $xid);
+                if ((int)$r['forn'] !== $forn) throw new RuntimeException('a conta a receber ' . ($r['doc'] ?: 'venc. ' . $r['venc']) . ' é de outro cadastro');
+                if ($r['saldo'] + 0.004 < $xv) throw new RuntimeException('a conta a receber ' . ($r['doc'] ?: 'venc. ' . $r['venc']) . ' tem só ' . AoTitulo::mostrar('valor', $r['saldo']) . ' em aberto (recebendo ' . AoTitulo::mostrar('valor', $xv) . ')');
+                $rts[] = [$r, $xv];
+            }
             $ps = [];
             foreach ($itens as [$pid, $v]) {
                 $t = self::ler($emp, 'P', (int)$pid);
@@ -178,11 +201,13 @@ final class AoDesconto
             // 2) contas a receber: recebimento parcial na conta do próprio título
             $docs = array_column($feitos, 'doc');
             $obsRec = str_replace('{doc}', count($docs) > 1 ? implode(', ', array_slice($docs, 0, -1)) . ' e ' . end($docs) : $docs[0], $obsRecTpl);
-            $ccR = (int)$r['cc'] ?: $ad['id'];
-            $rb = OmieApi::call($emp, 'financas/contareceber/', 'LancarRecebimento', ['codigo_lancamento' => $rid, 'codigo_conta_corrente' => $ccR,
-                'valor' => $total, 'desconto' => 0, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsRec]);
             $pdo->prepare('UPDATE ao_descontos SET obs_rec = ? WHERE id = ?')->execute([$obsRec, $did]);
-            $log('executando', 'recebimento lançado', (int)($rb['codigo_baixa'] ?? 0));
+            foreach ($rts as [$r, $xv]) {
+                $rb = OmieApi::call($emp, 'financas/contareceber/', 'LancarRecebimento', ['codigo_lancamento' => (int)$r['id'], 'codigo_conta_corrente' => (int)$r['cc'] ?: $ad['id'],
+                    'valor' => $xv, 'desconto' => 0, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsRec]);
+                $recs[] = ['id' => (int)$r['id'], 'doc' => (string)$r['doc'], 'venc' => (string)$r['venc'], 'valor' => $xv, 'baixa' => (int)($rb['codigo_baixa'] ?? 0), 'quitou' => $r['saldo'] - $xv <= 0.004];
+                $log('executando', 'recebimento lançado', count($recs) === 1 ? (int)($rb['codigo_baixa'] ?? 0) : null);
+            }
         } catch (Throwable $e) {
             $msg = preg_replace('/^Omie:\s*(ERROR:\s*)?/u', '', $e->getMessage());
             $log($feitos ? 'parcial' : 'erro', ($feitos ? 'parou no meio — ' : '') . $msg . ($feitos ? ' (use "Desfazer" para estornar o que foi feito)' : ''));
@@ -197,8 +222,10 @@ final class AoDesconto
             if ($f['conferido'] === false) $avisos[] = "desconto em {$f['doc']} ainda não aparece no Omie";
         }
         unset($f);
-        try { $r2 = self::ler($emp, 'R', $rid); if (!array_filter($r2['baixas'], fn($b) => $b['id'] === (int)($rb['codigo_baixa'] ?? 0))) $avisos[] = 'recebimento ainda não aparece no Omie'; }
-        catch (Throwable $e) { $avisos[] = 'não consegui conferir o recebimento agora'; }
+        foreach ($recs as $x) {
+            try { $r2 = self::ler($emp, 'R', $x['id']); if (!array_filter($r2['baixas'], fn($b) => $b['id'] === $x['baixa'])) $avisos[] = 'recebimento em ' . ($x['doc'] ?: 'venc. ' . $x['venc']) . ' ainda não aparece no Omie'; }
+            catch (Throwable $e) { $avisos[] = 'não consegui conferir o recebimento agora'; }
+        }
         // 4) "Valor do Pagamento" do Pix: se não estiver zerado, entra na fila do Chrome
         $fila = 0;
         foreach ($feitos as $f) {
@@ -220,8 +247,10 @@ final class AoDesconto
         if (!$d) throw new RuntimeException('desconto não encontrado');
         if ($d['status'] === 'desfeito') return 'já estava desfeito';
         $emp = (string)$d['empresa']; $erros = [];
-        if ((int)$d['r_baixa']) {
-            try { OmieApi::call($emp, 'financas/contareceber/', 'CancelarRecebimento', ['codigo_baixa' => (int)$d['r_baixa']]); }
+        $rbs = array_values(array_filter(array_map(fn($x) => (int)($x['baixa'] ?? 0), json_decode((string)($d['r_itens'] ?? ''), true) ?: [])));
+        if (!$rbs && (int)$d['r_baixa']) $rbs = [(int)$d['r_baixa']];
+        foreach ($rbs as $rb) {
+            try { OmieApi::call($emp, 'financas/contareceber/', 'CancelarRecebimento', ['codigo_baixa' => $rb]); }
             catch (Throwable $e) { $erros[] = 'recebimento: ' . $e->getMessage(); }
         }
         foreach (json_decode((string)$d['p_itens'], true) ?: [] as $f) if ((int)$f['baixa']) {

@@ -83,7 +83,8 @@ try {
             $acordos = array_values(array_filter(AoAcordos::lista($ref, $emp), fn($x) => $x['chave'] === $k && $x['ativo']));
             $acordos = AoAcordos::marcarParcelas($acordos, array_map(fn($t) => ['id' => $t['id'], 'forn' => $t['forn'], 'valor' => $t['valor'], 'venc' => $t['venc'], 'doc' => $t['doc']], $o['R']), $emp, $ref);
             $base = $data !== '' ? array_sum(array_map(fn($t) => (float)$t['valor'], $o['P'])) : 0;
-            $sug = AoAcordos::sugerir($acordos, $ref, round($base, 2));
+            $disp = $data !== '' ? array_sum(array_map(fn($t) => (float)($t['saldo'] ?? $t['valor']), $o['P'])) : 0;
+            $sug = AoAcordos::sugerir($acordos, $ref, round($base, 2), $data !== '' ? round($disp, 2) : null);
             // conta a receber de cada acordo: parcela fixa → a mais antiga em aberto com esse valor; % → a de maior valor (a dívida consolidada)
             $rs = $o['R']; usort($rs, fn($x, $y) => strcmp(implode('', array_reverse(explode('/', (string)$x['venc']))), implode('', array_reverse(explode('/', (string)$y['venc'])))));
             foreach ($acordos as &$ac) {
@@ -177,7 +178,7 @@ try {
         $fila = $pdo->query("SELECT * FROM ao_fila_pix WHERE status = 'pendente' OR feito_em > NOW() - INTERVAL 3 DAY OR criado_em > NOW() - INTERVAL 3 DAY ORDER BY id DESC LIMIT 100")->fetchAll();
         $emps = ao_empresas();
         ao_json(['descontos' => array_map(fn($d) => ['id' => (int)$d['id'], 'empresa' => $emps[$d['empresa']] ?? $d['empresa'], 'forn' => $d['forn_nome'], 'data' => $d['data_prev'], 'valor' => (float)$d['valor'],
-                'itens' => json_decode((string)$d['p_itens'], true) ?: [], 'obs_desc' => $d['obs_desc'], 'obs_rec' => $d['obs_rec'], 'status' => $d['status'], 'msg' => $d['msg'], 'por' => $d['por'],
+                'itens' => json_decode((string)$d['p_itens'], true) ?: [], 'recs' => json_decode((string)($d['r_itens'] ?? ''), true) ?: [], 'obs_desc' => $d['obs_desc'], 'obs_rec' => $d['obs_rec'], 'status' => $d['status'], 'msg' => $d['msg'], 'por' => $d['por'],
                 'em' => date('d/m/Y H:i', strtotime($d['criado_em']))], $rs),
             'fila' => array_map(fn($f) => ['id' => (int)$f['id'], 'empresa' => $emps[$f['empresa']] ?? $f['empresa'], 'doc' => $f['doc'], 'forn' => $f['forn_nome'], 'saldo' => (float)$f['saldo'],
                 'valor_pag' => (float)$f['valor_pag_antes'], 'status' => $f['status'], 'msg' => $f['msg'], 'em' => date('d/m H:i', strtotime($f['criado_em']))], $fila),
@@ -327,17 +328,20 @@ try {
         $emp = ao_empresa((string)($in['emp'] ?? ''));
         $itens = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['itens'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
         if (!$itens) ao_json(['erro' => 'escolha de qual(is) conta(s) a pagar descontar e o valor'], 400);
-        if (!(int)($in['r_id'] ?? 0)) ao_json(['erro' => 'escolha a conta a receber que recebe o valor'], 400);
+        // contas a receber: várias ([[id, valor], ...] em "rs") ou uma só ("r_id", recebe tudo)
+        $rs = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['rs'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
+        if (!$rs && (int)($in['r_id'] ?? 0)) $rs = (int)$in['r_id'];
+        if (!$rs) ao_json(['erro' => 'escolha a conta a receber que recebe o valor'], 400);
         $obsDesc = trim((string)($in['obs_desc'] ?? '')); $obsRec = trim((string)($in['obs_rec'] ?? ''));
         if ($obsDesc === '') ao_json(['erro' => 'preencha a observação do desconto'], 400);
         if ($obsRec === '') $obsRec = 'Descontado no relatório {doc}.';
         @set_time_limit(120);
-        $r = AoDesconto::executar($pdo, $u, $emp, (int)$in['forn'], (string)($in['forn_nome'] ?? ''), (string)($in['data'] ?? ''), $itens, (int)$in['r_id'], $obsDesc, $obsRec);
+        $r = AoDesconto::executar($pdo, $u, $emp, (int)$in['forn'], (string)($in['forn_nome'] ?? ''), (string)($in['data'] ?? ''), $itens, $rs, $obsDesc, $obsRec);
         $partes = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['acordos'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
         if ($partes && !empty($r['id']) && ($r['ok'] ?? false)) { try { AoAcordos::registrarDesconto((int)$r['id'], $emp, $partes); } catch (Throwable $e) {} }
         // o cache local passa a mostrar as baixas
         foreach ($itens as [$pid]) { try { AoCache::lembrar($emp, ['tipo' => 'P'] + array_diff_key(AoDesconto::ler($emp, 'P', $pid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
-        try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$in['r_id']), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {}
+        foreach (is_int($rs) ? [[$rs]] : $rs as [$xid]) { try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$xid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
         ao_json($r);
     }
     if ($a === 'desc_desfazer') {

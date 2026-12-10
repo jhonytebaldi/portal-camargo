@@ -133,7 +133,7 @@ final class AoAcordos
      * Sugestão de desconto de cada acordo ativo de uma pessoa para o relatório da data $ref (Y-m-d),
      * com base = valor bruto das contas a pagar do relatório. Devolve [acordo_id => [valor, motivo]].
      */
-    public static function sugerir(array $acordos, string $ref, float $base): array
+    public static function sugerir(array $acordos, string $ref, float $base, ?float $disponivel = null): array
     {
         $por = []; foreach ($acordos as $a) $por[$a['id']] = $a;
         $out = [];
@@ -165,10 +165,11 @@ final class AoAcordos
             }
             $out[$a['id']] = ['valor' => round(max(0, $v), 2), 'motivo' => $m];
         }
-        // acordos cumulativos podem somar mais que o relatório: o total sugerido não passa da base
-        if ($base > 0) {
+        // acordos cumulativos podem somar mais que o relatório: o total sugerido não passa do que ainda está em aberto no relatório
+        $lim = $disponivel ?? $base;
+        if ($lim > 0) {
             $tot = array_sum(array_column($out, 'valor'));
-            if ($tot > $base + 0.004) foreach ($out as &$s) if ($s['valor'] > 0) { $s['valor'] = round($s['valor'] * $base / $tot, 2); $s['motivo'] = 'reduzido: o relatório não cobre todos os descontos'; }
+            if ($tot > $lim + 0.004) foreach ($out as &$s) if ($s['valor'] > 0) { $s['valor'] = round($s['valor'] * $lim / $tot, 2); $s['motivo'] = 'reduzido: o relatório não cobre todos os descontos'; }
         }
         return $out;
     }
@@ -210,7 +211,7 @@ final class AoAcordos
         $acs = array_values(array_filter(self::lista($refIso, $emp), fn($a) => $a['ativo']));
         if (!$acs) return [];
         $chaves = self::chaves($emp);
-        $base = []; $cad = [];
+        $base = []; $cad = []; $disp = [];
         $pag = 1; $d = date('d/m/Y', strtotime($refIso));
         do {
             $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 500, 'cNatureza' => 'P', 'dDtPrevDe' => $d, 'dDtPrevAte' => $d]);
@@ -219,6 +220,7 @@ final class AoAcordos
                 if (($t['resumo']['cLiquidado'] ?? 'N') === 'S' || stripos((string)($h['cStatus'] ?? ''), 'CANCEL') !== false) continue;   // só o que ainda está em aberto
                 $f = (string)($h['nCodCliente'] ?? ''); $k = $chaves[$f] ?? $f;
                 $base[$k] = ($base[$k] ?? 0) + (float)($h['nValorTitulo'] ?? 0);
+                $disp[$k] = ($disp[$k] ?? 0) + (float)($t['resumo']['nValAberto'] ?? $h['nValorTitulo'] ?? 0);
                 $cad[$k][$f] = ($cad[$k][$f] ?? 0) + (float)($h['nValorTitulo'] ?? 0);
             }
             $tot = (int)($r['nTotPaginas'] ?? 1); $pag++;
@@ -233,7 +235,7 @@ final class AoAcordos
         $out = [];
         foreach ($porChave as $k => $lista) {
             $b = round($base[$k] ?? 0, 2);
-            $sug = self::sugerir($lista, $refIso, $b);
+            $sug = self::sugerir($lista, $refIso, $b, round($disp[$k] ?? $b, 2));
             arsort($cad[$k]); $forn = $cad[$k] ? (string)array_key_first($cad[$k]) : '';
             $out[] = ['chave' => $k, 'corretor' => $lista[0]['corretor'], 'base' => $b, 'forn' => $forn, 'forn_nome' => $nomes[$forn] ?? '',
                 'acordos' => array_map(fn($a) => ['id' => $a['id'], 'titulo' => $a['titulo'], 'saldo' => $a['saldo'], 'prox' => $a['prox'] ?? null, 'sugestao' => $sug[$a['id']]['valor'] ?? 0, 'motivo' => $sug[$a['id']]['motivo'] ?? ''], $lista),
