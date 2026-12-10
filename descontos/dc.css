@@ -81,3 +81,5 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .dc-acform{background:var(--soft);border-radius:12px;padding:16px 18px;margin:14px 0}
 @media (max-width:760px){.dc-ac{grid-template-columns:1fr}}
 .ao-ptbl input[data-mo],.ao-ptbl input[data-acv]{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:14px Ubuntu,sans-serif;background:#fff}
+.dh-caixa{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+.dh-caixa .ao-ptbl{margin-top:0}.dh-caixa thead th{position:sticky;top:0;background:#fff;z-index:1;box-shadow:0 1px 0 var(--line)}

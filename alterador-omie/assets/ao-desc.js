@@ -40,9 +40,9 @@
         <div id="dd-op"></div>
       ${fecha()}
       ${PAGINA ? abre('dd-acordos') + fecha() : ''}
-      ${PAGINA ? abre('dd-hist', true) + fecha() : ''}
-      ${abre('dd-fila', !PAGINA)}${fecha()}
-      ${abre('dd-lista')}${fecha()}`;
+      ${abre('dd-fila', true)}${fecha()}
+      ${abre('dd-lista')}${fecha()}
+      ${PAGINA ? abre('dd-hist', true) + fecha() : ''}`;
     let tmo;
     $('#dd-busca').addEventListener('input', e => {
       clearTimeout(tmo); const q = e.target.value.trim(); if (q.length < 2) return;
@@ -426,7 +426,7 @@
         <label style="flex:1;min-width:220px">Corretor, documento ou observação<input id="dh-q" value="${esc(H.f.q)}" placeholder="buscar…"></label>
       </div></div>
       <div class="ao-res"><span>${L.length - nIgn} desconto${L.length - nIgn === 1 ? '' : 's'}${nIgn ? ` <span class="cf-dica">(+${nIgn} desconsiderado${nIgn === 1 ? '' : 's'})</span>` : ''}</span><span>Dívida: <b>${brl(td)}</b></span><span>Juros de adiantamento: <b>${brl(tj)}</b></span><span>Total: <b>${brl(td + tj)}</b></span></div>
-      ${L.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Acordo</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
+      ${L.length ? `<div class="ao-scroll dh-caixa"><table class="ao-ptbl"><thead><tr><th>Data</th><th>Corretor/fornecedor</th><th>Nº documento</th><th>Nota fiscal</th><th>Valor do título</th><th>Desconto</th><th>Tipo</th><th>Juros</th><th>Dívida</th><th>Acordo</th><th>Observação da baixa</th></tr></thead><tbody>${L.slice(0, H.limite || 200).map(x => `
         <tr${x.classe === 'ignorar' ? ' class="ign"' : ''}><td>${esc(x.data)}${H.emps.length > 1 ? `<div class="cf-dica">${esc(x.empresa)}</div>` : ''}</td><td>${esc(dec(x.forn))}${x.ferramenta ? ' <span class="st">pela ferramenta</span>' : ''}</td><td>${esc(x.doc)}</td><td>${esc(x.nf)}</td>
         <td class="n">${x.valor_titulo ? brl(x.valor_titulo) : ''}</td><td class="n"><b>${brl(x.desconto)}</b></td>
         <td><select data-hc="${x.id}" title="${x.manual ? 'corrigido à mão (automático: ' + esc(TIPOS[x.auto]) + ')' : 'automático'}">${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}"${x.classe === v ? ' selected' : ''}>${t}${x.manual && x.classe === v ? ' ✎' : ''}</option>`).join('')}${x.manual ? '<option value="">↺ voltar ao automático</option>' : ''}</select></td>
