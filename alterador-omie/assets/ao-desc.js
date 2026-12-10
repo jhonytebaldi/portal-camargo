@@ -111,6 +111,14 @@
       for (const r of ordem) { if (falta <= 0.004) break; const x = Math.min(cap[r.id], falta); if (x <= 0) continue; l.R[r.id] = fmt(x); cap[r.id] = r2(cap[r.id] - x); falta = r2(falta - x); }
     }
   }
+  // observação padrão do desconto: a descrição das contas a receber escolhidas (várias = todas, separadas por " | ");
+  // no acordo, o texto do acordo (com quanto já foi pago) vai junto
+  function obsPadrao(l) {
+    const descs = [...new Set(Object.keys(l.R).map(id => { const r = W.op.R.find(x => x.id === id); return r ? dec(r.obs || '').replace(/\s+/g, ' ').trim() : ''; }).filter(Boolean))];
+    const base = descs.join(' | ');
+    if (l.acordo) return (base ? base + ' - ' : '') + (l.acordo.obs_sug && num(fmt(l.valor)) === l.acordo.sugestao ? l.acordo.obs_sug : `Acordo (${l.acordo.titulo}) - R$ ${fmt(l.valor)}.`);
+    return base || l.obs;
+  }
   // quanto de uma conta já está tomado pelos outros lançamentos
   const usadoFora = (lado, id, l) => r2(W.lan.filter(x => x !== l).reduce((t, x) => t + num(x[lado][id] || 0), 0));
 
@@ -158,6 +166,7 @@
     if (validar(W.passo)) return;
     if (W.passo === 2) { const sig = JSON.stringify([W.sel, W.livre && W.livre.valor]); if (sig !== W.sig || !W.lan.length) { W.sig = sig; montarLancamentos(); } else W.lan.forEach(l => { if (W.livre && l.key === 'livre') l.obs = W.livre.obs; }); }
     if (W.passo === 5) return executarTudo();
+    if (W.passo === 4) W.lan.forEach(l => { if (!l.obsEditada) l.obs = obsPadrao(l); });
     W.passo++; wRender();
     const b = document.getElementById('wz-b'); if (b) b.scrollTop = 0;
   }
@@ -196,10 +205,10 @@
       return `<p class="dc-exp">${exp}</p>` + W.lan.map((l, li) => {
         const t = soma(l[lado]), ok = Math.abs(t - l.valor) <= 0.009;
         return `<div class="dc-lan"><div class="dc-lan-h"><b>${esc(l.titulo)}</b><span>${brl(l.valor)}</span></div>
-          <table class="ao-ptbl"><thead><tr><th></th><th>${lado === 'P' ? 'Nº documento' : 'Vencimento'}</th><th>${lado === 'P' ? 'Previsão' : 'Nº documento'}</th><th>Em aberto</th><th>Valor</th><th></th></tr></thead><tbody>${lista.map(c => {
+          <table class="ao-ptbl"><thead><tr><th></th><th>${lado === 'P' ? 'Nº documento' : 'Vencimento'}</th><th>${lado === 'P' ? 'Previsão' : 'Nº documento'}</th>${lado === 'R' ? '<th>Descrição</th>' : ''}<th>Em aberto</th><th>Valor</th><th></th></tr></thead><tbody>${lista.map(c => {
             const livre = r2(c.valor - usadoFora(lado, c.id, l)), on = l[lado][c.id] !== undefined;
             return `<tr class="${livre <= 0.004 && !on ? 'ign' : ''}"><td><input type="checkbox" data-wc="${li}|${c.id}"${on ? ' checked' : ''}${livre <= 0.004 && !on ? ' disabled' : ''}></td>
-              <td>${lado === 'P' ? (esc(c.doc) || '<span class="cf-dica">(sem nº — será gerado)</span>') : `<b>${esc(c.venc)}</b>`}</td><td>${lado === 'P' ? esc(c.prev) : esc(c.doc)}</td>
+              <td>${lado === 'P' ? (esc(c.doc) || '<span class="cf-dica">(sem nº — será gerado)</span>') : `<b>${esc(c.venc)}</b>`}</td><td>${lado === 'P' ? esc(c.prev) : esc(c.doc)}</td>${lado === 'R' ? `<td class="dc-desc" title="${esc(dec(c.obs || ''))}">${c.obs ? `<span class="d">${esc(dec(c.obs))}</span>` : '<span class="cf-dica">—</span>'}</td>` : ''}
               <td class="n">${brl(c.valor)}${c.original && Math.abs(c.original - c.valor) > 0.004 ? `<div class="cf-dica" style="margin:0">original ${brl(c.original)}</div>` : ''}${livre < c.valor - 0.004 ? `<div class="cf-dica" style="margin:0">livre ${brl(Math.max(0, livre))}</div>` : ''}</td>
               <td>${on ? `<input data-wcv="${li}|${c.id}" value="${esc(l[lado][c.id])}" style="width:110px">` : ''}</td>
               <td>${lado === 'R' && livre > 0.004 ? `<button type="button" class="ao-link" data-wq="${li}|${c.id}">quitar</button>` : ''}</td></tr>`; }).join('')}</tbody></table>
@@ -215,7 +224,7 @@
         ${W.lan.map((l, li) => `<div class="dc-lan"><div class="dc-lan-h"><b>${esc(l.titulo)}</b><span>${brl(l.valor)}</span></div>
           <div class="dc-rev"><div><span>Sai de</span>${Object.entries(l.P).map(([id, v]) => `${esc(nomeP(id))}: ${brl(num(v))}`).join(' · ')}</div>
           <div><span>Recebe em</span>${Object.entries(l.R).map(([id, v]) => `${esc(nomeR(id))}: ${brl(num(v))}${quita(id)}`).join(' · ')}</div></div>
-          <label class="dc-lbl" style="margin-top:8px">Observação do desconto (vai para o contas a pagar)<input data-wo="${li}" value="${esc(l.obs)}" style="width:100%"></label></div>`).join('')}
+          <label class="dc-lbl" style="margin-top:8px"><span>Observação do desconto (vai para o contas a pagar) — sugerida pela descrição das contas a receber${l.obsEditada ? ` · <button type="button" class="ao-link" data-wor="${li}">voltar à sugestão</button>` : ''}</span><textarea data-wo="${li}" rows="3">${esc(l.obs)}</textarea></label></div>`).join('')}
         <label class="dc-lbl"><span>Observação do recebimento (vai para as contas a receber) — <code>{doc}</code> vira o Nº do documento</span><input id="wz-or" value="${esc(W.obsRec)}" style="width:100%"></label>`;
     }
     return '';
@@ -254,7 +263,8 @@
       $$('[data-wq]', b).forEach(x => x.onclick = () => { const [li, id] = x.dataset.wq.split('|'), l = W.lan[li], cc = lista.find(y => y.id === id); l.R[id] = fmt(r2(cc.valor - usadoFora('R', id, l))); wRender(); });
     }
     if (W.passo === 5 && !W.res) {
-      $$('[data-wo]', b).forEach(i => i.oninput = () => { W.lan[i.dataset.wo].obs = i.value; rodape(); });
+      $$('[data-wo]', b).forEach(i => i.oninput = () => { W.lan[i.dataset.wo].obs = i.value; W.lan[i.dataset.wo].obsEditada = true; rodape(); });
+      $$('[data-wor]', b).forEach(x => x.onclick = () => { const l = W.lan[x.dataset.wor]; l.obsEditada = false; l.obs = obsPadrao(l); wRender(); });
       const or = $('#wz-or', b); if (or) or.oninput = () => { W.obsRec = or.value; };
     }
   }

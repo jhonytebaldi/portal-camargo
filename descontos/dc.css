@@ -111,3 +111,5 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .dc-lan-t{margin-top:8px;font-size:13px;font-weight:500;border-radius:8px;padding:6px 10px}.dc-lan-t.ok{background:var(--okbg);color:#176b48}.dc-lan-t.bl{background:var(--latebg);color:#a1262a}
 .dc-rev div{font-size:14px;margin:4px 0}.dc-rev span{display:inline-block;min-width:84px;color:var(--mut)}
 .ao-ptbl tr.ign td{color:#9aa1b9}
+.dc-lbl textarea{min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:15px/1.4 Ubuntu,sans-serif;color:var(--ink);resize:vertical;width:100%}
+.ao-ptbl td.dc-desc{max-width:300px;font-size:13px;color:var(--mut);line-height:1.35}.ao-ptbl td.dc-desc>span.d{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
