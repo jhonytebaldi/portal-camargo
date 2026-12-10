@@ -160,12 +160,12 @@
     h += `<h3 style="margin:14px 0 4px">Contas a pagar — previsão ${esc(br(D.data))} <span class="cf-dica">(de onde descontar)</span></h3>`;
     h += op.P.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th></th><th>Nº documento</th><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Observação</th><th>Descontar</th></tr></thead><tbody>${op.P.map(p => `
         <tr><td><input type="checkbox" data-p="${p.id}"${D.sel[p.id] !== undefined ? ' checked' : ''}></td><td>${esc(p.doc) || '<span class="cf-dica">(sem nº — será gerado)</span>'}</td><td>${esc(p.parc)}</td><td>${esc(p.venc)}</td>
-        <td class="n">${brl(p.valor)}${/PARC/i.test(p.status) ? '<div class="cf-dica" style="margin:0">já tem baixa — o saldo é conferido na hora</div>' : ''}</td><td><span class="st ${esc(p.status.replace(/\s+/g, '-'))}">${esc(p.status)}</span></td><td style="max-width:300px">${esc(dec(p.obs).replace(/\|/g, ' ⏎ ')).slice(0, 160)}</td>
+        <td class="n">${brl(p.valor)}${p.original && Math.abs(p.original - p.valor) > 0.004 ? `<div class="cf-dica" style="margin:0">saldo · original ${brl(p.original)}</div>` : ''}</td><td><span class="st ${esc(p.status.replace(/\s+/g, '-'))}">${esc(p.status)}</span></td><td style="max-width:300px">${esc(dec(p.obs).replace(/\|/g, ' ⏎ ')).slice(0, 160)}</td>
         <td><input data-pv="${p.id}" value="${esc(D.sel[p.id] || '')}" style="width:100px"${D.sel[p.id] === undefined ? ' disabled' : ''}></td></tr>`).join('')}</tbody></table></div>`
       : `<p class="cf-dica">Nenhuma conta a pagar em aberto deste cadastro com previsão ${esc(br(D.data))}. <button type="button" class="ao-link" id="dd-todas">ver todas as datas</button></p>`;
     h += '<h3 style="margin:14px 0 4px">Contas a receber em aberto <span class="cf-dica">(a dívida que recebe o valor)</span></h3>';
     h += op.R.length ? `<div class="ao-scroll"><table class="ao-ptbl"><thead><tr><th></th><th>Nº documento</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Conta corrente</th><th>Observação</th></tr></thead><tbody>${op.R.map(x => `
-        <tr><td><input type="radio" name="dd-r" value="${x.id}"${D.rid === x.id ? ' checked' : ''}></td><td>${esc(x.doc)}</td><td>${esc(x.venc)}</td><td class="n">${brl(x.valor)}</td>
+        <tr><td><input type="radio" name="dd-r" value="${x.id}"${D.rid === x.id ? ' checked' : ''}></td><td>${esc(x.doc)}</td><td>${esc(x.venc)}</td><td class="n">${brl(x.valor)}${x.original && Math.abs(x.original - x.valor) > 0.004 ? `<div class="cf-dica" style="margin:0">saldo · original ${brl(x.original)}</div>` : ''}</td>
         <td><span class="st ${esc(x.status.replace(/\s+/g, '-'))}">${esc(x.status)}</span></td><td>${esc(x.cc)}</td><td style="max-width:340px">${esc(dec(x.obs).replace(/\|/g, ' ⏎ ')).slice(0, 180)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="cf-dica">Nenhuma conta a receber em aberto deste cadastro.</p>';
     h += `<div class="ao-op"><div class="lin">

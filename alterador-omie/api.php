@@ -72,7 +72,7 @@ try {
         $ult = $pdo->prepare("SELECT valor, r_id, obs_desc FROM ao_descontos WHERE empresa = ? AND forn = ? AND status IN ('ok','aviso') ORDER BY id DESC LIMIT 1");
         $ult->execute([$emp, $forn]); $ult = $ult->fetch() ?: null;
         $ctx = AoCache::nomes(AoCache::contexto($emp));
-        $lim = fn($t) => ['id' => (string)$t['id'], 'doc' => $t['doc'], 'nf' => $t['nf'], 'parc' => $t['parc'], 'venc' => $t['venc'], 'prev' => $t['prev'], 'valor' => $t['valor'],
+        $lim = fn($t) => ['id' => (string)$t['id'], 'doc' => $t['doc'], 'nf' => $t['nf'], 'parc' => $t['parc'], 'venc' => $t['venc'], 'prev' => $t['prev'], 'valor' => $t['saldo'] ?? $t['valor'], 'original' => $t['valor'],
             'status' => $t['status'], 'obs' => $t['obs'], 'cc' => $ctx['cc'][(string)$t['cc']] ?? (string)$t['cc'], 'cat' => $t['cat'], 'ci' => $t['ci']];
         // acordos da pessoa (PF/PJ) com a sugestão para este relatório (base = valor bruto das contas a pagar da data)
         $acordos = [];

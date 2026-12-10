@@ -71,9 +71,30 @@ final class AoDesconto
             if ((int)$t['forn'] !== $forn || !self::aberto($t)) continue;
             $r[] = $t;
         }
+        // saldo em aberto de cada título (o cadastro só traz o valor original; com pagamento parcial o que importa é o que falta)
+        foreach (['P' => &$p, 'R' => &$r] as $tp => &$lista) {
+            if (!$lista) continue;
+            try { $sal = self::saldos($emp, $tp, $forn); } catch (Throwable $e) { $sal = []; }
+            foreach ($lista as &$t) $t['saldo'] = $sal[(int)$t['id']] ?? $t['valor'];
+            unset($t);
+            $lista = array_values(array_filter($lista, fn($t) => $t['saldo'] > 0.004));
+        }
+        unset($lista);
         usort($p, fn($a, $b) => [$b['valor'], $a['id']] <=> [$a['valor'], $b['id']]);
         usort($r, fn($a, $b) => strcmp(implode('', array_reverse(explode('/', $a['venc']))), implode('', array_reverse(explode('/', $b['venc'])))));
         return ['P' => $p, 'R' => $r];
+    }
+
+    /** saldo em aberto (nValAberto) dos títulos em aberto de um cadastro: [id => saldo] */
+    public static function saldos(string $emp, string $tipo, int $forn): array
+    {
+        $out = []; $pag = 1;
+        do {
+            $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 200, 'cNatureza' => $tipo, 'nCodCliente' => $forn, 'cStatus' => 'EMABERTO'], true);
+            foreach ($r['titulosEncontrados'] ?? [] as $x) $out[(int)(($x['cabecTitulo'] ?? [])['nCodTitulo'] ?? 0)] = round((float)($x['resumo']['nValAberto'] ?? 0), 2);
+            $tot = (int)($r['nTotPaginas'] ?? 1); $pag++;
+        } while ($pag <= $tot);
+        return $out;
     }
 
     /** lê um título pela PesquisarLancamentos (traz saldo, valor pago e as baixas) */
