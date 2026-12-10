@@ -133,12 +133,18 @@ function cf_exp_log_envio(PDO $pdo, ?int $expId, array $l, string $empresa, stri
 /** registra o passo 2 do envio (Pix aplicado por alteração — ver OmieEnvio::incluir) e avisa se falhou. Erro temporário/anti-abuso
  *  interrompe o lote ($parou): seguir incluindo criaria mais títulos sem Pix. O título já criado fica exportado; o Pix que faltou se
  *  aplica pelo botão "corrigir forma Pix" do envio (processa só as linhas sem alteração ok). */
-function cf_exp_pix_resultado(PDO $pdo, int $expId, array $l, string $empresa, int $omieId, array $pedido, array $pix, int $por, array &$avisos, ?string &$parou): void
+function cf_exp_pix_resultado(PDO $pdo, int $expId, array $l, string $empresa, int $omieId, array $pedido, array $pix, int $por, array &$avisos, ?string &$parou, array &$semPix = []): void
 {
     $cod = (string)$l['codigo_integracao'];
     cf_exp_log_envio($pdo, $expId, $l, $empresa, 'P', 'alterar', $pix['ok'] ? 'ok' : 'erro', $omieId, ['codigo_lancamento_omie' => $omieId, 'cnab_integracao_bancaria' => $pedido['cnab_integracao_bancaria'] ?? null], null, 'Pix: ' . $pix['msg'], $por, $pix['ok']);
     if ($pix['ok']) return;
     $avisos[] = "$cod: título criado no Omie (cód. $omieId), mas o Pix NÃO entrou (" . $pix['msg'] . ') — use "⇄ corrigir forma Pix" neste envio';
+    // conta corrente não habilitada no Omie para pagar por transferência/Pix (Client-1199/1166): é configuração da conta, não do título —
+    // as próximas linhas com Pix nessa conta não são incluídas (ficariam todas sem Pix) até a conta ser habilitada ou trocada
+    if (preg_match('/Client-11(99|66)|configurada para transmitir pagamentos/i', $pix['msg']) && (int)($pedido['id_conta_corrente'] ?? 0)) {
+        $banco = preg_match('/ao banco\s+(.+?)\s+-\s*tag/iu', $pix['msg'], $m) ? trim($m[1]) : 'esta conta';
+        $semPix[(int)$pedido['id_conta_corrente']] = $banco;
+    }
     if (!$parou && ($pix['temporario'] ?? false)) $parou = 'o Omie recusou aplicar o Pix por instabilidade/anti-abuso (' . $pix['msg'] . ')';
 }
 /** exclui no Omie o título de uma linha exportada pela API e devolve a linha para 'confirmado'. @return array{ok:bool,msg:string} */
@@ -301,7 +307,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$tipo, $empresa, $reg, $u['id']]);
                 $expId = (int)$pdo->lastInsertId();
             }
-            $enviadas = []; $falhas = []; $avisos = []; $total = 0.0; $parou = null; $restantes = [];
+            $enviadas = []; $falhas = []; $avisos = []; $total = 0.0; $parou = null; $restantes = []; $semPix = [];
             foreach ($linhas as $l) {
                 $cod = (string)$l['codigo_integracao'];
                 if (!$parou && $orcamento()) { $restantes[] = (int)$l['id']; continue; }   // sobra para o próximo bloco (não é falha)
@@ -324,7 +330,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     elseif ($tipo === 'P' && !empty($r['pedido']['cnab_integracao_bancaria']) && is_array($ainda) && isset($ainda['cnab_integracao_bancaria'])
                             && (string)($ainda['cnab_integracao_bancaria']['codigo_forma_pagamento'] ?? '') === '' && !OmieEnvio::baixado($ainda)) {
                         $pr = OmieEnvio::aplicarPix($empresa, $omieId, (int)($r['pedido']['id_conta_corrente'] ?? 0), $r['pedido']['cnab_integracao_bancaria']);
-                        cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $pr, (int)$u['id'], $avisos, $parou);
+                        cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $pr, (int)$u['id'], $avisos, $parou, $semPix);
                     }
                 }
                 if (!$r['erros'] && !empty($r['existente'])) {
@@ -339,6 +345,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     cf_exp_log_envio($pdo, null, $l, $empresa, $tipo, 'incluir', 'recusado', null, $r['pedido'], null, $msg, (int)$u['id']);
                     $falhas[] = ['id' => (int)$l['id'], 'codigo' => $cod, 'msg' => $msg]; continue;
                 }
+                $ccL = (int)($r['pedido']['id_conta_corrente'] ?? 0);
+                if ($tipo === 'P' && !empty($r['pedido']['cnab_integracao_bancaria']) && isset($semPix[$ccL])) {
+                    $msg = "não enviado: a conta corrente {$semPix[$ccL]} não está habilitada no Omie para pagar por Pix/transferência (o título ficaria sem Pix). Habilite a conta no Omie ou troque a conta corrente destas linhas e envie de novo";
+                    $pdo->prepare('UPDATE cf_lancamentos SET omie_erro = ? WHERE id = ?')->execute([$msg, (int)$l['id']]);
+                    $falhas[] = ['id' => (int)$l['id'], 'codigo' => $cod, 'msg' => $msg]; continue;
+                }
                 try {
                     $resp = OmieEnvio::incluir($empresa, $tipo, $r['pedido']);
                     $omieId = (int)($resp['codigo_lancamento_omie'] ?? 0);
@@ -349,7 +361,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     cf_exp_log_envio($pdo, $expId, $l, $empresa, $tipo, 'incluir', 'ok', $omieId, $r['pedido'], $resp, $okVer ? null : 'incluído, mas a consulta de conferência não bateu', (int)$u['id'], $okVer);
                     if (!$okVer) $avisos[] = "$cod: incluído (cód. $omieId), mas a consulta de conferência não bateu — confira no Omie";
                     $enviadas[] = ['id' => (int)$l['id'], 'codigo' => $cod, 'omie_id' => $omieId]; $total += (float)$l['valor'];
-                    if (isset($resp['_pix'])) cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $resp['_pix'], (int)$u['id'], $avisos, $parou);
+                    if (isset($resp['_pix'])) cf_exp_pix_resultado($pdo, $expId, $l, $empresa, $omieId, $r['pedido'], $resp['_pix'], (int)$u['id'], $avisos, $parou, $semPix);
                 } catch (Throwable $e) {
                     $msg = 'erro no envio: ' . $e->getMessage();
                     if (OmieEnvio::erroTemporario($e->getMessage())) $parou = $e->getMessage();   // anti-abuso/indisponível: não insiste nas próximas
