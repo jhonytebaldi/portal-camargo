@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Micha MZ7 · Área do Construtor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Mesmo molde visual da página da Monteluce (construtor/paginas/gbrac.html), a pedido do Jhony e do João (11/12/2026):
+   marinho Camargo #2A4797, dourado #F2B705, Barlow Condensed nos títulos e Ubuntu no texto; espelho por andar e ficha lateral
+   com a miniatura da planta. Aqui não há dado financeiro: a página é só das plantas por unidade.
+   No portal, as imagens ficam em /construtor/paginas/micha/ (BASE abaixo); fora dele, na pasta micha/ ao lado. */
+:root{color-scheme:light;--bg:#fff;--ink:#121a3a;--mut:#5a6385;--line:#e2e6f2;--soft:#f3f6fc;--navy:#2a4797;--acc:#f2b705;--disp:#1fa874;--gb:#2a4797;--late:#e5484d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Ubuntu,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.02;text-wrap:balance;margin:0}
+h1{font-size:clamp(44px,6vw,72px);text-transform:uppercase}h1 b{color:var(--acc);font-weight:700}
+h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:6px;text-transform:uppercase}
+.kick{color:var(--mut);font-size:15px;margin:0 0 10px}.mut{color:var(--mut)}.sm{font-size:13px}
+.hero{background:linear-gradient(160deg,#2f50a6 0%,#2a4797 45%,#1d3270 100%);color:#fff}.hero .kick{color:#d3ddf7}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;font:700 13px Ubuntu;letter-spacing:.02em;color:#d3ddf7}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0 24px;margin-top:22px}
+.kpi{padding:12px 0 4px;border-top:3px solid rgba(255,255,255,.85)}.kpi .big{font-size:clamp(30px,3.4vw,44px);white-space:nowrap;color:#fff}.kpi:first-child .big{color:var(--acc)}.kpi small{display:block;font-size:13px;color:#d3ddf7}
+.faixa{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;padding:14px max(5vw,16px);background:var(--soft);border-bottom:1px solid var(--line);font-size:14px}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:start}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.mapa{display:grid;grid-template-columns:52px repeat(4,minmax(0,1fr));gap:4px;margin-top:12px}
+.mapa .fl{font-size:13px;color:var(--mut);align-self:center}
+.cell{border:1px solid transparent;border-radius:6px;min-height:58px;padding:6px 8px;font:700 15px Ubuntu;text-align:left;cursor:pointer;color:#fff;background:var(--gb);line-height:1.2}
+.cell span{display:block;font-weight:400;font-size:12px;opacity:.85}
+.cell:hover,.cell.foco{background:#1d3270;box-shadow:inset 0 0 0 3px var(--acc)}
+.cell.vendida{background:var(--gb)}.cell.disponivel{background:var(--disp)}.cell.permuta{background:var(--mut)}.cell.reservada{background:repeating-linear-gradient(45deg,#e3f6ec 0 6px,#a8e0c4 6px 12px);color:#121a3a}
+.vazio{border:1px dashed var(--line);border-radius:6px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut)}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.seg button,.btn{font:500 15px Ubuntu;min-height:44px;padding:0 16px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--gb);color:#fff}
+.btn{border:1px solid var(--line);border-radius:10px}
+.btn:focus-visible,.seg button:focus-visible,.cell:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.andar{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+.andar img{width:100%;display:block}.andar svg{position:absolute;inset:10px;width:calc(100% - 20px);height:calc(100% - 20px)}
+polygon{fill:rgba(42,71,151,0);stroke:rgba(242,183,5,0);stroke-width:8;cursor:pointer;transition:.15s}
+polygon:hover,polygon.foco{fill:rgba(42,71,151,.18);stroke:var(--acc)}
+#ficha{position:fixed;inset:0 0 0 auto;width:min(660px,100%);background:var(--bg);border-left:1px solid var(--line);transform:translateX(105%);transition:transform .25s;overflow-y:auto;z-index:20;padding:24px max(4vw,16px)}
+#ficha.on{transform:none;box-shadow:-20px 0 60px rgba(13,24,56,.25)}@media(prefers-reduced-motion:reduce){#ficha{transition:none}}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}.facts div{border-top:1px solid var(--line);padding-top:6px;font-size:14px}.facts b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.pl{padding:0;border:1px solid var(--line);background:#fff;border-radius:12px;cursor:zoom-in;line-height:0;overflow:hidden;width:100%}.pl img{width:100%;height:auto}
+.planta{display:grid;grid-template-columns:140px minmax(0,1fr);gap:14px;align-items:center;margin:14px 0;padding:10px;border:1px solid var(--line);border-radius:12px}
+.planta button{padding:0;border:0;background:#f4f2ec;border-radius:8px;cursor:zoom-in;line-height:0;overflow:hidden}.planta img{width:140px;height:126px;object-fit:contain}
+.planta small{display:block;color:var(--mut);font-size:13px}.planta b{font-size:15px}
+#zoom{position:fixed;inset:0;background:rgba(13,24,56,.82);display:none;align-items:center;justify-content:center;z-index:40;padding:24px;cursor:zoom-out}#zoom.on{display:flex}#zoom img{max-width:min(94vw,1100px);max-height:90vh;background:#fff;border-radius:10px;padding:10px}
+.tag{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--mut);white-space:nowrap}
+@media(max-width:600px){.mapa{grid-template-columns:30px repeat(4,minmax(0,1fr))}.cell{font-size:13px;padding:5px}.planta{grid-template-columns:96px minmax(0,1fr)}.planta img{width:96px;height:88px}}
+</style></head><body>
+
+<header class="band hero"><div class="wrap">
+  <div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · ÁREA DO CONSTRUTOR</div>
+  <h1>Micha <b>MZ7</b></h1>
+  <p class="kick" style="margin-top:8px">Plantas por unidade. Clique no apartamento, no espelho ou na planta do andar, para abrir a planta dele.</p>
+  <div class="kpis" id="kpis"></div>
+</div></header>
+<div class="faixa" id="faixa" role="status"></div>
+
+<section class="band" style="background:var(--soft)"><div class="wrap two">
+  <div><h2>Espelho de unidades</h2><p class="kick" id="mapaSub"></p>
+    <div class="legend" id="leg"></div>
+    <div class="mapa" id="mapa"></div></div>
+  <div><h2>Planta do andar</h2><p class="kick">Passe o mouse para ver a unidade; clique para abrir a planta dela.</p>
+    <div class="bar"><div class="seg" role="group" aria-label="Andar" id="abas"></div></div>
+    <div class="andar"><img id="fundo" alt=""><svg id="sv" viewBox="0 0 1620 1460" preserveAspectRatio="none" role="img" aria-label="Planta do andar com as unidades clicáveis"></svg></div></div>
+</div></section>
+
+<footer class="band"><div class="wrap sm mut">
+  <p>As plantas por unidade foram recortadas da planta humanizada do pavimento (arquivo 08 do projeto). Do 2º e do 3º andar a planta é a mesma: o 301 é igual ao 201, e assim por diante. Áreas privativas conforme o quadro do projeto.</p>
+</div></footer>
+
+<div id="zoom" role="dialog" aria-label="Planta ampliada"><img alt=""></div>
+<aside id="ficha" aria-hidden="true" aria-label="Ficha da unidade"></aside>
+<script>
+// No portal o co_render troca __DATA__ pelo JSON da página (ex.: {"M":{"201":{"status":"vendida"}}}).
+// Fora dele não há troca, o identificador não existe e a página segue só com as plantas.
+const DATA=(()=>{try{return __DATA__}catch(e){return {}}})()||{};
+const BASE=location.pathname.startsWith('/construtor/')?'/construtor/paginas/micha/':'micha/';
+const AND={terreo:{nome:'Térreo',img:'andar-terreo'},tipo:{nome:'2º e 3º andar',img:'andar-tipo'},cobertura:{nome:'4º andar',img:'andar-cobertura'}};
+const POL={terreo:{101:'1604,706 964,706 964,1322 1604,1322',102:'18,706 658,706 658,1322 18,1322',103:'18,283 520,283 520,58 812,58 812,706 18,706',104:'1604,283 1102,283 1102,58 810,58 810,706 1604,706'},
+ tipo:{201:'1604,692 964,692 964,1442 1287,1442 1287,1305 1604,1305',202:'18,692 658,692 658,1442 335,1442 335,1305 18,1305',203:'18,262 520,262 520,35 812,35 812,692 18,692',204:'1604,262 1102,262 1102,35 810,35 810,692 1604,692'},
+ cobertura:{401:'1094,262 814,262 814,692 964,692 964,1442 1292,1442 1292,1305 1379,1305 1379,675 1094,675',402:'528,262 808,262 808,692 658,692 658,1442 330,1442 330,1305 243,1305 243,675 528,675'}};
+const AREA={1:'31,07',2:'31,07',3:'31,27',4:'31,29'},AREA_T={1:'34,52',2:'34,52',3:'31,27',4:'31,29'},AREA_C={1:'33,33',2:'33,33'};
+// 14 apartamentos: térreo 101-104, 2º 201-204, 3º 301-304 (mesma planta do 2º), 4º 401-402.
+const U=[];[[1,4],[2,4],[3,4],[4,2]].forEach(([f,n])=>{for(let i=1;i<=n;i++){const u=f*100+i;
+  U.push({u,f,i,andar:f===1?'terreo':f===4?'cobertura':'tipo',planta:f===3?200+i:u,area:f===1?AREA[i]:f===4?AREA_C[i]:AREA_T[i]})}});
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ST={vendida:'Vendida',disponivel:'Disponível',reservada:'Reservada',permuta:'Permuta'};
+const st=u=>((DATA.M||{})[u]||{}).status||'';
+function topo(){const a=U.map(x=>+x.area.replace(',','.'));
+  $('#kpis').innerHTML=`<div class="kpi"><div class="big">${U.length}</div><small>apartamentos</small></div><div class="kpi"><div class="big">4</div><small>andares</small></div><div class="kpi"><div class="big">${String(Math.min(...a)).replace('.',',')} a ${String(Math.max(...a)).replace('.',',')} m²</div><small>de área privativa</small></div>`;
+  const tem=U.some(x=>st(x.u));
+  $('#faixa').innerHTML=tem?'Situação de cada unidade conforme o espelho da construtora.':'Espelho só com as plantas: a situação de venda de cada unidade entra quando a construtora mandar o espelho.';
+  $('#leg').innerHTML=tem?Object.entries(ST).map(([k,v])=>`<span><i style="background:${{vendida:'var(--gb)',disponivel:'var(--disp)',permuta:'var(--mut)',reservada:'#a8e0c4'}[k]}"></i>${v}</span>`).join(''):'';}
+function mapa(){let h='';for(let f=4;f>=1;f--){h+=`<div class="fl">${f===1?'Térreo':f+'º'}</div>`;for(let i=1;i<=4;i++){const x=U.find(y=>y.u===f*100+i);
+  h+=x?`<button class="cell ${st(x.u)}" data-u="${x.u}">${x.u}<span>${x.area} m²${st(x.u)?' · '+ST[st(x.u)]:''}</span></button>`:'<div class="vazio"></div>'}}
+  $('#mapa').innerHTML=h;$('#mapaSub').textContent='Cada quadrado é um apartamento, do térreo ao 4º andar.';}
+let andar='terreo';
+function mostra(a){andar=a;$('#fundo').src=BASE+AND[a].img+'.jpg';$('#fundo').alt='Planta do '+AND[a].nome;
+  $('#abas').innerHTML=Object.keys(AND).map(k=>`<button data-a="${k}" aria-pressed="${k===a}">${AND[k].nome}</button>`).join('');
+  $('#sv').innerHTML=Object.entries(POL[a]).map(([u,p])=>`<polygon data-p="${u}" points="${p}" tabindex="0"><title>Apto ${a==='tipo'?u+' e '+(+u+100):u}</title></polygon>`).join('');}
+const fx=$('#ficha');
+function ficha(x){const par=x.andar==='tipo'?(x.f===2?x.u+100:x.u-100):null;
+  fx.innerHTML=`<div class="bar" style="justify-content:space-between;margin-top:0"><p class="kick" style="margin:0">Unidade ${x.u} · Micha MZ7</p><button class="btn" id="fechar">Fechar</button></div>
+  <h2>Apartamento ${x.u}</h2>${st(x.u)?`<span class="tag">${ST[st(x.u)]}</span>`:''}
+  <div class="facts"><div>Área privativa<b>${x.area} m²</b></div><div>Andar<b>${x.f===1?'Térreo':x.f+'º andar'}</b></div>${par?`<div>Mesma planta<b>Apto ${par}</b></div>`:''}</div>
+  <button type="button" class="pl" data-zoom="${BASE}apto-${x.planta}.jpg" aria-label="Ampliar a planta do apartamento ${x.u}"><img src="${BASE}apto-${x.planta}.jpg" alt="Planta do apartamento ${x.u}"></button>
+  <div class="planta"><button type="button" data-zoom="${BASE}onde-${x.planta}.jpg" aria-label="Ampliar onde fica no andar"><img src="${BASE}onde-${x.planta}.jpg" alt="Onde o ${x.u} fica no andar" loading="lazy"></button><div><small>Onde fica no andar</small><b>${AND[x.andar].nome}</b><small>Clique nas imagens para ampliar</small></div></div>`;
+  fx.classList.add('on');fx.setAttribute('aria-hidden','false');fx.scrollTop=0;$('#fechar').focus();$('#fechar').onclick=fechar;}
+function fechar(){fx.classList.remove('on');fx.setAttribute('aria-hidden','true')}
+document.addEventListener('click',e=>{const z=e.target.closest('[data-zoom]'),Z=$('#zoom');if(z){Z.querySelector('img').src=z.dataset.zoom;Z.classList.add('on');e.stopPropagation();return}
+  if(e.target.closest('#zoom')){Z.classList.remove('on');return}
+  const b=e.target.closest('[data-a]');if(b)return mostra(b.dataset.a);
+  const c=e.target.closest('[data-u]');if(c&&!fx.contains(c))return ficha(U.find(x=>x.u===+c.dataset.u));
+  const p=e.target.closest('[data-p]');if(p)return ficha(U.find(x=>x.u===+p.dataset.p));},true);
+// Passar sobre a célula acende o apartamento na planta do andar (e troca de andar se preciso); e o inverso.
+document.addEventListener('mouseover',e=>{const c=e.target.closest('.cell'),p=e.target.closest('[data-p]');
+  if(c){const x=U.find(y=>y.u===+c.dataset.u);if(x.andar!==andar)mostra(x.andar)}
+  const alvo=c?U.find(y=>y.u===+c.dataset.u).planta:p?+p.dataset.p:null;
+  document.querySelectorAll('polygon').forEach(g=>g.classList.toggle('foco',+g.dataset.p===alvo));
+  document.querySelectorAll('.cell').forEach(k=>{const x=U.find(y=>y.u===+k.dataset.u);k.classList.toggle('foco',!!p&&x.planta===alvo&&x.andar===andar)});});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#zoom').classList.remove('on');fechar()}if(e.key==='Enter'&&e.target.matches('[data-p]'))e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))});
+topo();mapa();mostra('terreo');
+</script></body></html>

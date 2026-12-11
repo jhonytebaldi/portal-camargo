@@ -9,6 +9,17 @@ require_once __DIR__ . '/../lib/layout.php';
 /** Páginas ativas que o usuário pode abrir (admin = todas). */
 function co_paginas_visiveis(array $u): array {
     if (is_admin($u)) {
+        // Página nova (ex.: micha) nasce na primeira visita de um admin, como Listas 3C e Imóveis da campanha:
+        // sem isso o link direto ver.php?p=<slug> dá 403 até alguém abrir admin/migrar.php. Uma vez por sessão.
+        if (($_SESSION['co_schema'] ?? '') !== 'micha') {
+            try {
+                require_once __DIR__ . '/schema.php';
+                co_migrar(db());
+                $_SESSION['co_schema'] = 'micha';
+            } catch (Throwable $e) {
+                error_log('area-construtor: instalação automática falhou: ' . $e->getMessage());
+            }
+        }
         return db()->query('SELECT slug,nome,descricao,atualizado_em FROM co_paginas WHERE ativo=1 ORDER BY ordem,nome')->fetchAll();
     }
     $st = db()->prepare('SELECT p.slug,p.nome,p.descricao,p.atualizado_em FROM co_paginas p

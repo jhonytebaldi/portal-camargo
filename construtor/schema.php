@@ -72,6 +72,13 @@ function co_migrar(PDO $pdo): array {
         $pdo->prepare("INSERT INTO co_paginas (slug,nome,descricao,ativo,ordem) VALUES ('gbrac','GBRAC','Monteluce Residence — fluxo de recebíveis',1,10)")->execute();
         $feitos[] = 'página gbrac';
     }
+    // Micha MZ7 (r185 da baia Camargo, 11/12/2026): plantas por unidade no molde da Monteluce. Não tem pipeline de dados:
+    // o dados mínimo existe porque o co_render responde 404 com dados vazio; a situação de venda entra em M quando houver espelho.
+    $st = $pdo->prepare("SELECT COUNT(*) FROM co_paginas WHERE slug='micha'"); $st->execute();
+    if (!(int)$st->fetchColumn()) {
+        $pdo->prepare("INSERT INTO co_paginas (slug,nome,descricao,ativo,ordem,dados) VALUES ('micha','Micha MZ7','Plantas por unidade',1,20,'{\"M\":{}}')")->execute();
+        $feitos[] = 'página micha';
+    }
     $existe = (int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='area-construtor'")->fetchColumn();
     if (!$existe) {
         $pdo->prepare("INSERT INTO tools (slug,nome,descricao,icone,caminho,ativo,ordem)
