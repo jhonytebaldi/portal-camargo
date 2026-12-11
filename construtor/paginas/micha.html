@@ -51,6 +51,8 @@ polygon:hover,polygon.foco{fill:rgba(42,71,151,.18);stroke:var(--acc)}
 #zoom{position:fixed;inset:0;background:rgba(13,24,56,.82);display:none;align-items:center;justify-content:center;z-index:40;padding:24px;cursor:zoom-out}#zoom.on{display:flex}#zoom img{max-width:min(94vw,1100px);max-height:90vh;background:#fff;border-radius:10px;padding:10px}
 .tag{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--mut);white-space:nowrap}
 @media(max-width:600px){.mapa{grid-template-columns:30px repeat(4,minmax(0,1fr))}.cell{font-size:13px;padding:5px}.planta{grid-template-columns:96px minmax(0,1fr)}.planta img{width:96px;height:88px}}
+/* O Micha nao tem rotina de carga (a GBRAC tem): o "Solicitar atualizacao" da barra do portal prometeria dado em 1 hora que nao vem. */
+#coPedir{display:none}
 </style></head><body>
 
 <header class="band hero"><div class="wrap">
