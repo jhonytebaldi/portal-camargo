@@ -89,6 +89,10 @@ function co_migrar(PDO $pdo): array {
             $feitos[] = 'página joana-darc';
         }
     }
+    // Nome do prédio e construtora no lugar de "Arquitetônico 08" (Jhony, 11/12 20:53: "nada a ver... põe a logo da construtora
+    // e nome do prédio"; a tabela de vendas dele diz MZ7 Empreendimentos, Residencial Nova Brasília II, Joinville/SC).
+    // Idempotente: roda a cada migração e só toca a linha desta página.
+    $pdo->prepare("UPDATE co_paginas SET nome='Residencial Nova Brasília II', descricao='MZ7 Empreendimentos · Joinville/SC · plantas por unidade' WHERE slug='joana-darc' AND nome<>'Residencial Nova Brasília II'")->execute();
     $existe = (int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='area-construtor'")->fetchColumn();
     if (!$existe) {
         $pdo->prepare("INSERT INTO tools (slug,nome,descricao,icone,caminho,ativo,ordem)

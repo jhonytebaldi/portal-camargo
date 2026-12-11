@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rua Joana D'Arc · Área do Construtor</title>
+<title>Residencial Nova Brasília II · Área do Construtor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -53,11 +53,13 @@ polygon:hover,polygon.foco{fill:rgba(42,71,151,.18);stroke:var(--acc)}
 @media(max-width:600px){.mapa{grid-template-columns:30px repeat(4,minmax(0,1fr))}.cell{font-size:13px;padding:5px}.planta{grid-template-columns:96px minmax(0,1fr)}.planta img{width:96px;height:88px}}
 /* Esta pagina nao tem rotina de carga (a GBRAC tem): o "Solicitar atualizacao" da barra do portal prometeria dado em 1 hora que nao vem. */
 #coPedir{display:none}
+/* logo da construtora (MZ7) no topo, como a G-BRAC na Monteluce */
+.brandrow{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.brandrow .brand{margin:0}.lgb{width:auto}
 </style></head><body>
 
 <header class="band hero"><div class="wrap">
-  <div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · ÁREA DO CONSTRUTOR</div>
-  <h1>Rua Joana D'Arc <b>Arquitetônico 08</b></h1>
+  <div class="brandrow"><div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · ÁREA DO CONSTRUTOR</div><img class="lgb" style="height:44px" src="/construtor/paginas/joana-darc/mz7.png" alt="MZ7 Empreendimentos"></div>
+  <h1>Residencial Nova Brasília II <b>Joinville/SC</b></h1>
   <p class="kick" style="margin-top:8px">Plantas por unidade. Clique no apartamento, no espelho ou na planta do andar, para abrir a planta dele.</p>
   <div class="kpis" id="kpis"></div>
 </div></header>
@@ -108,7 +110,7 @@ function mostra(a){andar=a;$('#fundo').src=BASE+AND[a].img+'.jpg';$('#fundo').al
   $('#sv').innerHTML=Object.entries(POL[a]).map(([u,p])=>`<polygon data-p="${u}" points="${p}" tabindex="0"><title>Apto ${a==='tipo'?u+' e '+(+u+100):u}</title></polygon>`).join('');}
 const fx=$('#ficha');
 function ficha(x){const par=x.andar==='tipo'?(x.f===2?x.u+100:x.u-100):null;
-  fx.innerHTML=`<div class="bar" style="justify-content:space-between;margin-top:0"><p class="kick" style="margin:0">Unidade ${x.u} · Rua Joana D'Arc</p><button class="btn" id="fechar">Fechar</button></div>
+  fx.innerHTML=`<div class="bar" style="justify-content:space-between;margin-top:0"><p class="kick" style="margin:0">Unidade ${x.u} · Residencial Nova Brasília II</p><button class="btn" id="fechar">Fechar</button></div>
   <h2>Apartamento ${x.u}</h2>${st(x.u)?`<span class="tag">${ST[st(x.u)]}</span>`:''}
   <div class="facts"><div>Área privativa<b>${x.area} m²</b></div><div>Andar<b>${x.f===1?'Térreo':x.f+'º andar'}</b></div>${par?`<div>Mesma planta<b>Apto ${par}</b></div>`:''}</div>
   <button type="button" class="pl" data-zoom="${BASE}apto-${x.planta}.jpg" aria-label="Ampliar a planta do apartamento ${x.u}"><img src="${BASE}apto-${x.planta}.jpg" alt="Planta do apartamento ${x.u}"></button>
