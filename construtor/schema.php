@@ -72,12 +72,22 @@ function co_migrar(PDO $pdo): array {
         $pdo->prepare("INSERT INTO co_paginas (slug,nome,descricao,ativo,ordem) VALUES ('gbrac','GBRAC','Monteluce Residence — fluxo de recebíveis',1,10)")->execute();
         $feitos[] = 'página gbrac';
     }
-    // Micha MZ7 (r185 da baia Camargo, 11/12/2026): plantas por unidade no molde da Monteluce. Não tem pipeline de dados:
-    // o dados mínimo existe porque o co_render responde 404 com dados vazio; a situação de venda entra em M quando houver espelho.
-    $st = $pdo->prepare("SELECT COUNT(*) FROM co_paginas WHERE slug='micha'"); $st->execute();
+    // Rua Joana D'Arc, Arquitetônico 08 (baia Camargo, r185 de 11/12/2026): plantas por unidade no molde da Monteluce.
+    // Nasceu como slug 'micha'; Micha é o nome do dono, não do projeto (João, 11/12 19:41), então a linha antiga é
+    // renomeada no lugar (com as permissões e links que já tiver) em vez de criar uma segunda página.
+    // Não tem pipeline de dados: o dados mínimo existe porque o co_render responde 404 com dados vazio.
+    $st = $pdo->prepare("SELECT COUNT(*) FROM co_paginas WHERE slug='joana-darc'"); $st->execute();
     if (!(int)$st->fetchColumn()) {
-        $pdo->prepare("INSERT INTO co_paginas (slug,nome,descricao,ativo,ordem,dados) VALUES ('micha','Micha MZ7','Plantas por unidade',1,20,'{\"M\":{}}')")->execute();
-        $feitos[] = 'página micha';
+        $st = $pdo->prepare("SELECT COUNT(*) FROM co_paginas WHERE slug='micha'"); $st->execute();
+        if ((int)$st->fetchColumn()) {
+            $pdo->prepare("UPDATE co_paginas SET slug='joana-darc', nome='Rua Joana D''Arc', descricao='Arquitetônico 08 · plantas por unidade' WHERE slug='micha'")->execute();
+            $pdo->prepare("UPDATE co_user_paginas SET slug='joana-darc' WHERE slug='micha'")->execute();
+            $pdo->prepare("UPDATE co_links SET slug='joana-darc' WHERE slug='micha'")->execute();
+            $feitos[] = 'página micha renomeada para joana-darc';
+        } else {
+            $pdo->prepare("INSERT INTO co_paginas (slug,nome,descricao,ativo,ordem,dados) VALUES ('joana-darc','Rua Joana D''Arc','Arquitetônico 08 · plantas por unidade',1,20,'{\"M\":{}}')")->execute();
+            $feitos[] = 'página joana-darc';
+        }
     }
     $existe = (int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='area-construtor'")->fetchColumn();
     if (!$existe) {

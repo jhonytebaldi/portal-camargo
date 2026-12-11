@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Micha MZ7 · Área do Construtor</title>
+<title>Rua Joana D'Arc · Área do Construtor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* Mesmo molde visual da página da Monteluce (construtor/paginas/gbrac.html), a pedido do Jhony e do João (11/12/2026):
    marinho Camargo #2A4797, dourado #F2B705, Barlow Condensed nos títulos e Ubuntu no texto; espelho por andar e ficha lateral
    com a miniatura da planta. Aqui não há dado financeiro: a página é só das plantas por unidade.
-   No portal, as imagens ficam em /construtor/paginas/micha/ (BASE abaixo); fora dele, na pasta micha/ ao lado. */
+   No portal, as imagens ficam em /construtor/paginas/joana-darc/ (BASE abaixo); fora dele, na pasta joana-darc/ ao lado. */
 :root{color-scheme:light;--bg:#fff;--ink:#121a3a;--mut:#5a6385;--line:#e2e6f2;--soft:#f3f6fc;--navy:#2a4797;--acc:#f2b705;--disp:#1fa874;--gb:#2a4797;--late:#e5484d}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Ubuntu,system-ui,sans-serif;overflow-x:clip}
@@ -51,13 +51,13 @@ polygon:hover,polygon.foco{fill:rgba(42,71,151,.18);stroke:var(--acc)}
 #zoom{position:fixed;inset:0;background:rgba(13,24,56,.82);display:none;align-items:center;justify-content:center;z-index:40;padding:24px;cursor:zoom-out}#zoom.on{display:flex}#zoom img{max-width:min(94vw,1100px);max-height:90vh;background:#fff;border-radius:10px;padding:10px}
 .tag{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--mut);white-space:nowrap}
 @media(max-width:600px){.mapa{grid-template-columns:30px repeat(4,minmax(0,1fr))}.cell{font-size:13px;padding:5px}.planta{grid-template-columns:96px minmax(0,1fr)}.planta img{width:96px;height:88px}}
-/* O Micha nao tem rotina de carga (a GBRAC tem): o "Solicitar atualizacao" da barra do portal prometeria dado em 1 hora que nao vem. */
+/* Esta pagina nao tem rotina de carga (a GBRAC tem): o "Solicitar atualizacao" da barra do portal prometeria dado em 1 hora que nao vem. */
 #coPedir{display:none}
 </style></head><body>
 
 <header class="band hero"><div class="wrap">
   <div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · ÁREA DO CONSTRUTOR</div>
-  <h1>Micha <b>MZ7</b></h1>
+  <h1>Rua Joana D'Arc <b>Arquitetônico 08</b></h1>
   <p class="kick" style="margin-top:8px">Plantas por unidade. Clique no apartamento, no espelho ou na planta do andar, para abrir a planta dele.</p>
   <div class="kpis" id="kpis"></div>
 </div></header>
@@ -82,7 +82,7 @@ polygon:hover,polygon.foco{fill:rgba(42,71,151,.18);stroke:var(--acc)}
 // No portal o co_render troca __DATA__ pelo JSON da página (ex.: {"M":{"201":{"status":"vendida"}}}).
 // Fora dele não há troca, o identificador não existe e a página segue só com as plantas.
 const DATA=(()=>{try{return __DATA__}catch(e){return {}}})()||{};
-const BASE=location.pathname.startsWith('/construtor/')?'/construtor/paginas/micha/':'micha/';
+const BASE=location.pathname.startsWith('/construtor/')?'/construtor/paginas/joana-darc/':'joana-darc/';
 const AND={terreo:{nome:'Térreo',img:'andar-terreo'},tipo:{nome:'2º e 3º andar',img:'andar-tipo'},cobertura:{nome:'4º andar',img:'andar-cobertura'}};
 const POL={terreo:{101:'1604,706 964,706 964,1322 1604,1322',102:'18,706 658,706 658,1322 18,1322',103:'18,283 520,283 520,58 812,58 812,706 18,706',104:'1604,283 1102,283 1102,58 810,58 810,706 1604,706'},
  tipo:{201:'1604,692 964,692 964,1442 1287,1442 1287,1305 1604,1305',202:'18,692 658,692 658,1442 335,1442 335,1305 18,1305',203:'18,262 520,262 520,35 812,35 812,692 18,692',204:'1604,262 1102,262 1102,35 810,35 810,692 1604,692'},
@@ -108,7 +108,7 @@ function mostra(a){andar=a;$('#fundo').src=BASE+AND[a].img+'.jpg';$('#fundo').al
   $('#sv').innerHTML=Object.entries(POL[a]).map(([u,p])=>`<polygon data-p="${u}" points="${p}" tabindex="0"><title>Apto ${a==='tipo'?u+' e '+(+u+100):u}</title></polygon>`).join('');}
 const fx=$('#ficha');
 function ficha(x){const par=x.andar==='tipo'?(x.f===2?x.u+100:x.u-100):null;
-  fx.innerHTML=`<div class="bar" style="justify-content:space-between;margin-top:0"><p class="kick" style="margin:0">Unidade ${x.u} · Micha MZ7</p><button class="btn" id="fechar">Fechar</button></div>
+  fx.innerHTML=`<div class="bar" style="justify-content:space-between;margin-top:0"><p class="kick" style="margin:0">Unidade ${x.u} · Rua Joana D'Arc</p><button class="btn" id="fechar">Fechar</button></div>
   <h2>Apartamento ${x.u}</h2>${st(x.u)?`<span class="tag">${ST[st(x.u)]}</span>`:''}
   <div class="facts"><div>Área privativa<b>${x.area} m²</b></div><div>Andar<b>${x.f===1?'Térreo':x.f+'º andar'}</b></div>${par?`<div>Mesma planta<b>Apto ${par}</b></div>`:''}</div>
   <button type="button" class="pl" data-zoom="${BASE}apto-${x.planta}.jpg" aria-label="Ampliar a planta do apartamento ${x.u}"><img src="${BASE}apto-${x.planta}.jpg" alt="Planta do apartamento ${x.u}"></button>
