@@ -139,10 +139,12 @@
     x.open('POST', f.getAttribute('action') || location.href);
     x.upload.onprogress = e => { if (e.lengthComputable) b.passo('Enviando os arquivos… ' + Math.round(e.loaded / e.total * 100) + '%', e.loaded / e.total * 0.5); };
     x.upload.onload = () => b.passo(f.dataset.upload || 'Arquivos recebidos. Lendo e importando os lançamentos… aguarde.', null);
-    x.onload = () => { if (x.status >= 200 && x.status < 400 && /<html/i.test(x.responseText)) { history.replaceState(null, '', x.responseURL || location.href); document.open(); document.write(x.responseText); document.close(); window.scrollTo(0, 0); } else { b.fim(false, 'O portal não respondeu (HTTP ' + x.status + '). Os arquivos podem ter sido importados mesmo assim: recarregue a página e confira em "Todas as tentativas de envio".'); if (btn) btn.disabled = false; } };
+    x.onload = () => { if (x.status >= 200 && x.status < 400 && /<html/i.test(x.responseText)) { history.replaceState(null, '', x.responseURL || location.href); document.open(); document.write(x.responseText); document.close(); setTimeout(() => { const al = document.querySelector('[data-rolar]'); if (al) al.scrollIntoView({block: 'start'}); else window.scrollTo(0, 0); }, 50); } else { b.fim(false, 'O portal não respondeu (HTTP ' + x.status + '). Os arquivos podem ter sido importados mesmo assim: recarregue a página e confira em "Todas as tentativas de envio".'); if (btn) btn.disabled = false; } };
     x.onerror = () => { b.fim(false, 'A conexão caiu durante o envio. Recarregue a página e confira em "Todas as tentativas de envio" antes de mandar de novo.'); if (btn) btn.disabled = false; };
     x.send(new FormData(f));
   }));
+
+  { const al = document.querySelector('[data-rolar]'); if (al) setTimeout(() => al.scrollIntoView({block: 'start'}), 30); }
 
   // área de soltar arquivos
   document.querySelectorAll('.bb-solta').forEach(z => {

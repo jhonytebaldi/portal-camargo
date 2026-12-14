@@ -5,7 +5,7 @@ require_once __DIR__ . '/_comum.php';
 require_once __DIR__ . '/lib/DrivePush.php';
 $u = require_tool('busca-bancos');
 $pdo = db();
-$resultados = []; $erros = []; $ligadas = []; $boletos = []; $push = null;
+$resultados = []; $erros = []; $ligadas = []; $boletos = []; $push = null; $pixPrev = null; $pixFeito = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -37,7 +37,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => true, 'total' => count($pares), 'proximo' => min(count($pares), $de + $qtd), 'enviados' => $r['enviados'], 'iguais' => $r['iguais'], 'erros' => $r['erros']], JSON_UNESCAPED_UNICODE); exit;
         } catch (Throwable $e) { echo json_encode(['ok' => false, 'erros' => [$e->getMessage()]], JSON_UNESCAPED_UNICODE); exit; }
     }
-    if ($acao === 'omie_cash') {   // Omie Cash direto da API do Omie + liga as contas pelo cadastro do Omie
+    if ($acao === 'pix_conferir' || $acao === 'pix_gravar') {   // relatório "Extrato Pix" do Sicoob (.xlsx): confere primeiro, grava depois
+        require_once __DIR__ . '/lib/PixRelatorio.php'; @set_time_limit(300);
+        $tmpPix = fn(string $t) => sys_get_temp_dir() . '/bbpix_' . preg_replace('/[^a-f0-9]/', '', $t) . '.json';
+        if ($acao === 'pix_conferir') {
+            $rels = []; $fs = $_FILES['pix'] ?? null;
+            if (!$fs || !is_array($fs['name']) || ($fs['name'][0] ?? '') === '') $erros[] = 'Escolha o(s) relatório(s) Pix (.xlsx).';
+            else foreach ($fs['name'] as $i => $nome) {
+                if (($fs['error'][$i] ?? 1) !== UPLOAD_ERR_OK) { $erros[] = h($nome) . ': o envio falhou.'; continue; }
+                try { $rels[] = ['arquivo' => (string)$nome] + BbPixRelatorio::ler((string)$fs['tmp_name'][$i], (string)$nome); }
+                catch (Throwable $ex) { $erros[] = h($ex instanceof RuntimeException ? $ex->getMessage() : $nome . ': não consegui ler a planilha.'); }
+            }
+            if ($rels) {
+                $tok = bin2hex(random_bytes(12)); file_put_contents($tmpPix($tok), json_encode($rels)); $_SESSION['bb_pix'] = $tok;
+                $pixPrev = ['token' => $tok, 'arquivos' => []];
+                foreach ($rels as $rel) {
+                    try { $c = BbPixRelatorio::casar($pdo, $rel); $pixPrev['arquivos'][] = ['rel' => $rel, 'casado' => $c]; }
+                    catch (Throwable $ex) { $erros[] = h($rel['arquivo']) . ': ' . h($ex->getMessage()); }
+                }
+            }
+        } else {
+            $tok = (string)($_POST['token'] ?? '');
+            if ($tok === '' || $tok !== ($_SESSION['bb_pix'] ?? '') || !is_file($tmpPix($tok))) $erros[] = 'A conferência expirou: envie os relatórios de novo.';
+            else {
+                $pixFeito = ['gravados' => 0, 'arquivos' => 0];
+                foreach ((array)json_decode((string)file_get_contents($tmpPix($tok)), true) as $rel) {
+                    try { $c = BbPixRelatorio::casar($pdo, $rel); $pixFeito['gravados'] += BbPixRelatorio::gravar($pdo, $c['pares']); $pixFeito['arquivos']++; }
+                    catch (Throwable $ex) { $erros[] = h((string)($rel['arquivo'] ?? '')) . ': ' . h($ex->getMessage()); }
+                }
+                @unlink($tmpPix($tok)); unset($_SESSION['bb_pix']);
+            }
+        }
+    } elseif ($acao === 'omie_cash') {   // Omie Cash direto da API do Omie + liga as contas pelo cadastro do Omie
         require_once __DIR__ . '/lib/Conferencia.php'; require_once __DIR__ . '/../recibos-omie/lib/OmieApi.php';
         @set_time_limit(180); $porEmp = [];
         foreach (array_keys(BbImportador::EMPRESAS) as $emp) {
@@ -136,6 +167,46 @@ bb_cabecalho('importar', $u);
       <button class="bb-btn" type="submit">Importar</button>
     </div>
   </form>
+</section>
+
+<section class="bb-card" id="pix-sicoob">
+  <h2>Relatório Pix do Sicoob (.xlsx)</h2>
+  <p>O OFX do Sicoob traz pouca coisa no Pix ("PIX EMITIDO OUTRA IF" + CPF mascarado). O relatório <b>Extrato Pix</b> do Sicoob traz o nome de quem recebeu, a chave, o banco, a descrição e o ID da transação. Mande os relatórios aqui (um por mês, pode vários de uma vez): cada Pix é ligado ao lançamento do extrato (mesma conta, dia e valor; quando há mais de um igual, desempata pelo CPF/CNPJ e pela descrição) e passa a aparecer e a ser encontrado pelo nome e pela descrição. Nada do extrato é apagado ou trocado. <b>Primeiro o portal mostra o que vai ligar; só grava quando você confirmar.</b></p>
+  <p><small>No Sicoob: Pix → Extrato Pix → escolha o período e o tipo (Pagamentos e/ou Recebimentos) → exportar em Excel (detalhado).</small></p>
+  <form method="post" enctype="multipart/form-data" data-upload="Lendo os relatórios e procurando cada Pix no extrato… aguarde.">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="pix_conferir">
+    <div class="bb-solta"><b>Arraste os relatórios Pix (.xlsx) para cá</b> ou escolha:<input type="file" name="pix[]" multiple accept=".xlsx" required><span data-nomes></span></div>
+    <div class="bb-linha-form" style="margin-top:12px"><button class="bb-btn" type="submit">Conferir</button></div>
+  </form>
+  <?php if ($pixFeito): ?><div class="bb-alerta ok" style="margin-top:12px" data-rolar><b><?= (int)$pixFeito['gravados'] ?> Pix</b> ligados aos lançamentos (<?= (int)$pixFeito['arquivos'] ?> relatório(s)). Já dá para procurar pelo nome de quem recebeu e pela descrição.</div><?php endif; ?>
+  <?php if ($pixPrev): $tp = ['pares' => 0, 'ja' => 0, 'sem_par' => 0, 'sem_extrato' => 0]; ?>
+    <h3 style="margin-top:16px" data-rolar>O que vai ser ligado</h3>
+    <div class="bb-tab-wrap"><table class="bb-tab">
+      <thead><tr><th>Relatório</th><th>Conta</th><th>Período</th><th class="num">Pix no relatório</th><th class="num">Vão ser ligados</th><th class="num">… desempatados</th><th class="num">Já ligados antes</th><th class="num">Sem lançamento igual</th><th class="num">Dia sem extrato</th></tr></thead><tbody>
+      <?php foreach ($pixPrev['arquivos'] as $a): $c = $a['casado']; $des = count(array_filter($c['pares'], fn($p) => $p[2] !== 'unico'));
+        $tp['pares'] += count($c['pares']); $tp['ja'] += $c['ja']; $tp['sem_par'] += count($c['sem_par']); $tp['sem_extrato'] += count($c['sem_extrato']); ?>
+        <tr><td><?= h($a['rel']['arquivo']) ?></td><td><?= h($c['conta']['apelido']) ?></td><td class="mono"><?= BbTexto::dataBr($a['rel']['de']) ?> a <?= BbTexto::dataBr($a['rel']['ate']) ?></td>
+          <td class="num"><?= count($a['rel']['linhas']) ?></td><td class="num"><b><?= count($c['pares']) ?></b></td><td class="num" title="Havia mais de um Pix do mesmo valor no dia: ligado pelo CPF/CNPJ, pelas letras da descrição ou pela ordem"><?= $des ?></td>
+          <td class="num"><?= (int)$c['ja'] ?></td><td class="num"><?= count($c['sem_par']) ?></td><td class="num"><?= count($c['sem_extrato']) ?></td></tr>
+      <?php endforeach; ?></tbody></table></div>
+    <?php $todos = array_merge(...array_map(fn($a) => $a['casado']['pares'], $pixPrev['arquivos'] ?: [['casado' => ['pares' => []]]])); if ($todos): usort($todos, fn($x, $y) => strcmp($x[1]['quando'], $y[1]['quando'])); ?>
+      <details style="margin-top:8px"><summary>Ver como cada Pix foi ligado (<?= count($todos) ?>)</summary>
+        <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Para / de (relatório)</th><th>Descrição (relatório)</th><th>No extrato do banco</th><th class="num">Valor</th><th>Como</th></tr></thead><tbody>
+        <?php foreach (array_slice($todos, 0, 1500) as [$lid, $r, $como, $memo]): ?><tr><td class="mono"><?= h(BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5)) ?></td><td><?= h($r['nome']) ?></td><td><?= h($r['descricao']) ?></td><td><small><?= h($memo) ?></small></td><td class="num"><?= BbTexto::brl((float)$r['valor']) ?></td>
+          <td><small><?= ['unico' => 'único no dia', 'pelo_doc' => 'pelo CPF/CNPJ', 'pela_descricao' => 'pela descrição', 'pela_ordem' => 'pela ordem'][$como] ?? $como ?></small></td></tr><?php endforeach; ?>
+        </tbody></table></div></details><?php endif; ?>
+    <?php $faltam = array_merge(...array_map(fn($a) => $a['casado']['sem_par'], $pixPrev['arquivos'] ?: [['casado' => ['sem_par' => []]]])); if ($faltam): ?>
+      <details style="margin-top:8px"><summary><?= count($faltam) ?> Pix sem lançamento igual no extrato (mesmo dia e valor)</summary>
+        <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Para / de</th><th>Descrição</th><th class="num">Valor</th></tr></thead><tbody>
+        <?php foreach (array_slice($faltam, 0, 200) as $r): ?><tr><td class="mono"><?= h(BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5)) ?></td><td><?= h($r['nome']) ?></td><td><?= h($r['descricao']) ?></td><td class="num"><?= BbTexto::brl((float)$r['valor']) ?></td></tr><?php endforeach; ?>
+        </tbody></table></div></details><?php endif; ?>
+    <?php $semExt = array_merge(...array_map(fn($a) => $a['casado']['sem_extrato'], $pixPrev['arquivos'] ?: [['casado' => ['sem_extrato' => []]]])); if ($semExt): ?>
+      <p><small><?= count($semExt) ?> Pix são de dias sem extrato importado nesta conta (<?= h(implode(', ', array_slice(array_unique(array_map(fn($r) => BbTexto::dataBr($r['data']), $semExt)), 0, 8))) ?><?= count($semExt) > 8 ? '…' : '' ?>): importe o OFX desses dias e mande o relatório de novo.</small></p><?php endif; ?>
+    <?php if ($tp['pares']): ?>
+      <form method="post" data-demora="Gravando… aguarde." style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="pix_gravar"><input type="hidden" name="token" value="<?= h($pixPrev['token']) ?>">
+        <button class="bb-btn" type="submit">Gravar: ligar <?= $tp['pares'] ?> Pix aos lançamentos</button></form>
+    <?php else: ?><p>Nada novo para ligar.</p><?php endif; ?>
+  <?php endif; ?>
 </section>
 
 <?php if (!empty($ligarOmie) && array_filter($resultados, fn($r) => $r['conta_nova'])) { require_once __DIR__ . '/lib/Conferencia.php'; try { $ligadas = array_merge($ligadas, BbOmie::vincularTudo($pdo)); } catch (Throwable $e) {} } ?>

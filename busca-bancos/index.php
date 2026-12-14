@@ -157,7 +157,9 @@ bb_cabecalho('busca', $u);
         <td class="mono"><?= BbTexto::dataBr($l['data']) ?></td>
         <td><?= bb_banco($l['banco']) ?> <span class="bb-conta"><?= h($l['apelido']) ?></span></td>
         <td><?php if ($l['contraparte'] !== ''): ?><b><?= h($l['contraparte']) ?></b> <?php elseif (($l['omie_nome'] ?? '') !== ''): ?><b><?= h($l['omie_nome']) ?></b> <span class="bb-tag" title="O extrato do banco não traz o nome; veio do título recebido no Omie (<?= h($l['omie_info']) ?>)">pelo Omie</span> <?php endif; ?><span class="bb-memo"><?= h($l['memo']) ?></span>
+          <?php if (($l['pix_nome'] ?? '') !== '' && $l['pix_nome'] === $l['contraparte']): ?><span class="bb-tag" title="O extrato do banco não traz o nome; veio do relatório Pix do Sicoob">pelo relatório Pix</span> <?php endif; ?>
           <?php if (($l['omie_info'] ?? '') !== ''): ?><br><small class="bb-omie-info">Omie: <?= h($l['omie_info']) ?></small><?php endif; ?>
+          <?php if (($l['pix_info'] ?? '') !== ''): ?><br><small class="bb-omie-info">Pix: <?= h($l['pix_info']) ?></small><?php endif; ?>
           <?php if ($l['interna']): ?><span class="bb-tag">transferência interna</span><?php endif; ?><?php if ($l['anulada']): ?><span class="bb-tag">anulada</span><?php endif; ?><?php if ($l['origem'] === 'pdf'): ?><span class="bb-tag">PDF</span><?php endif; ?>
           <?php if (!empty($l['motivo'])): ?><br><span class="bb-motivo">≈ <?= h($l['motivo']) ?></span><?php endif; ?>
           <?php if ($l['nota'] !== ''): ?><br><span class="bb-nota-lin">✎ <?= h($l['nota']) ?></span><?php endif; ?></td>
