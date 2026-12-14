@@ -95,9 +95,10 @@ final class BbPixRelatorio
         $dias = array_unique(array_column($rel['linhas'], 'data'));
         // lançamentos da conta nesses dias, na ordem do arquivo
         $st = $pdo->prepare('SELECT id, data, valor, memo, nome, doc, pix_e2e FROM bb_lanc WHERE conta_id = ? AND data BETWEEN ? AND ? ORDER BY data, id');
-        $st->execute([(int)$conta['id'], min($dias), max($dias)]);
-        $porDiaValor = []; $e2eJa = [];
+        $st->execute([(int)$conta['id'], min($dias), date('Y-m-d', strtotime(max($dias) . ' +5 days'))]);   // Pix de sábado, domingo e feriado entra no extrato no dia útil seguinte
+        $porDiaValor = []; $e2eJa = []; $porValor = [];
         foreach ($st as $l) {
+            if ($l['pix_e2e'] === '' && (float)$l['valor'] * $rel['sinal'] > 0 && preg_match('/pix/i', $l['memo'] . ' ' . $l['nome'])) $porValor[number_format((float)$l['valor'], 2, '.', '')][] = $l;
             if ($l['pix_e2e'] !== '') $e2eJa[$l['pix_e2e']] = (int)$l['id'];
             $porDiaValor[$l['data'] . '|' . number_format((float)$l['valor'], 2, '.', '')][] = $l;
         }
@@ -110,31 +111,54 @@ final class BbPixRelatorio
             if ($r['e2e'] !== '' && isset($e2eJa[$r['e2e']])) { $res['ja']++; continue; }
             $grupos[$r['data'] . '|' . number_format($r['valor'], 2, '.', '')][] = $r;
         }
+        // pontua cada combinação relatório × extrato: CPF/CNPJ (os 6 dígitos que o banco não mascara) e as 3 letras da descrição
+        $pontua = function (array $r, array $l): array {
+            $s = 0; $pista = false;
+            $mr = preg_match('/^(CPF|CNPJ)/i', self::tipoChave($r['chave'])) ? self::meio($r['chave']) : '';
+            $ml = self::meio($l['memo'] . ' ' . $l['nome'] . ' ' . ($l['doc'] !== '' ? BbTexto::docFmt($l['doc']) : ''));
+            if ($mr !== '' && $ml !== '') { $s += $mr === $ml ? 10 : -20; $pista = true; }
+            $d3 = BbTexto::norm(mb_substr(trim($r['descricao']), 0, 3));
+            if ($d3 !== '' && in_array($d3, explode(' ', BbTexto::norm($l['memo'] . ' ' . $l['nome'])), true)) $s += 3;
+            return [$s, $pista];
+        };
+        // escolhe os pares de um grupo: maior pontuação, depois dia mais próximo, depois a mesma ordem do dia
+        $escolhe = function (array $rs, array $ls, string $padrao) use ($pontua, &$res, &$usados) {
+            $nota = [];
+            foreach ($rs as $i => $r) foreach ($ls as $j => $l) {
+                [$s] = $pontua($r, $l);
+                $dias = (strtotime($l['data']) - strtotime($r['data'])) / 86400;
+                if ($padrao === 'dia_util' && ($dias < 1 || $dias > 4)) continue;
+                $nota[] = [$s, -$dias, -abs($i / max(1, count($rs) - 1) - $j / max(1, count($ls) - 1)), $i, $j];
+            }
+            usort($nota, fn($a, $b) => [$b[0], $b[1], $b[2]] <=> [$a[0], $a[1], $a[2]]);
+            $usouR = []; $usouL = [];
+            foreach ($nota as [$s, , , $i, $j]) {
+                if (isset($usouR[$i]) || isset($usouL[$j]) || $s < 0) continue;
+                $usouR[$i] = $usouL[$j] = 1; $usados[(int)$ls[$j]['id']] = 1;
+                $como = count($rs) === 1 && count($ls) === 1 ? $padrao : ($s >= 10 ? 'pelo_doc' : ($s > 0 ? 'pela_descricao' : 'pela_ordem'));
+                if ($padrao === 'dia_util' ) $como = 'dia_util';
+                $res['pares'][] = [(int)$ls[$j]['id'], $rs[$i], $como, trim($ls[$j]['memo'] . ' ' . $ls[$j]['nome']) . ($ls[$j]['data'] !== $rs[$i]['data'] ? ' (no extrato em ' . BbTexto::dataBr($ls[$j]['data']) . ')' : '')];
+            }
+            return array_values(array_diff_key($rs, $usouR));
+        };
+        $usados = []; $sobra = [];
         foreach ($grupos as $k => $rs) {
             $ls = array_values(array_filter($porDiaValor[$k] ?? [], fn($l) => $l['pix_e2e'] === ''));
-            if (!$ls) { foreach ($rs as $r) { if ($coberto($r['data'])) $res['sem_par'][] = $r; else $res['sem_extrato'][] = $r; } continue; }
-            if (count($ls) === 1 && count($rs) === 1) { $res['pares'][] = [(int)$ls[0]['id'], $rs[0], 'unico', trim($ls[0]['memo'] . ' ' . $ls[0]['nome'])]; continue; }
-            // vários no mesmo dia e valor: pontua cada combinação
-            $nota = []; $pistas = false;
-            foreach ($rs as $i => $r) {
-                $mr = self::tipoChave($r['chave']) !== '' && preg_match('/^(CPF|CNPJ)/i', self::tipoChave($r['chave'])) ? self::meio($r['chave']) : '';
-                $d3 = BbTexto::norm(mb_substr(trim($r['descricao']), 0, 3));
-                foreach ($ls as $j => $l) {
-                    $txt = $l['memo'] . ' ' . $l['nome'] . ' ' . ($l['doc'] !== '' ? BbTexto::docFmt($l['doc']) : '');
-                    $ml = self::meio($txt); $s = 0;
-                    if ($mr !== '' && $ml !== '') { $s += $mr === $ml ? 10 : -20; $pistas = true; }
-                    if ($d3 !== '') { $tok = explode(' ', BbTexto::norm($l['memo'] . ' ' . $l['nome'])); if (in_array($d3, $tok, true)) { $s += 3; $pistas = true; } }
-                    $nota[] = [$s, -abs($i / max(1, count($rs) - 1) - $j / max(1, count($ls) - 1)), $i, $j];
-                }
-            }
-            usort($nota, fn($a, $b) => [$b[0], $b[1]] <=> [$a[0], $a[1]]);
-            $usouR = []; $usouL = [];
-            foreach ($nota as [$s, , $i, $j]) {
-                if (isset($usouR[$i]) || isset($usouL[$j]) || $s < 0) continue;
-                $usouR[$i] = $usouL[$j] = 1;
-                $res['pares'][] = [(int)$ls[$j]['id'], $rs[$i], $s >= 10 ? 'pelo_doc' : ($s > 0 ? 'pela_descricao' : 'pela_ordem'), trim($ls[$j]['memo'] . ' ' . $ls[$j]['nome'])];
-            }
-            foreach ($rs as $i => $r) if (!isset($usouR[$i])) $res['sem_par'][] = $r;
+            if (!$ls) { array_push($sobra, ...$rs); continue; }
+            array_push($sobra, ...$escolhe($rs, $ls, 'unico'));
+        }
+        // o que sobrou: procura nos dias seguintes (fim de semana e feriado), só lançamentos de Pix ainda livres
+        $porV = [];
+        foreach ($sobra as $r) $porV[number_format($r['valor'], 2, '.', '')][] = $r;
+        foreach ($porV as $v => $rs) {
+            usort($rs, fn($a, $b) => strcmp($a['quando'], $b['quando']));
+            $ls = array_values(array_filter($porValor[$v] ?? [], function ($l) use ($rs, $usados) {
+                if (isset($usados[(int)$l['id']])) return false;
+                foreach ($rs as $r) { $d = (strtotime($l['data']) - strtotime($r['data'])) / 86400; if ($d >= 1 && $d <= 4) return true; }
+                return false;
+            }));
+            $resto = $ls ? $escolhe($rs, $ls, 'dia_util') : $rs;
+            foreach ($resto as $r) { if ($coberto($r['data'])) $res['sem_par'][] = $r; else $res['sem_extrato'][] = $r; }
         }
         return $res;
     }

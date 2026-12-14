@@ -193,7 +193,7 @@ bb_cabecalho('importar', $u);
       <details style="margin-top:8px"><summary>Ver como cada Pix foi ligado (<?= count($todos) ?>)</summary>
         <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Para / de (relatório)</th><th>Descrição (relatório)</th><th>No extrato do banco</th><th class="num">Valor</th><th>Como</th></tr></thead><tbody>
         <?php foreach (array_slice($todos, 0, 1500) as [$lid, $r, $como, $memo]): ?><tr><td class="mono"><?= h(BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5)) ?></td><td><?= h($r['nome']) ?></td><td><?= h($r['descricao']) ?></td><td><small><?= h($memo) ?></small></td><td class="num"><?= BbTexto::brl((float)$r['valor']) ?></td>
-          <td><small><?= ['unico' => 'único no dia', 'pelo_doc' => 'pelo CPF/CNPJ', 'pela_descricao' => 'pela descrição', 'pela_ordem' => 'pela ordem'][$como] ?? $como ?></small></td></tr><?php endforeach; ?>
+          <td><small><?= ['unico' => 'único no dia', 'pelo_doc' => 'pelo CPF/CNPJ', 'pela_descricao' => 'pela descrição', 'pela_ordem' => 'pela ordem', 'dia_util' => 'no dia útil seguinte'][$como] ?? $como ?></small></td></tr><?php endforeach; ?>
         </tbody></table></div></details><?php endif; ?>
     <?php $faltam = array_merge(...array_map(fn($a) => $a['casado']['sem_par'], $pixPrev['arquivos'] ?: [['casado' => ['sem_par' => []]]])); if ($faltam): ?>
       <details style="margin-top:8px"><summary><?= count($faltam) ?> Pix sem lançamento igual no extrato (mesmo dia e valor)</summary>
