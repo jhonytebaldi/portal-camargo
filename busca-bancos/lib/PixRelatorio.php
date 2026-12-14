@@ -170,7 +170,7 @@ final class BbPixRelatorio
     /** grava as informações do relatório nos lançamentos casados; devolve quantos */
     public static function gravar(PDO $pdo, array $pares): int
     {
-        $up = $pdo->prepare("UPDATE bb_lanc SET pix_e2e = ?, pix_nome = ?, pix_info = ?, pix_busca = ?, contraparte = CASE WHEN contraparte = '' THEN ? ELSE contraparte END WHERE id = ? AND pix_e2e = ''");
+        $up = $pdo->prepare("UPDATE bb_lanc SET pix_e2e = ?, pix_nome = ?, pix_info = ?, pix_busca = ?, contraparte = CASE WHEN contraparte = '' OR contraparte REGEXP '^[*0-9]' THEN ? ELSE contraparte END WHERE id = ? AND pix_e2e = ''");
         $n = 0;
         $pdo->beginTransaction();
         try {
@@ -323,7 +323,7 @@ final class BbExtratoSicoob
                 if ($info === '') $info = '(sem informação complementar)';
                 $nome = self::nome($r['compl']);
                 // o banco cortou o nome no OFX ("KELYN KATAYZE DI"): fica o nome inteiro
-                if ($nome !== '' && ($contra === '' || (str_starts_with(BbTexto::norm($nome), BbTexto::norm($contra)) && mb_strlen($nome) > mb_strlen($contra)))) $contra = $nome;
+                if ($nome !== '' && ($contra === '' || preg_match('/^[*0-9]/', $contra) || (str_starts_with(BbTexto::norm($nome), BbTexto::norm($contra)) && mb_strlen($nome) > mb_strlen($contra)))) $contra = $nome;
                 $up->execute([mb_substr($info, 0, 600), mb_substr($nome, 0, 200), mb_substr(BbTexto::norm($r['compl'] . ' ' . $r['doc']), 0, 800), mb_substr($contra, 0, 200), $id]);
                 $n += $up->rowCount();
             }
@@ -421,7 +421,7 @@ final class BbBoletosSicoob
 
     public static function gravar(PDO $pdo, array $rel, array $pares): int
     {
-        $up = $pdo->prepare("UPDATE bb_lanc SET pix_e2e = ?, pix_nome = ?, pix_info = ?, pix_busca = ?, contraparte = CASE WHEN contraparte = '' THEN ? ELSE contraparte END WHERE id = ? AND pix_e2e = ''");
+        $up = $pdo->prepare("UPDATE bb_lanc SET pix_e2e = ?, pix_nome = ?, pix_info = ?, pix_busca = ?, contraparte = CASE WHEN contraparte = '' OR contraparte REGEXP '^[*0-9]' THEN ? ELSE contraparte END WHERE id = ? AND pix_e2e = ''");
         $n = 0;
         $pdo->beginTransaction();
         try {

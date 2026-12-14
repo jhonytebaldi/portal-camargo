@@ -7,7 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/lib/Importador.php';   // BbTexto e BbImportador (usados na migração)
 
-const BB_SCHEMA_VERSAO = 12;   // 12: bb_lanc.cc_* (extrato conta corrente do Sicoob) · 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
+const BB_SCHEMA_VERSAO = 13;   // 13: nome do relatório no lugar do CPF mascarado em 'Pessoa / empresa' · 12: bb_lanc.cc_* (extrato conta corrente do Sicoob) · 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
 
 function bb_instalar_se_preciso(): bool
 {
@@ -217,6 +217,13 @@ function bb_migrar(PDO $pdo): array
         $n = BbImportador::refazerInternas($pdo);
         BbImportador::configSet($pdo, 'internas_regra', 2);
         $feitos[] = "transferências internas refeitas com a regra nova ($antes lançamentos marcados antes, " . (2 * $n) . " agora)";
+    }
+    // "Pessoa / empresa" que veio do OFX só com o CPF mascarado ("***.031.929-** DIA"): fica o nome das planilhas do Sicoob (uma vez)
+    if ($tem('bb_lanc') && $tem('bb_config') && (int)BbImportador::config($pdo, 'nome_relatorio', 0) < 1) {
+        $n = $pdo->exec("UPDATE bb_lanc SET contraparte = pix_nome WHERE pix_nome <> '' AND (contraparte = '' OR contraparte REGEXP '^[*0-9]')")
+           + $pdo->exec("UPDATE bb_lanc SET contraparte = cc_nome WHERE cc_nome <> '' AND (contraparte = '' OR contraparte REGEXP '^[*0-9]')");
+        BbImportador::configSet($pdo, 'nome_relatorio', 1);
+        $feitos[] = "nome das planilhas do Sicoob em $n lançamento(s) que só tinham o CPF mascarado";
     }
     if (!(int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='busca-bancos'")->fetchColumn()) {
         $pdo->prepare("INSERT INTO tools (slug,nome,descricao,icone,caminho,ativo,ordem) VALUES ('busca-bancos','Busca Bancos','Busca unificada nos extratos de todas as contas (entradas e saídas)','🏦','/busca-bancos/',1,33)")->execute();
