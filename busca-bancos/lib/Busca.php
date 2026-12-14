@@ -118,7 +118,7 @@ final class BbBusca
 {
     private const VAZIAS = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o'];
     /** texto pesquisável = o que veio do banco + a anotação feita na ferramenta */
-    private const TEXTO = "CONCAT(l.busca, ' ', l.nota_busca, ' ', l.omie_busca, ' ', l.pix_busca)";   // + quem pagou o boleto, pelo Omie + relatório Pix do Sicoob
+    private const TEXTO = "CONCAT(l.busca, ' ', l.nota_busca, ' ', l.omie_busca, ' ', l.pix_busca, ' ', l.cc_busca)";   // + quem pagou o boleto, pelo Omie + relatório Pix do Sicoob
 
     /**
      * Entende a caixa única: ['valores'=>[float], 'docs'=>[dígitos], 'datas'=>[iso], 'refs'=>[dígitos], 'palavras'=>[norm], 'sinal'=>-1|0|1]
@@ -267,14 +267,14 @@ final class BbBusca
         if (!$refs && !$docs && !$digGrafia) return [];
         // mesmos filtros da busca (período, contas, tipo…), sem as palavras; o nome é comparado aqui em PHP
         $m2 = self::montar(['sem_palavras' => 1] + $f);
-        $st = $pdo->prepare("SELECT l.id, CASE WHEN l.contraparte <> '' THEN l.contraparte ELSE l.omie_nome END AS contraparte, l.nome, CASE WHEN l.doc <> '' THEN l.doc ELSE l.omie_doc END AS doc, l.busca, l.nota_busca, l.omie_busca, l.pix_busca " . self::FROM . ' WHERE ' . $m2['where'] . ' ORDER BY l.data DESC, l.id DESC LIMIT 50000');
+        $st = $pdo->prepare("SELECT l.id, CASE WHEN l.contraparte <> '' THEN l.contraparte ELSE l.omie_nome END AS contraparte, l.nome, CASE WHEN l.doc <> '' THEN l.doc ELSE l.omie_doc END AS doc, l.busca, l.nota_busca, l.omie_busca, l.pix_busca, l.cc_busca " . self::FROM . ' WHERE ' . $m2['where'] . ' ORDER BY l.data DESC, l.id DESC LIMIT 50000');
         $st->execute($m2['args']);
         $achou = [];
         foreach ($st as $r) {
             $id = (int)$r['id'];
             if (isset($ja[$id])) continue;
             if ($r['doc'] !== '' && isset($docs[$r['doc']])) { $achou[$id] = 'mesmo CPF/CNPJ de ' . $docs[$r['doc']]; }
-            elseif ($digGrafia && ($g = self::grafiaDoDigitado($digGrafia, $pal, $r['busca'] . ' ' . $r['nota_busca'] . ' ' . $r['omie_busca'] . ' ' . $r['pix_busca'])) !== null) { $achou[$id] = $g; }
+            elseif ($digGrafia && ($g = self::grafiaDoDigitado($digGrafia, $pal, $r['busca'] . ' ' . $r['nota_busca'] . ' ' . $r['omie_busca'] . ' ' . $r['pix_busca'] . ' ' . $r['cc_busca'])) !== null) { $achou[$id] = $g; }
             else {
                 $t = $tk($r['contraparte'] !== '' ? $r['contraparte'] : $r['nome']);
                 if (count($t) < 2) continue;

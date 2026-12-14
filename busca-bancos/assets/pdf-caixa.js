@@ -2,8 +2,9 @@
    O PDF da Caixa é uma FOTO da tela (não tem texto), então o navegador lê a imagem (OCR, local: nada sai do computador)
    e só deixa importar se a conta fechar: saldo anterior ± cada lançamento = saldo impresso em cada linha. */
 (function () {
-  const sec = document.getElementById('bb-pdf'); if (!sec) return;
-  const inp = sec.querySelector('input[type=file]'), saida = sec.querySelector('[data-saida]'), base = '/busca-bancos/assets/ocr/';
+  // o PDF entra pelo mesmo quadro de envio dos .ofx: ao escolher os arquivos, os PDFs são lidos aqui e vão junto, já conferidos, no campo "dados"
+  const saida = document.querySelector('[data-saida-pdf]'); if (!saida) return;
+  const form = saida.closest('form'), inp = form.querySelector('input[type=file]'), campo = form.querySelector('[name=dados]'), base = '/busca-bancos/assets/ocr/';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const num = s => { const m = String(s || '').match(/(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})/); return m ? parseFloat(m[1].replace(/\./g, '') + '.' + m[2]) : null; };
   const brl = v => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -96,21 +97,23 @@
       (e.lanc.length ? '<div class="bb-tab-wrap" style="margin-bottom:10px"><table class="bb-tab"><thead><tr><th>Data</th><th>Histórico</th><th>Favorecido</th><th>CPF/CNPJ</th><th>Nº doc</th><th class="num">Valor</th><th class="num">Saldo</th></tr></thead><tbody>' +
         e.lanc.map(l => '<tr' + (l.erro ? ' style="background:#fdecea"' : '') + '><td class="mono">' + esc(l.data.split('-').reverse().join('/')) + '</td><td>' + esc(l.memo) + '</td><td>' + esc(l.nome) + '</td><td class="mono">' + esc(l.doc) + '</td><td class="mono">' + esc(l.checknum) +
           '</td><td class="num ' + (l.valor >= 0 ? 'ent' : 'sai') + '">' + brl(l.valor) + '</td><td class="num">' + brl(l.saldo) + '</td></tr>').join('') + '</tbody></table></div>' : '')).join('') +
-      (bons.length ? '<p>Confira os nomes acima (a leitura de imagem pode trocar uma letra; os valores estão garantidos pelo saldo).</p><button type="button" class="bb-btn" data-enviar>Importar ' + bons.length + ' extrato(s)</button>' : '');
-    const b = saida.querySelector('[data-enviar]');
-    if (b) b.addEventListener('click', () => { const f = sec.querySelector('form[data-envio]'); f.querySelector('[name=dados]').value = JSON.stringify(bons); b.disabled = true; if (window.bbProgresso) bbProgresso(saida).passo('Importando ' + bons.length + ' extrato(s)… aguarde.', null); f.submit(); });
+      (bons.length ? '<p class="bb-nota">Confira os nomes acima (a leitura de imagem pode trocar uma letra; os valores estão garantidos pelo saldo). <b>' + bons.length + ' extrato(s) da Caixa vão ser importados quando você clicar em Enviar.</b></p>' : '');
+    campo.value = bons.length ? JSON.stringify(bons) : '';
   }
 
   inp.addEventListener('change', async () => {
-    if (!inp.files.length) return;
-    saida.innerHTML = '';
-    const b = window.bbProgresso ? bbProgresso(saida) : {passo() {}, fim() {}}, n = inp.files.length;
-    b.passo('Carregando o leitor de imagens (a primeira vez demora alguns segundos)…', null);
+    const pdfs = [...inp.files].filter(f => /\.pdf$/i.test(f.name));
+    campo.value = ''; saida.innerHTML = '';
+    if (!pdfs.length) return;
+    form.dataset.lendo = '1';
+    const b = window.bbProgresso ? bbProgresso(saida) : {passo() {}, fim() {}}, n = pdfs.length;
+    b.passo('Carregando o leitor de imagens para o PDF da Caixa (a primeira vez demora alguns segundos)…', null);
     try {
       const exts = [];
-      for (let a = 0; a < n; a++) exts.push(await ler(inp.files[a], (pg, tot) => b.passo('Lendo ' + inp.files[a].name + ' — página ' + (pg + 1) + ' de ' + tot + (n > 1 ? ' (arquivo ' + (a + 1) + ' de ' + n + ')' : ''), (a + pg / tot) / n)));
+      for (let a = 0; a < n; a++) exts.push(await ler(pdfs[a], (pg, tot) => b.passo('Lendo ' + pdfs[a].name + ' — página ' + (pg + 1) + ' de ' + tot + (n > 1 ? ' (PDF ' + (a + 1) + ' de ' + n + ')' : ''), (a + pg / tot) / n)));
       mostrar(exts);
     }
     catch (e) { saida.innerHTML = '<div class="bb-alerta erro">Não consegui ler o PDF neste navegador (' + esc(e && e.message || e) + '). Tente no Chrome atualizado ou me envie o arquivo para converter.</div>'; }
+    delete form.dataset.lendo;
   });
 })();

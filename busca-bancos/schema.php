@@ -7,7 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/lib/Importador.php';   // BbTexto e BbImportador (usados na migração)
 
-const BB_SCHEMA_VERSAO = 11;   // 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
+const BB_SCHEMA_VERSAO = 12;   // 12: bb_lanc.cc_* (extrato conta corrente do Sicoob) · 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
 
 function bb_instalar_se_preciso(): bool
 {
@@ -136,6 +136,10 @@ function bb_migrar(PDO $pdo): array
         $pdo->exec("ALTER TABLE bb_lanc ADD COLUMN pix_e2e VARCHAR(40) NOT NULL DEFAULT '', ADD COLUMN pix_nome VARCHAR(200) NOT NULL DEFAULT '',
             ADD COLUMN pix_info VARCHAR(400) NOT NULL DEFAULT '', ADD COLUMN pix_busca VARCHAR(800) NOT NULL DEFAULT '', ADD KEY ix_bbl_pix (pix_e2e)");
         $feitos[] = 'bb_lanc.pix_*';
+    }
+    if ($tem('bb_lanc') && !$col('bb_lanc', 'cc_info')) {   // informações complementares inteiras do "Extrato conta corrente" do Sicoob (o OFX corta)
+        $pdo->exec("ALTER TABLE bb_lanc ADD COLUMN cc_info VARCHAR(600) NOT NULL DEFAULT '', ADD COLUMN cc_nome VARCHAR(200) NOT NULL DEFAULT '', ADD COLUMN cc_busca VARCHAR(800) NOT NULL DEFAULT ''");
+        $feitos[] = 'bb_lanc.cc_*';
     }
     if (!$tem('bb_omie_pend')) {   // crédito de boleto com mais de um título possível no Omie, esperando escolha manual
         $pdo->exec("CREATE TABLE bb_omie_pend (lanc_id INT UNSIGNED PRIMARY KEY, empresa VARCHAR(20) NOT NULL, candidatos MEDIUMTEXT NOT NULL, criado_em DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");

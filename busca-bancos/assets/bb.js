@@ -133,6 +133,7 @@
   document.querySelectorAll('form[data-upload]').forEach(f => f.addEventListener('submit', ev => {
     if (!window.FormData || !window.XMLHttpRequest) return;
     ev.preventDefault();
+    if (f.dataset.lendo) { alert('Ainda estou lendo o PDF da Caixa. Espere a leitura terminar e clique em Enviar de novo.'); return; }
     const b = bbProgresso(f.parentNode, f), btn = f.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
     b.passo('Enviando os arquivos… 0%', 0);
     const x = new XMLHttpRequest();
@@ -141,7 +142,10 @@
     x.upload.onload = () => b.passo(f.dataset.upload || 'Arquivos recebidos. Lendo e importando os lançamentos… aguarde.', null);
     x.onload = () => { if (x.status >= 200 && x.status < 400 && /<html/i.test(x.responseText)) { history.replaceState(null, '', x.responseURL || location.href); document.open(); document.write(x.responseText); document.close(); setTimeout(() => { const al = document.querySelector('[data-rolar]'); if (al) al.scrollIntoView({block: 'start'}); else window.scrollTo(0, 0); }, 50); } else { b.fim(false, 'O portal não respondeu (HTTP ' + x.status + '). Os arquivos podem ter sido importados mesmo assim: recarregue a página e confira em "Todas as tentativas de envio".'); if (btn) btn.disabled = false; } };
     x.onerror = () => { b.fim(false, 'A conexão caiu durante o envio. Recarregue a página e confira em "Todas as tentativas de envio" antes de mandar de novo.'); if (btn) btn.disabled = false; };
-    x.send(new FormData(f));
+    // os PDFs já foram lidos no navegador (campo "dados"): não sobem como arquivo
+    const fd = new FormData(f), inpF = f.querySelector('input[type=file]');
+    if (inpF && inpF.name) { fd.delete(inpF.name); [...inpF.files].filter(a => !/\.pdf$/i.test(a.name)).forEach(a => fd.append(inpF.name, a)); }
+    x.send(fd);
   }));
 
   { const al = document.querySelector('[data-rolar]'); if (al) setTimeout(() => al.scrollIntoView({block: 'start'}), 30); }

@@ -5,7 +5,7 @@ require_once __DIR__ . '/_comum.php';
 require_once __DIR__ . '/lib/DrivePush.php';
 $u = require_tool('busca-bancos');
 $pdo = db();
-$resultados = []; $erros = []; $ligadas = []; $boletos = []; $push = null; $pixPrev = null; $pixFeito = null;
+$resultados = []; $erros = []; $ligadas = []; $boletos = []; $push = null; $relPrev = null; $relFeito = null; $planilhas = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -37,36 +37,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => true, 'total' => count($pares), 'proximo' => min(count($pares), $de + $qtd), 'enviados' => $r['enviados'], 'iguais' => $r['iguais'], 'erros' => $r['erros']], JSON_UNESCAPED_UNICODE); exit;
         } catch (Throwable $e) { echo json_encode(['ok' => false, 'erros' => [$e->getMessage()]], JSON_UNESCAPED_UNICODE); exit; }
     }
-    if ($acao === 'pix_conferir' || $acao === 'pix_gravar') {   // relatório "Extrato Pix" do Sicoob (.xlsx): confere primeiro, grava depois
+    if ($acao === 'relat_gravar') {   // relatórios .xlsx do Sicoob conferidos no envio: grava depois da confirmação
         require_once __DIR__ . '/lib/PixRelatorio.php'; @set_time_limit(300);
-        $tmpPix = fn(string $t) => sys_get_temp_dir() . '/bbpix_' . preg_replace('/[^a-f0-9]/', '', $t) . '.json';
-        if ($acao === 'pix_conferir') {
-            $rels = []; $fs = $_FILES['pix'] ?? null;
-            if (!$fs || !is_array($fs['name']) || ($fs['name'][0] ?? '') === '') $erros[] = 'Escolha o(s) relatório(s) Pix (.xlsx).';
-            else foreach ($fs['name'] as $i => $nome) {
-                if (($fs['error'][$i] ?? 1) !== UPLOAD_ERR_OK) { $erros[] = h($nome) . ': o envio falhou.'; continue; }
-                try { $rels[] = ['arquivo' => (string)$nome] + BbPixRelatorio::ler((string)$fs['tmp_name'][$i], (string)$nome); }
-                catch (Throwable $ex) { $erros[] = h($ex instanceof RuntimeException ? $ex->getMessage() : $nome . ': não consegui ler a planilha.'); }
+        $tok = (string)($_POST['token'] ?? ''); $arq = sys_get_temp_dir() . '/bbrel_' . preg_replace('/[^a-f0-9]/', '', $tok) . '.json';
+        if ($tok === '' || $tok !== ($_SESSION['bb_rel'] ?? '') || !is_file($arq)) $erros[] = 'A conferência expirou: envie os relatórios de novo.';
+        else {
+            $relFeito = ['gravados' => 0, 'arquivos' => 0];
+            foreach ((array)json_decode((string)file_get_contents($arq), true) as $rel) {
+                try { $c = BbRelatorioSicoob::casar($pdo, $rel); $relFeito['gravados'] += BbRelatorioSicoob::gravar($pdo, $rel, $c['pares']); $relFeito['arquivos']++; }
+                catch (Throwable $ex) { $erros[] = h((string)($rel['arquivo'] ?? '')) . ': ' . h($ex->getMessage()); }
             }
-            if ($rels) {
-                $tok = bin2hex(random_bytes(12)); file_put_contents($tmpPix($tok), json_encode($rels)); $_SESSION['bb_pix'] = $tok;
-                $pixPrev = ['token' => $tok, 'arquivos' => []];
-                foreach ($rels as $rel) {
-                    try { $c = BbPixRelatorio::casar($pdo, $rel); $pixPrev['arquivos'][] = ['rel' => $rel, 'casado' => $c]; }
-                    catch (Throwable $ex) { $erros[] = h($rel['arquivo']) . ': ' . h($ex->getMessage()); }
-                }
-            }
-        } else {
-            $tok = (string)($_POST['token'] ?? '');
-            if ($tok === '' || $tok !== ($_SESSION['bb_pix'] ?? '') || !is_file($tmpPix($tok))) $erros[] = 'A conferência expirou: envie os relatórios de novo.';
-            else {
-                $pixFeito = ['gravados' => 0, 'arquivos' => 0];
-                foreach ((array)json_decode((string)file_get_contents($tmpPix($tok)), true) as $rel) {
-                    try { $c = BbPixRelatorio::casar($pdo, $rel); $pixFeito['gravados'] += BbPixRelatorio::gravar($pdo, $c['pares']); $pixFeito['arquivos']++; }
-                    catch (Throwable $ex) { $erros[] = h((string)($rel['arquivo'] ?? '')) . ': ' . h($ex->getMessage()); }
-                }
-                @unlink($tmpPix($tok)); unset($_SESSION['bb_pix']);
-            }
+            @unlink($arq); unset($_SESSION['bb_rel']);
         }
     } elseif ($acao === 'omie_cash') {   // Omie Cash direto da API do Omie + liga as contas pelo cadastro do Omie
         require_once __DIR__ . '/lib/Conferencia.php'; require_once __DIR__ . '/../recibos-omie/lib/OmieApi.php';
@@ -94,12 +75,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $ligarOmie = true;
     $drive = json_decode((string)($_POST['drive'] ?? ''), true) ?: [];   // [i => {id, caminho}] opcional, alinhado com arquivos[]
     $fs = $_FILES['arquivos'] ?? null; $empresa = array_key_exists($_POST['empresa'] ?? '', BbImportador::EMPRESAS) ? (string)$_POST['empresa'] : '';
-    if (!$fs || !is_array($fs['name']) || ($fs['name'][0] ?? '') === '') $erros[] = 'Escolha pelo menos um arquivo .ofx.';
-    else {
+    // PDFs da Caixa: lidos no navegador (assets/pdf-caixa.js) e enviados já conferidos, em "dados"
+    foreach ((array)json_decode((string)($_POST['dados'] ?? ''), true) as $e) {
+        $nome = (string)($e['arquivo'] ?? 'extrato.pdf');
+        try { $resultados[] = BbImportador::importarCaixaPdf($pdo, (array)$e, ['nome' => $nome, 'usuario' => (int)$u['id']]) + ['arquivo' => $nome]; }
+        catch (Throwable $ex) { $erros[] = h($nome) . ': ' . h($ex instanceof RuntimeException ? $ex->getMessage() : 'não foi possível importar') . '.'; if (!$ex instanceof RuntimeException) error_log('busca-bancos pdf: ' . $ex->getMessage()); }
+    }
+    $temArq = $fs && is_array($fs['name']) && ($fs['name'][0] ?? '') !== '';
+    if (!$temArq && !$resultados && !$erros) $erros[] = 'Escolha pelo menos um arquivo.';
+    if ($temArq) {
     // .zip (ex.: pasta baixada do Drive): abre e trata cada .ofx de dentro como um arquivo enviado, com a pasta de origem
     $entradas = []; $pdfsZip = 0;
     foreach ($fs['name'] as $i => $nome) {
         if ($fs['error'][$i] !== UPLOAD_ERR_OK) { $erros[] = h($nome) . ': o envio falhou (arquivo grande demais ou conexão interrompida).'; continue; }
+        if (preg_match('/\.xlsx$/i', (string)$nome)) { $tmpX = tempnam(sys_get_temp_dir(), 'bbx'); move_uploaded_file($fs['tmp_name'][$i], $tmpX); $planilhas[] = ['nome' => (string)$nome, 'tmp' => $tmpX]; continue; }
+        if (preg_match('/\.pdf$/i', (string)$nome)) { $erros[] = h($nome) . ': o PDF da Caixa é lido no navegador antes do envio. Espere a leitura terminar (aparece a conferência logo abaixo do quadro) e envie de novo.'; continue; }
         if (!preg_match('/\.zip$/i', (string)$nome)) { $entradas[] = ['nome' => (string)$nome, 'tmp' => $fs['tmp_name'][$i], 'drive' => $drive[$i] ?? null]; continue; }
         $z = new ZipArchive();
         if ($z->open($fs['tmp_name'][$i]) !== true) { $erros[] = h($nome) . ': não consegui abrir o .zip.'; continue; }
@@ -115,11 +105,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $achou++;
         }
         $z->close();
-        if (!$achou) $erros[] = h($nome) . ': o .zip não tem nenhum arquivo .ofx.';
+        if (!$achou && !$pdfsZip) $erros[] = h($nome) . ': o .zip não tem nenhum arquivo .ofx.';
     }
-    if ($pdfsZip) $avisoZip = $pdfsZip . ' PDF(s) dentro do .zip foram ignorados: o extrato da Caixa em PDF entra pelo quadro "Extrato da Caixa em PDF".';
+    if ($pdfsZip) $avisoZip = $pdfsZip . ' PDF(s) dentro do .zip foram ignorados: o PDF da Caixa precisa ser arrastado solto (fora do .zip), porque é lido aqui no navegador.';
     foreach ($entradas as $i => $ent) { $nome = $ent['nome'];
-        if (!preg_match('/\.(ofx|qfx)$/i', (string)$nome)) { $erros[] = h($nome) . ': não é um arquivo .ofx nem .zip. Para o extrato da Caixa em PDF use o quadro "Extrato da Caixa em PDF", logo abaixo.'; continue; }
+        if (!preg_match('/\.(ofx|qfx)$/i', (string)$nome)) { $erros[] = h($nome) . ': tipo de arquivo não aceito. Aceito .ofx, .zip com .ofx, PDF da Caixa e as planilhas do Sicoob (.xlsx).'; continue; }
         // arquivo vindo do Drive pelo navegador: guarda a pasta e o link (a pasta sugere a empresa de conta nova)
         $dm = is_array($ent['drive'] ?? null) ? $ent['drive'] : null;
         $meta = $dm && preg_match('/^[A-Za-z0-9_-]{20,}$/', (string)($dm['id'] ?? ''))
@@ -129,8 +119,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         catch (Throwable $e) { $erros[] = h(($dm['caminho'] ?? '') !== '' ? $dm['caminho'] . '/' . $nome : $nome) . ': ' . h($e instanceof RuntimeException ? $e->getMessage() : 'não foi possível ler o arquivo'); if (!$e instanceof RuntimeException) error_log('busca-bancos upload: ' . $e->getMessage()); }
         if (!empty($ent['zip'])) @unlink($ent['tmp']);
     }
+    }
     // manda para a pasta do Drive o .ofx atualizado de cada conta e mês mexido
     if ($resultados && BbDrivePush::configurado($pdo)) { @set_time_limit(300); $push = BbDrivePush::enviar($pdo, BbDrivePush::mesesDe($resultados)); }
+    // planilhas do Sicoob: lê e confere agora (depois dos OFX do mesmo envio); grava só quando confirmar
+    if ($planilhas) {
+        require_once __DIR__ . '/lib/PixRelatorio.php'; @set_time_limit(300);
+        $rels = [];
+        foreach ($planilhas as $pl) {
+            try { $rels[] = BbRelatorioSicoob::ler($pl['tmp'], $pl['nome']); }
+            catch (Throwable $ex) { $erros[] = h($ex instanceof RuntimeException ? $ex->getMessage() : $pl['nome'] . ': não consegui ler a planilha.'); }
+            @unlink($pl['tmp']);
+        }
+        if ($rels) {
+            $tok = bin2hex(random_bytes(12)); file_put_contents(sys_get_temp_dir() . '/bbrel_' . $tok . '.json', json_encode($rels)); $_SESSION['bb_rel'] = $tok;
+            $relPrev = ['token' => $tok, 'arquivos' => []];
+            foreach ($rels as $rel) {
+                try { $relPrev['arquivos'][] = ['rel' => $rel, 'casado' => BbRelatorioSicoob::casar($pdo, $rel)]; }
+                catch (Throwable $ex) { $erros[] = h($rel['arquivo']) . ': ' . h($ex->getMessage()); }
+            }
+        }
     }
     }
 }
@@ -155,59 +163,67 @@ bb_cabecalho('importar', $u);
     <?php endforeach; ?></tbody></table></div>
 <?php endif; ?>
 
-<section class="bb-card">
-  <h2>Enviar extratos (.ofx)</h2>
-  <p>Pode mandar vários de uma vez, de bancos e meses diferentes: o banco, a conta e o período são lidos de dentro de cada arquivo, e lançamentos repetidos não entram duas vezes. <b>Para trazer a pasta inteira do Drive:</b> no Drive, clique com o botão direito na pasta → <b>Fazer download</b>, e arraste aqui o .zip que baixar (se o Drive dividir em vários .zip, mande todos).</p>
-  <form method="post" enctype="multipart/form-data" data-upload="Arquivos recebidos. Lendo, importando os lançamentos e atualizando a pasta do Drive… aguarde.">
-    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-    <div class="bb-solta"><b>Arraste os arquivos .ofx (ou o .zip da pasta baixada do Drive) para cá</b> ou escolha:<input type="file" name="arquivos[]" multiple accept=".ofx,.qfx,.zip" required><span data-nomes></span></div>
+<section class="bb-card" id="enviar">
+  <h2>Enviar extratos</h2>
+  <p>Arraste aqui <b>qualquer arquivo de extrato</b>, de bancos e meses diferentes, tudo junto. O portal reconhece cada um:</p>
+  <ul style="margin:0 0 10px 18px;padding:0;color:#5d6278">
+    <li><b>.ofx</b> de qualquer banco — o banco, a conta e o período são lidos de dentro do arquivo; lançamento repetido não entra duas vezes.</li>
+    <li><b>.zip</b> com .ofx dentro — ex.: a pasta do Drive baixada (botão direito → Fazer download).</li>
+    <li><b>PDF da Caixa</b> ("Extrato por período") — lido aqui no navegador (o arquivo não sai do computador) e só entra se a conta fechar, linha a linha.</li>
+    <li><b>Planilhas do Sicoob (.xlsx)</b> — o <b>Extrato conta corrente</b> (traz inteiras as informações que o OFX corta: nome completo de quem mandou o Pix, mensagem, TED…) e o <b>Extrato Pix</b> detalhado (nome de quem recebeu os Pix enviados, chave, descrição). Elas completam os lançamentos que já estão aqui; o portal mostra antes o que vai completar e só grava quando você confirmar.</li>
+  </ul>
+  <form method="post" enctype="multipart/form-data" data-upload="Arquivos recebidos. Importando e conferindo… aguarde.">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="dados" value="">
+    <div class="bb-solta"><b>Arraste os arquivos para cá</b> (.ofx, .zip, PDF da Caixa, planilhas do Sicoob) ou escolha:<input type="file" name="arquivos[]" multiple accept=".ofx,.qfx,.zip,.pdf,.xlsx,application/pdf" required><span data-nomes></span></div>
+    <div data-saida-pdf style="margin-top:12px"></div>
     <div class="bb-linha-form" style="margin-top:12px">
       <label>Se aparecer uma conta nova, ela é da empresa
         <select name="empresa" class="bb-campo"><option value="">perguntar depois (em Contas)</option><?php foreach (BbImportador::EMPRESAS as $k => $t): ?><option value="<?= $k ?>"><?= h($t) ?></option><?php endforeach; ?></select></label>
-      <button class="bb-btn" type="submit">Importar</button>
+      <button class="bb-btn" type="submit">Enviar</button>
     </div>
   </form>
+  <p class="bb-nota" style="margin-top:10px"><small>No Sicoob: <b>Extrato conta corrente</b> → período → exportar em Excel; <b>Pix → Extrato Pix</b> → tipo Pagamentos ou Recebimentos → Excel (detalhado). Prefira sempre o .ofx como base: as planilhas só completam.</small></p>
 </section>
 
-<section class="bb-card" id="pix-sicoob">
-  <h2>Relatório Pix do Sicoob (.xlsx)</h2>
-  <p>O OFX do Sicoob traz pouca coisa no Pix ("PIX EMITIDO OUTRA IF" + CPF mascarado). O relatório <b>Extrato Pix</b> do Sicoob traz o nome de quem recebeu, a chave, o banco, a descrição e o ID da transação. Mande os relatórios aqui (um por mês, pode vários de uma vez): cada Pix é ligado ao lançamento do extrato (mesma conta, dia e valor; quando há mais de um igual, desempata pelo CPF/CNPJ e pela descrição) e passa a aparecer e a ser encontrado pelo nome e pela descrição. Nada do extrato é apagado ou trocado. <b>Primeiro o portal mostra o que vai ligar; só grava quando você confirmar.</b></p>
-  <p><small>No Sicoob: Pix → Extrato Pix → escolha o período e o tipo (Pagamentos e/ou Recebimentos) → exportar em Excel (detalhado).</small></p>
-  <form method="post" enctype="multipart/form-data" data-upload="Lendo os relatórios e procurando cada Pix no extrato… aguarde.">
-    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="pix_conferir">
-    <div class="bb-solta"><b>Arraste os relatórios Pix (.xlsx) para cá</b> ou escolha:<input type="file" name="pix[]" multiple accept=".xlsx" required><span data-nomes></span></div>
-    <div class="bb-linha-form" style="margin-top:12px"><button class="bb-btn" type="submit">Conferir</button></div>
-  </form>
-  <?php if ($pixFeito): ?><div class="bb-alerta ok" style="margin-top:12px" data-rolar><b><?= (int)$pixFeito['gravados'] ?> Pix</b> ligados aos lançamentos (<?= (int)$pixFeito['arquivos'] ?> relatório(s)). Já dá para procurar pelo nome de quem recebeu e pela descrição.</div><?php endif; ?>
-  <?php if ($pixPrev): $tp = ['pares' => 0, 'ja' => 0, 'sem_par' => 0, 'sem_extrato' => 0]; ?>
-    <h3 style="margin-top:16px" data-rolar>O que vai ser ligado</h3>
-    <div class="bb-tab-wrap"><table class="bb-tab">
-      <thead><tr><th>Relatório</th><th>Conta</th><th>Período</th><th class="num">Pix no relatório</th><th class="num">Vão ser ligados</th><th class="num">… desempatados</th><th class="num">Já ligados antes</th><th class="num">Sem lançamento igual</th><th class="num">Dia sem extrato</th></tr></thead><tbody>
-      <?php foreach ($pixPrev['arquivos'] as $a): $c = $a['casado']; $des = count(array_filter($c['pares'], fn($p) => $p[2] !== 'unico'));
-        $tp['pares'] += count($c['pares']); $tp['ja'] += $c['ja']; $tp['sem_par'] += count($c['sem_par']); $tp['sem_extrato'] += count($c['sem_extrato']); ?>
-        <tr><td><?= h($a['rel']['arquivo']) ?></td><td><?= h($c['conta']['apelido']) ?></td><td class="mono"><?= BbTexto::dataBr($a['rel']['de']) ?> a <?= BbTexto::dataBr($a['rel']['ate']) ?></td>
-          <td class="num"><?= count($a['rel']['linhas']) ?></td><td class="num"><b><?= count($c['pares']) ?></b></td><td class="num" title="Havia mais de um Pix do mesmo valor no dia: ligado pelo CPF/CNPJ, pelas letras da descrição ou pela ordem"><?= $des ?></td>
-          <td class="num"><?= (int)$c['ja'] ?></td><td class="num"><?= count($c['sem_par']) ?></td><td class="num"><?= count($c['sem_extrato']) ?></td></tr>
-      <?php endforeach; ?></tbody></table></div>
-    <?php $todos = array_merge(...array_map(fn($a) => $a['casado']['pares'], $pixPrev['arquivos'] ?: [['casado' => ['pares' => []]]])); if ($todos): usort($todos, fn($x, $y) => strcmp($x[1]['quando'], $y[1]['quando'])); ?>
-      <details style="margin-top:8px"><summary>Ver como cada Pix foi ligado (<?= count($todos) ?>)</summary>
-        <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Para / de (relatório)</th><th>Descrição (relatório)</th><th>No extrato do banco</th><th class="num">Valor</th><th>Como</th></tr></thead><tbody>
-        <?php foreach (array_slice($todos, 0, 1500) as [$lid, $r, $como, $memo]): ?><tr><td class="mono"><?= h(BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5)) ?></td><td><?= h($r['nome']) ?></td><td><?= h($r['descricao']) ?></td><td><small><?= h($memo) ?></small></td><td class="num"><?= BbTexto::brl((float)$r['valor']) ?></td>
-          <td><small><?= ['unico' => 'único no dia', 'pelo_doc' => 'pelo CPF/CNPJ', 'pela_descricao' => 'pela descrição', 'pela_ordem' => 'pela ordem', 'dia_util' => 'no dia útil seguinte'][$como] ?? $como ?></small></td></tr><?php endforeach; ?>
-        </tbody></table></div></details><?php endif; ?>
-    <?php $faltam = array_merge(...array_map(fn($a) => $a['casado']['sem_par'], $pixPrev['arquivos'] ?: [['casado' => ['sem_par' => []]]])); if ($faltam): ?>
-      <details style="margin-top:8px"><summary><?= count($faltam) ?> Pix sem lançamento igual no extrato (mesmo dia e valor)</summary>
-        <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Para / de</th><th>Descrição</th><th class="num">Valor</th></tr></thead><tbody>
-        <?php foreach (array_slice($faltam, 0, 200) as $r): ?><tr><td class="mono"><?= h(BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5)) ?></td><td><?= h($r['nome']) ?></td><td><?= h($r['descricao']) ?></td><td class="num"><?= BbTexto::brl((float)$r['valor']) ?></td></tr><?php endforeach; ?>
-        </tbody></table></div></details><?php endif; ?>
-    <?php $semExt = array_merge(...array_map(fn($a) => $a['casado']['sem_extrato'], $pixPrev['arquivos'] ?: [['casado' => ['sem_extrato' => []]]])); if ($semExt): ?>
-      <p><small><?= count($semExt) ?> Pix são de dias sem extrato importado nesta conta (<?= h(implode(', ', array_slice(array_unique(array_map(fn($r) => BbTexto::dataBr($r['data']), $semExt)), 0, 8))) ?><?= count($semExt) > 8 ? '…' : '' ?>): importe o OFX desses dias e mande o relatório de novo.</small></p><?php endif; ?>
-    <?php if ($tp['pares']): ?>
-      <form method="post" data-demora="Gravando… aguarde." style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="pix_gravar"><input type="hidden" name="token" value="<?= h($pixPrev['token']) ?>">
-        <button class="bb-btn" type="submit">Gravar: ligar <?= $tp['pares'] ?> Pix aos lançamentos</button></form>
-    <?php else: ?><p>Nada novo para ligar.</p><?php endif; ?>
-  <?php endif; ?>
+<?php if ($relFeito): ?><div class="bb-alerta ok" data-rolar><b><?= (int)$relFeito['gravados'] ?> lançamento(s)</b> completados com as planilhas do Sicoob (<?= (int)$relFeito['arquivos'] ?> planilha(s)). Já dá para procurar pelos nomes e descrições novos.</div><?php endif; ?>
+<?php if ($relPrev): $tp = 0;
+  $vis = fn(array $rel, array $r) => $rel['tipo'] === 'extrato'
+      ? ['quando' => BbTexto::dataBr($r['data']), 'quem' => BbExtratoSicoob::nome($r['compl']), 'texto' => trim($r['historico'] . ' — ' . str_replace("\n", ' · ', $r['compl']), ' —'), 'valor' => (float)$r['valor'], 'ord' => $r['data'] . sprintf('%06d', $r['ordem'])]
+      : ['quando' => BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5), 'quem' => $r['nome'], 'texto' => $r['descricao'], 'valor' => (float)$r['valor'], 'ord' => $r['quando']]; ?>
+<section class="bb-card" id="relatorios">
+  <h2 data-rolar>Planilhas do Sicoob: o que vai ser completado</h2>
+  <div class="bb-tab-wrap"><table class="bb-tab">
+    <thead><tr><th>Planilha</th><th>Tipo</th><th>Conta</th><th>Período</th><th class="num">Linhas</th><th class="num">Vão ser completados</th><th class="num">… desempatados</th><th class="num">Já completados antes</th><th class="num">Sem lançamento igual</th><th class="num">Dia sem OFX</th></tr></thead><tbody>
+    <?php foreach ($relPrev['arquivos'] as $a): $c = $a['casado']; $rel = $a['rel']; $tp += count($c['pares']); ?>
+      <tr><td><?= h($rel['arquivo']) ?></td><td><?= $rel['tipo'] === 'extrato' ? 'Extrato conta corrente' : 'Extrato Pix' ?></td><td><?= bb_banco($c['conta']['banco']) ?> <?= h($c['conta']['apelido']) ?></td>
+        <td class="mono"><?= BbTexto::dataBr($rel['de']) ?> a <?= BbTexto::dataBr($rel['ate']) ?></td><td class="num"><?= count($rel['linhas']) ?></td><td class="num"><b><?= count($c['pares']) ?></b></td>
+        <td class="num" title="Havia mais de um lançamento do mesmo valor no dia: ligado pelo CPF/CNPJ, pela descrição ou pela ordem"><?= count(array_filter($c['pares'], fn($p) => $p[2] !== 'unico')) ?></td>
+        <td class="num"><?= (int)$c['ja'] ?></td><td class="num"><?= count($c['sem_par']) ?></td><td class="num"><?= count($c['sem_extrato']) ?></td></tr>
+      <?php if ($rel['tipo'] === 'extrato' && ($rel['saldo_erros'] || $rel['max_linhas'])): ?><tr><td colspan="10"><small class="bb-incompleto">⚠ <?= $rel['saldo_erros'] ? 'Os saldos diários não fecham em ' . count($rel['saldo_erros']) . ' dia(s) (' . h(implode(', ', array_map([BbTexto::class, 'dataBr'], array_slice($rel['saldo_erros'], 0, 5)))) . '): a planilha pode estar incompleta. ' : '' ?><?= $rel['max_linhas'] ? 'A planilha tem exatamente ' . number_format($rel['max_linhas'], 0, ',', '.') . ' linhas: pode ser o limite da exportação do Sicoob. Os saldos de cada dia fecham, mas confira se o último dia (' . BbTexto::dataBr($rel['ate']) . ') é mesmo o fim do período pedido; se não for, exporte o resto em outro arquivo.' : '' ?></small></td></tr><?php endif; ?>
+    <?php endforeach; ?></tbody></table></div>
+  <?php $todos = []; foreach ($relPrev['arquivos'] as $a) foreach ($a['casado']['pares'] as $p) $todos[] = [$vis($a['rel'], $p[1]), $p[2], $p[3]];
+    if ($todos): usort($todos, fn($x, $y) => strcmp($x[0]['ord'], $y[0]['ord'])); ?>
+    <details style="margin-top:8px"><summary>Ver como cada linha foi ligada (<?= count($todos) ?>)</summary>
+      <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Nome (planilha)</th><th>Texto (planilha)</th><th>Hoje no extrato do banco</th><th class="num">Valor</th><th>Como</th></tr></thead><tbody>
+      <?php foreach (array_slice($todos, 0, 3000) as [$v, $como, $memo]): ?><tr><td class="mono"><?= h($v['quando']) ?></td><td><?= h($v['quem']) ?></td><td><small><?= h(mb_substr($v['texto'], 0, 160)) ?></small></td><td><small><?= h($memo) ?></small></td><td class="num"><?= BbTexto::brl($v['valor']) ?></td>
+        <td><small><?= ['unico' => 'único no dia', 'pelo_doc' => 'pelo CPF/CNPJ', 'pela_descricao' => 'pela descrição', 'pela_ordem' => 'pela ordem', 'dia_util' => 'no dia útil seguinte'][$como] ?? $como ?></small></td></tr><?php endforeach; ?>
+      </tbody></table></div></details><?php endif; ?>
+  <?php $faltam = []; foreach ($relPrev['arquivos'] as $a) foreach ($a['casado']['sem_par'] as $r) $faltam[] = $vis($a['rel'], $r); if ($faltam): ?>
+    <details style="margin-top:8px"><summary><?= count($faltam) ?> linha(s) sem lançamento igual no extrato (mesmo dia e valor)</summary>
+      <div class="bb-tab-wrap"><table class="bb-tab"><thead><tr><th>Quando</th><th>Nome</th><th>Texto</th><th class="num">Valor</th></tr></thead><tbody>
+      <?php foreach (array_slice($faltam, 0, 300) as $v): ?><tr><td class="mono"><?= h($v['quando']) ?></td><td><?= h($v['quem']) ?></td><td><small><?= h(mb_substr($v['texto'], 0, 160)) ?></small></td><td class="num"><?= BbTexto::brl($v['valor']) ?></td></tr><?php endforeach; ?>
+      </tbody></table></div></details><?php endif; ?>
+  <?php $semExt = []; foreach ($relPrev['arquivos'] as $a) foreach ($a['casado']['sem_extrato'] as $r) $semExt[] = $r['data']; if ($semExt): $ds = array_values(array_unique($semExt)); sort($ds); ?>
+    <p><small><?= count($semExt) ?> linha(s) são de dias sem OFX importado nessa conta (<?= h(implode(', ', array_map([BbTexto::class, 'dataBr'], array_slice($ds, 0, 8)))) ?><?= count($ds) > 8 ? '…' : '' ?>): elas não entram agora. Importe o OFX desses dias e mande a planilha de novo.</small></p><?php endif; ?>
+  <?php if ($tp): ?>
+    <form method="post" data-demora="Gravando… aguarde." style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="relat_gravar"><input type="hidden" name="token" value="<?= h($relPrev['token']) ?>">
+      <button class="bb-btn" type="submit">Gravar: completar <?= $tp ?> lançamento(s)</button></form>
+  <?php else: ?><p>Nada novo para completar.</p><?php endif; ?>
 </section>
+<?php endif; ?>
+
+
+
 
 <?php if (!empty($ligarOmie) && array_filter($resultados, fn($r) => $r['conta_nova'])) { require_once __DIR__ . '/lib/Conferencia.php'; try { $ligadas = array_merge($ligadas, BbOmie::vincularTudo($pdo)); } catch (Throwable $e) {} } ?>
 <?php if ($push): ?><div class="bb-alerta <?= $push['erros'] ? 'erro' : 'ok' ?>"><b>Google Drive:</b> <?php if ($push['enviados']): ?><?= (int)$push['enviados'] ?> arquivo(s) atualizado(s) na pasta (<?= h(implode(', ', array_slice($push['arquivos'], 0, 6))) . (count($push['arquivos']) > 6 ? '…' : '') ?>).<?php elseif (!$push['erros']): ?>a pasta já estava em dia (nada mudou nos meses deste arquivo).<?php endif; ?><?php if ($push['erros']): ?> Falhou: <?= h(implode(' · ', array_slice($push['erros'], 0, 3))) ?>. A importação valeu mesmo assim; use "Enviar o que mudou" (seção do Google Drive, abaixo) para tentar de novo.<?php endif; ?></div><?php endif; ?>
@@ -221,14 +237,7 @@ bb_cabecalho('importar', $u);
   <form method="post" data-demora="Buscando os extratos no Omie e identificando quem pagou os boletos… pode levar alguns minutos."><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="omie_cash"><button class="bb-btn" type="submit">Atualizar do Omie</button></form>
 </section>
 
-<section class="bb-card" id="bb-pdf">
-  <h2>Extrato da Caixa em PDF</h2>
-  <p>Para a Caixa, que só entrega o "Extrato por período" em PDF. O PDF é uma foto da tela, então a leitura é feita aqui no seu navegador (o arquivo não sai do computador) e <b>só é importado se a conta fechar</b>: saldo anterior ± cada lançamento tem que dar o saldo impresso em cada linha. Se um número for lido errado, o arquivo é recusado.</p>
-  <div class="bb-solta"><b>Arraste os PDFs da Caixa para cá</b> ou escolha:<input type="file" multiple accept=".pdf,application/pdf"><span data-nomes></span></div>
-  <div data-saida style="margin-top:12px"></div>
-  <form method="post" data-envio hidden><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="acao" value="pdf"><input type="hidden" name="dados" value=""></form>
-  <p class="bb-nota" style="margin-top:10px">A sincronização automática do Drive só envia arquivos .ofx. Os PDFs da Caixa precisam passar por este quadro. Os outros bancos (Sicoob, Sicredi, Inter, Asaas) têm .ofx: prefira sempre o .ofx.</p>
-</section>
+
 
 <section class="bb-card" id="drive-envio">
   <h2>Cópia na pasta do Google Drive</h2>
