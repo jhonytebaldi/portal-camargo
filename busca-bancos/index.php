@@ -28,7 +28,7 @@ $tot = BbBusca::contar($pdo, $m['where'], $m['args']);
 $ocultos = $m['ocultos'] ? BbBusca::contar($pdo, $m['ocultos'][0], $m['ocultos'][1])['n'] : 0;
 $linhas = $f['agrupar'] ? [] : BbBusca::linhas($pdo, $m, $porPagina, ($pag - 1) * $porPagina);
 $grupos = $f['agrupar'] ? BbBusca::agrupar($pdo, $m) : [];
-$parecidos = !$f['agrupar'] && !$f['parcial'] ? BbBusca::parecidos($pdo, $f, $m, $tot['n']) : [];
+$parecidos = !$f['agrupar'] && !$f['parcial'] && $f['onde'] === '' && empty($m['interp']['grupos']) ? BbBusca::parecidos($pdo, $f, $m, $tot['n']) : [];
 
 // contas dentro do filtro (para os avisos de cobertura e do que cada banco informa)
 $noFiltro = array_filter($contas, fn($c) => (!$f['contas'] || in_array((int)$c['id'], $f['contas'], true)) && (!$f['empresas'] || in_array($c['empresa'], $f['empresas'], true)));
@@ -68,7 +68,7 @@ bb_cabecalho('busca', $u);
 
 <form class="bb-form" method="get" action="/busca-bancos/" id="bb-form">
   <div class="bb-q">
-    <input type="search" name="q" value="<?= h($f['q']) ?>" placeholder="Nome, descrição, CPF/CNPJ, valor (1500 ou 1.500,00), data (15/03), nº da cobrança… pode misturar: daniela 2000" autofocus autocomplete="off" aria-label="O que procurar">
+    <input type="search" name="q" value="<?= h($f['q']) ?>" placeholder="Nome, descrição, CPF/CNPJ, valor (1500 ou 1.500,00), data (15/03), nº da cobrança… pode misturar: daniela 2000 · mais de um nome: separe com ;" autofocus autocomplete="off" aria-label="O que procurar">
     <button class="bb-btn" type="submit">Buscar</button>
     <?php if ($temFiltro): ?><a class="bb-btn bb-limpar" href="/busca-bancos/" title="Volta para a busca sem nenhum filtro">✕ Limpar filtros</a><?php endif; ?>
   </div>
@@ -99,7 +99,7 @@ bb_cabecalho('busca', $u);
       <?php endforeach; ?>
     </fieldset>
   </div>
-  <?php $avAberto = $f['tolv'] || $f['told'] || $f['vmin'] !== '' || $f['vmax'] !== '' || $f['ocultar_internas'] || $f['ocultar_anuladas'] || $f['pendentes'] || $f['origem'] !== '' || $f['agrupar'] || $f['parcial']; ?>
+  <?php $avAberto = $f['tolv'] || $f['told'] || $f['vmin'] !== '' || $f['vmax'] !== '' || $f['ocultar_internas'] || $f['ocultar_anuladas'] || $f['pendentes'] || $f['origem'] !== '' || $f['agrupar'] || $f['parcial'] || $f['onde'] !== ''; ?>
   <details class="bb-avancado"<?= $avAberto ? ' open' : '' ?>>
     <summary>Mais opções</summary>
     <div class="bb-filtros">
@@ -110,6 +110,7 @@ bb_cabecalho('busca', $u);
       <label class="bb-chk"><input type="checkbox" name="oi" value="1"<?= $f['ocultar_internas'] ? ' checked' : '' ?> data-auto> Ocultar transferências entre contas próprias <small>(marcação automática: confira antes de confiar)</small></label>
       <label class="bb-chk"><input type="checkbox" name="oa" value="1"<?= $f['ocultar_anuladas'] ? ' checked' : '' ?> data-auto> Ocultar estornos e tarifas que se anulam</label>
       <label class="bb-chk"><input type="checkbox" name="pendentes" value="1"<?= $f['pendentes'] ? ' checked' : '' ?> data-auto> Só o que ainda não foi conferido</label>
+      <label>Procurar o nome em <select name="onde" data-auto><option value="">todo o texto (descrição, anotações, planilhas)</option><option value="quem"<?= $f['onde'] === 'quem' ? ' selected' : '' ?>>só em quem pagou / recebeu</option><option value="exato"<?= $f['onde'] === 'exato' ? ' selected' : '' ?>>nome exato de quem pagou / recebeu</option></select></label>
       <label class="bb-chk"><input type="checkbox" name="parcial" value="1"<?= $f['parcial'] ? ' checked' : '' ?> data-auto> Aceitar nome parecido (parte das palavras)</label>
       <label class="bb-chk"><input type="checkbox" name="agrupar" value="1"<?= $f['agrupar'] ? ' checked' : '' ?> data-auto> Agrupar por pessoa / empresa</label>
     </div>

@@ -72,7 +72,8 @@ function bb_filtros(?array $g = null): array
         'vmin' => $num('vmin'), 'vmax' => $num('vmax'), 'tolv' => $num('tolv') === '' ? 0 : (float)$num('tolv'), 'told' => max(0, min(60, (int)($g['told'] ?? 0))),
         'ocultar_internas' => !empty($g['oi']), 'ocultar_anuladas' => !empty($g['oa']),   // padrão: mostra tudo
         'pendentes' => !empty($g['pendentes']), 'parcial' => !empty($g['parcial']),
-        'origem' => (string)($g['origem'] ?? ''), 'agrupar' => !empty($g['agrupar']), 'per' => (string)($g['per'] ?? '')];
+        'origem' => (string)($g['origem'] ?? ''), 'agrupar' => !empty($g['agrupar']), 'per' => (string)($g['per'] ?? ''),
+        'onde' => in_array($g['onde'] ?? '', ['quem', 'exato'], true) ? (string)$g['onde'] : ''];   // onde procurar o nome: todo o texto | só em quem pagou/recebeu | nome exato
     // atalhos de período
     $hoje = date('Y-m-d');
     $at = ['mes' => [date('Y-m-01'), $hoje], 'mesant' => [date('Y-m-01', strtotime('first day of last month')), date('Y-m-t', strtotime('first day of last month'))],

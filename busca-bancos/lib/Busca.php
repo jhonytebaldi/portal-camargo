@@ -118,6 +118,9 @@ final class BbBusca
 {
     private const VAZIAS = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o'];
     /** texto pesquisável = o que veio do banco + a anotação feita na ferramenta */
+    /** quem pagou / recebeu: o nome que veio do banco e os das planilhas e do Omie */
+    private const PESSOA = "CONCAT(l.contraparte, ' ', l.pix_nome, ' ', l.cc_nome, ' ', l.omie_nome)";
+    private const PESSOAS = ['l.contraparte', 'l.pix_nome', 'l.cc_nome', 'l.omie_nome'];
     private const TEXTO = "CONCAT(l.busca, ' ', l.nota_busca, ' ', l.omie_busca, ' ', l.pix_busca, ' ', l.cc_busca)";   // + quem pagou o boleto, pelo Omie + relatório Pix do Sicoob
 
     /**
@@ -159,13 +162,17 @@ final class BbBusca
     /** frase "Entendi: …" para mostrar embaixo da caixa */
     public static function explicar(array $i): array
     {
+        if (!empty($i['grupos'])) {
+            $p = array_map(fn($g) => implode(' + ', self::explicar($g + ['onde' => $i['onde'] ?? ''])), $i['grupos']);
+            return [implode('  OU  ', array_filter($p))];
+        }
         $p = [];
         foreach ($i['valores'] as $k => $v) $p[] = (in_array($k, $i['cheios'] ?? [], true) ? 'valor de ' . BbTexto::brl($v) . ' a ' . BbTexto::brl($v + 0.99) : 'valor ' . BbTexto::brl($v))
             . (in_array($k, $i['soltos'] ?? [], true) ? ' (ou "' . (int)$v . '" escrito na descrição ou na anotação)' : '');
         foreach ($i['docs'] as $d) $p[] = (strlen($d) === 11 ? 'CPF ' : 'CNPJ ') . BbTexto::docFmt($d);
         foreach ($i['datas'] as $d) $p[] = 'data ' . BbTexto::dataBr($d);
         foreach ($i['refs'] as $d) $p[] = strlen($d) <= 7 ? 'valor de ' . BbTexto::brl((float)$d) . ' a ' . BbTexto::brl((float)$d + 0.99) . ' (ou nº ' . $d . ')' : 'nº ' . $d . ' (ou valor ' . BbTexto::brl((float)$d) . ')';
-        if ($i['palavras']) $p[] = 'texto "' . implode(' ', $i['palavras']) . '"';
+        if ($i['palavras']) $p[] = match ($i['onde'] ?? '') { 'quem' => 'quem pagou/recebeu tem "' . implode(' ', $i['palavras']) . '"', 'exato' => 'quem pagou/recebeu é exatamente "' . implode(' ', $i['palavras']) . '"', default => 'texto "' . implode(' ', $i['palavras']) . '"' };
         return $p;
     }
 
@@ -173,12 +180,10 @@ final class BbBusca
      * Monta o WHERE. $f: q, de, ate, empresas[], contas[], tipo (E|S|''), vmin, vmax, tolv, told, ocultar_internas, ocultar_anuladas, origem, pendentes, parcial
      * Devolve ['where'=>sql, 'args'=>[], 'ordem'=>sql, 'interp'=>…, 'ocultos'=>[where,args] (o mesmo filtro, só os escondidos)]
      */
-    public static function montar(array $f): array
+    /** condições de UM pedaço da caixa de busca: [where[], args[], ordem extra, args da ordem] */
+    private static function parteDaCaixa(array $i, array $f, float $tolv, int $told, string $bruto): array
     {
-        $i = self::interpretar((string)($f['q'] ?? ''), !empty($f['de']) ? (int)substr((string)$f['de'], 0, 4) : null);
-        $w = []; $a = [];
-        $tolv = max(0.0, (float)($f['tolv'] ?? 0)); $told = max(0, (int)($f['told'] ?? 0));
-        // valor digitado sem centavos (2394, R$ 2.394) vale para qualquer centavo: 2394,00 até 2394,99
+        $w = []; $a = []; $ordem = ''; $ordemArgs = [];
         foreach ($i['valores'] as $k => $v) {
             $cheio = in_array($k, $i['cheios'] ?? [], true); $solto = in_array($k, $i['soltos'] ?? [], true);
             $w[] = $solto ? "(ABS(l.valor) BETWEEN ? AND ? OR CONCAT(' ', " . self::TEXTO . ", ' ') LIKE ?)" : 'ABS(l.valor) BETWEEN ? AND ?';
@@ -186,19 +191,62 @@ final class BbBusca
             if ($solto) $a[] = '% ' . (int)$v . ' %';
         }
         foreach ($i['refs'] as $d) { $w[] = '(ABS(l.valor) BETWEEN ? AND ? OR ' . self::TEXTO . ' LIKE ?)'; $a[] = (float)$d - $tolv - 0.004; $a[] = (float)$d + 0.99 + $tolv + 0.004; $a[] = '%' . $d . '%'; }
-        foreach ($i['docs'] as $d) { $w[] = '(l.doc = ? OR l.omie_doc = ? OR ' . self::TEXTO . ' LIKE ?)'; $a[] = $d; $a[] = $d; $a[] = '%' . $d . '%'; }
+        foreach ($i['docs'] as $d) {
+            // CPF digitado também acha o CPF mascarado do banco (***.031.929-**: os 6 dígitos do meio)
+            $masc = strlen($d) === 11 ? '%' . substr($d, 3, 3) . '.' . substr($d, 6, 3) . '-%' : null;
+            $w[] = '(l.doc = ? OR l.omie_doc = ? OR ' . self::TEXTO . ' LIKE ?' . ($masc ? ' OR CONCAT(l.memo, \' \', l.nome, \' \', l.cc_info, \' \', l.pix_info) LIKE ?' : '') . ')';
+            $a[] = $d; $a[] = $d; $a[] = '%' . $d . '%'; if ($masc) $a[] = $masc;
+        }
         foreach ($i['datas'] as $d) { $w[] = 'l.data BETWEEN ? AND ?'; $a[] = date('Y-m-d', strtotime("$d -$told days")); $a[] = date('Y-m-d', strtotime("$d +$told days")); }
-        $ordem = 'l.data DESC, l.id DESC';
         if ($i['palavras'] && empty($f['sem_palavras'])) {
-            $conds = array_fill(0, count($i['palavras']), self::TEXTO . ' LIKE ?'); $likes = array_map(fn($p) => '%' . $p . '%', $i['palavras']);
-            if (empty($f['parcial']) || count($conds) === 1) { $w[] = '(' . implode(' AND ', $conds) . ')'; $a = array_merge($a, $likes); }
-            else {
-                // correspondência parcial: pelo menos metade das palavras (nomes vêm cortados/mascarados dos bancos)
-                $soma = '(' . implode(' + ', array_map(fn($c) => "($c)", $conds)) . ')';
-                $w[] = $soma . ' >= ' . (int)ceil(count($conds) / 2); $a = array_merge($a, $likes);
-                $ordem = $soma . ' DESC, ' . $ordem; $ordemArgs = $likes;
+            $onde = $f['onde'] ?? '';
+            if ($onde === 'exato') {
+                // o nome inteiro, igual (sem diferença de maiúsculas e acentos), em quem pagou/recebeu
+                $nome = trim(preg_replace('/\s+/', ' ', implode(' ', array_filter(explode(' ', BbTexto::norm($bruto)), fn($p) => !ctype_digit($p)))) ?? '');
+                $w[] = '(' . implode(' OR ', array_map(fn($c) => "REGEXP_REPLACE(TRIM($c), '[[:space:]]+', ' ') = ?", self::PESSOAS)) . ')';
+                foreach (self::PESSOAS as $_) $a[] = $nome;
+            } else {
+                $campo = $onde === 'quem' ? self::PESSOA : self::TEXTO;
+                $conds = array_fill(0, count($i['palavras']), $campo . ' LIKE ?'); $likes = array_map(fn($p) => '%' . $p . '%', $i['palavras']);
+                if (empty($f['parcial']) || count($conds) === 1) { $w[] = '(' . implode(' AND ', $conds) . ')'; $a = array_merge($a, $likes); }
+                else {
+                    // correspondência parcial: pelo menos metade das palavras (nomes vêm cortados/mascarados dos bancos)
+                    $soma = '(' . implode(' + ', array_map(fn($c) => "($c)", $conds)) . ')';
+                    $w[] = $soma . ' >= ' . (int)ceil(count($conds) / 2); $a = array_merge($a, $likes);
+                    $ordem = $soma . ' DESC'; $ordemArgs = $likes;
+                }
             }
         }
+        return [$w, $a, $ordem, $ordemArgs];
+    }
+
+    /** "nome A ; nome B" ou "nome A ou nome B": procura um OU outro (cada pedaço com as suas regras) */
+    public static function pedacos(string $q): array
+    {
+        $ps = array_values(array_filter(array_map('trim', preg_split('/\s*;\s*|\s+ou\s+/iu', $q) ?: []), fn($x) => $x !== ''));
+        return count($ps) > 1 ? $ps : [$q];
+    }
+
+    public static function montar(array $f): array
+    {
+        $ano = !empty($f['de']) ? (int)substr((string)$f['de'], 0, 4) : null;
+        $pedacos = self::pedacos((string)($f['q'] ?? ''));
+        $grupos = array_map(fn($q) => self::interpretar($q, $ano), $pedacos);
+        // o que foi entendido, somando os pedaços (para avisos e para a frase "Entendi")
+        $i = ['valores' => [], 'cheios' => [], 'soltos' => [], 'docs' => [], 'datas' => [], 'refs' => [], 'palavras' => [], 'sinal' => 0];
+        foreach ($grupos as $g) { foreach (['docs', 'datas', 'refs', 'palavras'] as $k) $i[$k] = array_merge($i[$k], $g[$k]); if ($g['sinal']) $i['sinal'] = $g['sinal']; }
+        if (count($grupos) === 1) $i = $grupos[0]; else $i['grupos'] = $grupos;
+        $i['onde'] = $f['onde'] ?? '';
+        $w = []; $a = [];
+        $tolv = max(0.0, (float)($f['tolv'] ?? 0)); $told = max(0, (int)($f['told'] ?? 0));
+        $ordem = 'l.data DESC, l.id DESC';
+        $ou = [];
+        foreach ($grupos as $gi => $g) {
+            [$gw, $ga, $gord, $gordA] = self::parteDaCaixa($g, $f, $tolv, $told, count($grupos) === 1 ? $pedacos[0] : $pedacos[$gi]);
+            if (count($grupos) === 1) { $w = $gw; $a = $ga; if ($gord) { $ordem = $gord . ', ' . $ordem; $ordemArgs = $gordA; } }
+            elseif ($gw) { $ou[] = '(' . implode(' AND ', $gw) . ')'; $a = array_merge($a, $ga); }
+        }
+        if ($ou) $w[] = '(' . implode(' OR ', $ou) . ')';
         if ($i['sinal'] < 0) $w[] = 'l.valor < 0'; elseif ($i['sinal'] > 0) $w[] = 'l.valor > 0';
         if (!$i['datas']) {
             if (!empty($f['de'])) { $w[] = 'l.data >= ?'; $a[] = $f['de']; }
