@@ -24,7 +24,7 @@ final class BbPixRelatorio
     public static function lerMatriz(array $m, string $nome): array
     {
         $topo = implode(' | ', array_map(fn($l) => implode(' | ', array_filter($l, fn($v) => $v !== '')), array_slice($m, 0, 12)));
-        if (!preg_match('/EXTRATO PIX|Movimenta..o\s*-\s*(Pagamentos|Recebimentos)/iu', $topo)) throw new RuntimeException($nome . ': não reconheci esta planilha. Aceito o "Extrato conta corrente" e o "Extrato Pix" (detalhado) do Sicoob.');
+        if (!preg_match('/EXTRATO PIX|Movimenta..o\s*-\s*(Pagamentos|Recebimentos)/iu', $topo)) throw new RuntimeException($nome . ': não reconheci esta planilha. Aceito do Sicoob o "Extrato conta corrente", o "Extrato Pix" (detalhado) e o relatório de títulos (liquidação e baixa).');
         if (!preg_match('/Conta Corrente:\s*([\d.\-]+)/u', $topo, $c)) throw new RuntimeException($nome . ': não achei o número da conta no cabeçalho.');
         $sinal = preg_match('/Recebimento/iu', (preg_match('/Tipo de movimenta..o:\s*([^|]+)/iu', $topo, $t) ? $t[1] : $topo)) ? 1 : -1;
         $de = $ate = null;
@@ -333,6 +333,111 @@ final class BbExtratoSicoob
     }
 }
 
+/* =====================================================================
+   "Títulos por Período — Liquidação e baixa" do Sicoob (cobrança, .xlsx): quem pagou cada boleto. No extrato o crédito é só
+   "CRÉD.LIQUIDAÇÃO COBRANÇA", sem nome. Cada título liquidado é ligado ao crédito do mesmo valor no dia previsto de crédito
+   (ou até 4 dias depois). Os "baixados a pedido do cedente" não geram crédito na conta: só são contados.
+   ===================================================================== */
+final class BbBoletosSicoob
+{
+    public static function eh(array $m): bool
+    {
+        $t = BbTexto::norm(implode(' ', array_map(fn($l) => implode(' ', $l), array_slice($m, 0, 14))));
+        return str_contains($t, 'titulos por periodo') && str_contains($t, 'sacado') && str_contains($t, 'nosso numero');
+    }
+
+    public static function ler(array $m, string $nome): array
+    {
+        $conta = ''; $contrato = ''; $col = []; $sec = ''; $linhas = []; $baixas = []; $de = $ate = null;
+        foreach ($m as $l) {
+            $f = array_values(array_filter($l, fn($v) => $v !== ''));
+            if (!$f) continue;
+            $n0 = BbTexto::norm($f[0]);
+            if ($n0 === 'conta corrente') { $conta = preg_replace('/\D+/', '', $f[1] ?? ''); $i = array_search('Cod. Contrato:', $f, true); if ($i !== false) $contrato = (string)($f[$i + 1] ?? ''); continue; }
+            if ($n0 === 'tipo consulta') { foreach ($f as $k => $v) { if (str_starts_with($v, 'Data Inicial')) $de = BbConferencia::data($f[$k + 1] ?? ''); if (str_starts_with($v, 'Data Final')) $ate = BbConferencia::data($f[$k + 1] ?? ''); } continue; }
+            if (preg_match('/^\d+\s*-\s*\S/u', $f[0]) && count($f) === 1) { $sec = $f[0]; continue; }
+            if ($n0 === 'sacado') { foreach ($l as $k => $v) if ($v !== '') $col[BbTexto::norm($v)] = $k; continue; }
+            if (!$col || !isset($col['sacado'])) continue;
+            $g = fn(string $k) => trim((string)($l[$col[$k] ?? -1] ?? ''));
+            $sac = $g('sacado'); $vc = BbConferencia::valor($g('vlr cobrado')) ?? BbConferencia::valor($g('valor r'));
+            if ($sac === '' || $vc === null || $g('nosso numero') === '') continue;
+            $r = ['sacado' => $sac, 'nosso' => $g('nosso numero'), 'seu' => $g('seu numero'), 'credito' => BbConferencia::data($g('dt previsao credito')), 'vencimento' => BbConferencia::data($g('vencimento')),
+                'liquidacao' => BbConferencia::data($g('dt liquid')), 'valor_titulo' => BbConferencia::valor($g('valor r')) ?? $vc, 'mora' => BbConferencia::valor($g('vlr mora')) ?? 0.0,
+                'desconto' => BbConferencia::valor($g('vlr desc')) ?? 0.0, 'valor' => round(abs($vc), 2), 'secao' => $sec];
+            $r['data'] = $r['credito'] ?: $r['liquidacao'];
+            if (preg_match('/baixa/i', $sec) || !$r['data']) $baixas[] = $r; else $linhas[] = $r;
+        }
+        if (!$conta) throw new RuntimeException($nome . ': não achei a conta corrente no cabeçalho.');
+        $ds = array_column($linhas, 'data');
+        return ['conta_digitos' => $conta, 'conta_txt' => $conta, 'contrato' => $contrato, 'de' => $de ?: ($ds ? min($ds) : null), 'ate' => $ate ?: ($ds ? max($ds) : null), 'linhas' => $linhas, 'baixas' => $baixas];
+    }
+
+    public static function casar(PDO $pdo, array $rel): array
+    {
+        $conta = BbPixRelatorio::conta($pdo, $rel['conta_digitos']);
+        if (!$conta) throw new RuntimeException('A conta ' . $rel['conta_txt'] . ' do Sicoob ainda não está na Busca Bancos: importe primeiro o OFX dela.');
+        $res = ['conta' => $conta, 'pares' => [], 'sem_extrato' => [], 'ja' => 0, 'sem_par' => []];
+        if (!$rel['linhas']) return $res;
+        $ds = array_column($rel['linhas'], 'data');
+        $st = $pdo->prepare("SELECT id, data, valor, memo, nome, contraparte, pix_e2e FROM bb_lanc WHERE conta_id = ? AND valor > 0 AND data BETWEEN ? AND ? ORDER BY data, id");
+        $st->execute([(int)$conta['id'], min($ds), date('Y-m-d', strtotime(max($ds) . ' +5 days'))]);
+        $livres = []; $ja = [];
+        foreach ($st as $l) {
+            if ($l['pix_e2e'] !== '') { $ja[$l['pix_e2e']] = 1; continue; }
+            if (!preg_match('/cobran|liquida/i', $l['memo'] . ' ' . $l['nome'])) continue;
+            $livres[number_format((float)$l['valor'], 2, '.', '')][] = $l;
+        }
+        $st = $pdo->prepare('SELECT periodo_de, periodo_ate FROM bb_arquivos WHERE conta_id = ?'); $st->execute([(int)$conta['id']]); $cob = $st->fetchAll();
+        $coberto = function (string $d) use ($cob) { foreach ($cob as $a) if ($d >= $a['periodo_de'] && $d <= $a['periodo_ate']) return true; return false; };
+        $usado = [];
+        $rs = $rel['linhas'];
+        usort($rs, fn($a, $b) => strcmp($a['data'] . $a['nosso'], $b['data'] . $b['nosso']));
+        // primeiro no dia previsto; o que sobrar, até 4 dias depois (fim de semana, feriado, atraso do banco)
+        foreach ([[0, 0], [1, 4]] as [$d0, $d1]) {
+            $sobra = [];
+            foreach ($rs as $r) {
+                if (isset($ja[self::id($rel, $r)])) { $res['ja']++; continue; }
+                $cand = null; $nIguais = 0;
+                foreach ($livres[number_format($r['valor'], 2, '.', '')] ?? [] as $l) {
+                    $dd = (strtotime($l['data']) - strtotime($r['data'])) / 86400;
+                    if (isset($usado[$l['id']]) || $dd < $d0 || $dd > $d1) continue;
+                    if ($cand === null || $l['data'] < $cand['data']) $cand = $l;
+                    $nIguais++;
+                }
+                if (!$cand) { $sobra[] = $r; continue; }
+                $usado[$cand['id']] = 1;
+                $res['pares'][] = [(int)$cand['id'], $r, $d0 ? 'dia_util' : ($nIguais > 1 ? 'pela_ordem' : 'unico'), trim($cand['memo'] . ' ' . $cand['nome']) . ($cand['data'] !== $r['data'] ? ' (no extrato em ' . BbTexto::dataBr($cand['data']) . ')' : '')];
+            }
+            $rs = $sobra;
+        }
+        foreach ($rs as $r) { if ($coberto($r['data'])) $res['sem_par'][] = $r; else $res['sem_extrato'][] = $r; }
+        return $res;
+    }
+
+    private static function id(array $rel, array $r): string
+    {
+        return mb_substr('BOL-' . ($rel['contrato'] ?: $rel['conta_digitos']) . '-' . $r['nosso'], 0, 40);
+    }
+
+    public static function gravar(PDO $pdo, array $rel, array $pares): int
+    {
+        $up = $pdo->prepare("UPDATE bb_lanc SET pix_e2e = ?, pix_nome = ?, pix_info = ?, pix_busca = ?, contraparte = CASE WHEN contraparte = '' THEN ? ELSE contraparte END WHERE id = ? AND pix_e2e = ''");
+        $n = 0;
+        $pdo->beginTransaction();
+        try {
+            foreach ($pares as [$id, $r]) {
+                $info = implode(' · ', array_filter(['nosso nº ' . $r['nosso'], $r['seu'] !== '' ? 'seu nº ' . $r['seu'] : null,
+                    $r['vencimento'] ? 'venc. ' . BbTexto::dataBr($r['vencimento']) : null, $r['liquidacao'] ? 'pago em ' . BbTexto::dataBr($r['liquidacao']) : null,
+                    'título ' . BbTexto::brl((float)$r['valor_titulo']), $r['mora'] > 0 ? 'mora ' . BbTexto::brl((float)$r['mora']) : null, $r['desconto'] > 0 ? 'desconto ' . BbTexto::brl((float)$r['desconto']) : null]));
+                $up->execute([self::id($rel, $r), mb_substr($r['sacado'], 0, 200), mb_substr($info, 0, 400), mb_substr(BbTexto::norm($r['sacado'] . ' ' . $r['seu'] . ' ' . $r['nosso'] . ' boleto'), 0, 800), mb_substr($r['sacado'], 0, 200), $id]);
+                $n += $up->rowCount();
+            }
+            $pdo->commit();
+        } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+        return $n;
+    }
+}
+
 /** qualquer relatório .xlsx do Sicoob: descobre o tipo, lê e casa */
 final class BbRelatorioSicoob
 {
@@ -340,14 +445,15 @@ final class BbRelatorioSicoob
     {
         $m = BbConferencia::lerPlanilha($caminho, $nome);
         if (BbExtratoSicoob::ehExtrato($m)) return ['tipo' => 'extrato', 'arquivo' => $nome] + BbExtratoSicoob::ler($m, $nome);
+        if (BbBoletosSicoob::eh($m)) return ['tipo' => 'boletos', 'arquivo' => $nome] + BbBoletosSicoob::ler($m, $nome);
         return ['tipo' => 'pix', 'arquivo' => $nome] + BbPixRelatorio::lerMatriz($m, $nome);
     }
     public static function casar(PDO $pdo, array $rel): array
     {
-        return $rel['tipo'] === 'extrato' ? BbExtratoSicoob::casar($pdo, $rel) : BbPixRelatorio::casar($pdo, $rel);
+        return match ($rel['tipo']) { 'extrato' => BbExtratoSicoob::casar($pdo, $rel), 'boletos' => BbBoletosSicoob::casar($pdo, $rel), default => BbPixRelatorio::casar($pdo, $rel) };
     }
     public static function gravar(PDO $pdo, array $rel, array $pares): int
     {
-        return $rel['tipo'] === 'extrato' ? BbExtratoSicoob::gravar($pdo, $pares) : BbPixRelatorio::gravar($pdo, $pares);
+        return match ($rel['tipo']) { 'extrato' => BbExtratoSicoob::gravar($pdo, $pares), 'boletos' => BbBoletosSicoob::gravar($pdo, $rel, $pares), default => BbPixRelatorio::gravar($pdo, $pares) };
     }
 }

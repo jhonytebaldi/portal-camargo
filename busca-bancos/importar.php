@@ -170,7 +170,7 @@ bb_cabecalho('importar', $u);
     <li><b>.ofx</b> de qualquer banco — o banco, a conta e o período são lidos de dentro do arquivo; lançamento repetido não entra duas vezes.</li>
     <li><b>.zip</b> com .ofx dentro — ex.: a pasta do Drive baixada (botão direito → Fazer download).</li>
     <li><b>PDF da Caixa</b> ("Extrato por período") — lido aqui no navegador (o arquivo não sai do computador) e só entra se a conta fechar, linha a linha.</li>
-    <li><b>Planilhas do Sicoob (.xlsx)</b> — o <b>Extrato conta corrente</b> (traz inteiras as informações que o OFX corta: nome completo de quem mandou o Pix, mensagem, TED…) e o <b>Extrato Pix</b> detalhado (nome de quem recebeu os Pix enviados, chave, descrição). Elas completam os lançamentos que já estão aqui; o portal mostra antes o que vai completar e só grava quando você confirmar.</li>
+    <li><b>Planilhas do Sicoob (.xlsx)</b> — o <b>Extrato conta corrente</b> (traz inteiras as informações que o OFX corta: nome completo de quem mandou o Pix, mensagem, TED…) e o <b>Extrato Pix</b> detalhado (nome de quem recebeu os Pix enviados, chave, descrição) e o relatório de <b>títulos liquidados</b> da cobrança (quem pagou cada boleto). Elas completam os lançamentos que já estão aqui; o portal mostra antes o que vai completar e só grava quando você confirmar.</li>
   </ul>
   <form method="post" enctype="multipart/form-data" data-upload="Arquivos recebidos. Importando e conferindo… aguarde.">
     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><input type="hidden" name="dados" value="">
@@ -182,20 +182,22 @@ bb_cabecalho('importar', $u);
       <button class="bb-btn" type="submit">Enviar</button>
     </div>
   </form>
-  <p class="bb-nota" style="margin-top:10px"><small>No Sicoob: <b>Extrato conta corrente</b> → período → exportar em Excel; <b>Pix → Extrato Pix</b> → tipo Pagamentos ou Recebimentos → Excel (detalhado). Prefira sempre o .ofx como base: as planilhas só completam.</small></p>
+  <p class="bb-nota" style="margin-top:10px"><small>No Sicoob: <b>Extrato conta corrente</b> → período → exportar em Excel; <b>Pix → Extrato Pix</b> → tipo Pagamentos ou Recebimentos → Excel (detalhado); <b>Cobrança → Títulos por período</b> → Liquidação e baixa → Excel. Prefira sempre o .ofx como base: as planilhas só completam.</small></p>
 </section>
 
 <?php if ($relFeito): ?><div class="bb-alerta ok" data-rolar><b><?= (int)$relFeito['gravados'] ?> lançamento(s)</b> completados com as planilhas do Sicoob (<?= (int)$relFeito['arquivos'] ?> planilha(s)). Já dá para procurar pelos nomes e descrições novos.</div><?php endif; ?>
 <?php if ($relPrev): $tp = 0;
-  $vis = fn(array $rel, array $r) => $rel['tipo'] === 'extrato'
-      ? ['quando' => BbTexto::dataBr($r['data']), 'quem' => BbExtratoSicoob::nome($r['compl']), 'texto' => trim($r['historico'] . ' — ' . str_replace("\n", ' · ', $r['compl']), ' —'), 'valor' => (float)$r['valor'], 'ord' => $r['data'] . sprintf('%06d', $r['ordem'])]
-      : ['quando' => BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5), 'quem' => $r['nome'], 'texto' => $r['descricao'], 'valor' => (float)$r['valor'], 'ord' => $r['quando']]; ?>
+  $vis = fn(array $rel, array $r) => match ($rel['tipo']) {
+      'extrato' => ['quando' => BbTexto::dataBr($r['data']), 'quem' => BbExtratoSicoob::nome($r['compl']), 'texto' => trim($r['historico'] . ' — ' . str_replace("\n", ' · ', $r['compl']), ' —'), 'valor' => (float)$r['valor'], 'ord' => $r['data'] . sprintf('%06d', $r['ordem'])],
+      'boletos' => ['quando' => BbTexto::dataBr($r['data']), 'quem' => $r['sacado'], 'texto' => 'Boleto nosso nº ' . $r['nosso'] . ($r['seu'] !== '' ? ' · seu nº ' . $r['seu'] : '') . ($r['liquidacao'] ? ' · pago em ' . BbTexto::dataBr($r['liquidacao']) : ''), 'valor' => (float)$r['valor'], 'ord' => $r['data'] . $r['nosso']],
+      default => ['quando' => BbTexto::dataBr($r['data']) . ' ' . substr($r['quando'], 11, 5), 'quem' => $r['nome'], 'texto' => $r['descricao'], 'valor' => (float)$r['valor'], 'ord' => $r['quando']],
+  }; ?>
 <section class="bb-card" id="relatorios">
   <h2 data-rolar>Planilhas do Sicoob: o que vai ser completado</h2>
   <div class="bb-tab-wrap"><table class="bb-tab">
     <thead><tr><th>Planilha</th><th>Tipo</th><th>Conta</th><th>Período</th><th class="num">Linhas</th><th class="num">Vão ser completados</th><th class="num">… desempatados</th><th class="num">Já completados antes</th><th class="num">Sem lançamento igual</th><th class="num">Dia sem OFX</th></tr></thead><tbody>
     <?php foreach ($relPrev['arquivos'] as $a): $c = $a['casado']; $rel = $a['rel']; $tp += count($c['pares']); ?>
-      <tr><td><?= h($rel['arquivo']) ?></td><td><?= $rel['tipo'] === 'extrato' ? 'Extrato conta corrente' : 'Extrato Pix' ?></td><td><?= bb_banco($c['conta']['banco']) ?> <?= h($c['conta']['apelido']) ?></td>
+      <tr><td><?= h($rel['arquivo']) ?></td><td><?= ['extrato' => 'Extrato conta corrente', 'boletos' => 'Boletos recebidos (liquidação)', 'pix' => 'Extrato Pix'][$rel['tipo']] ?? $rel['tipo'] ?><?= $rel['tipo'] === 'boletos' && $rel['baixas'] ? '<br><small title="Títulos baixados a pedido (pagos por fora ou cancelados): não geram crédito na conta">+ ' . count($rel['baixas']) . ' baixado(s) a pedido, sem crédito</small>' : '' ?></td><td><?= bb_banco($c['conta']['banco']) ?> <?= h($c['conta']['apelido']) ?></td>
         <td class="mono"><?= BbTexto::dataBr($rel['de']) ?> a <?= BbTexto::dataBr($rel['ate']) ?></td><td class="num"><?= count($rel['linhas']) ?></td><td class="num"><b><?= count($c['pares']) ?></b></td>
         <td class="num" title="Havia mais de um lançamento do mesmo valor no dia: ligado pelo CPF/CNPJ, pela descrição ou pela ordem"><?= count(array_filter($c['pares'], fn($p) => $p[2] !== 'unico')) ?></td>
         <td class="num"><?= (int)$c['ja'] ?></td><td class="num"><?= count($c['sem_par']) ?></td><td class="num"><?= count($c['sem_extrato']) ?></td></tr>
