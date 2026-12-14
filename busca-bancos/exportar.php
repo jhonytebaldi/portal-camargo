@@ -19,7 +19,7 @@ if (($_GET['fmt'] ?? '') === 'csv') {
     exit;
 }
 $x = new XlsxWriter(); $s = $x->planilha('Lançamentos');
-foreach ($cab as $i => $t) { $col = XlsxWriter::colNome($i + 1); $x->set($s, $col . '1', $t, ['bold' => true, 'fill' => '#303682', 'color' => '#FFFFFF']); $x->largura($s, $col, [12, 20, 14, 26, 38, 20, 60, 30, 10, 14, 15, 10, 10, 30, 10, 9, 9][$i]); }
+foreach ($cab as $i => $t) { $col = XlsxWriter::colNome($i + 1); $x->set($s, $col . '1', $t, ['bold' => true, 'fill' => '#303682', 'color' => '#FFFFFF']); $x->largura($s, $col, [12, 20, 14, 26, 38, 20, 60, 30, 10, 14, 15, 10, 10, 30, 10, 9, 9, 34, 40, 50, 60][$i] ?? 30); }
 $n = 1;
 foreach ($linhas as $l) {
     $n++; foreach ($linha($l) as $i => $v) {
