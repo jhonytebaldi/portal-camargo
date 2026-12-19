@@ -138,3 +138,12 @@ dl.mini dt{font-size:13px;color:var(--mut)}dl.mini dd{margin:0;font:700 24px "Ba
 .olho[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--ink)}
 .kpi.destaque .olho{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
 .rodape{font-size:12px;color:var(--mut);text-align:center;margin-top:10px}
+/* configurar */
+.msg.ok{background:#e6f5ec;border-color:#8fd0a8}.msg.erro{background:#fdeceb;border-color:#eba39b}
+.msg{padding:12px 16px;border:1px solid;border-radius:10px;margin-bottom:16px}
+.lista-simples{margin:0 0 14px;padding-left:18px;line-height:1.8}
+.falta{color:#b3261e;font-weight:500}
+.form-cfg{display:grid;gap:14px;max-width:640px;margin-bottom:12px}
+.form-cfg label{display:grid;gap:6px;font-size:14px;color:var(--mut)}
+.form-cfg input{font:15px Ubuntu;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.form-cfg .btn{justify-self:start}

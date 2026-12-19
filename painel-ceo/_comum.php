@@ -16,6 +16,7 @@ require_once dirname(__DIR__) . '/lib/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/lib/Periodo.php';
 require_once __DIR__ . '/lib/Dados.php';
+require_once __DIR__ . '/lib/Planilha.php';
 $__venda = dirname(__DIR__) . '/capa-financeira/vendas/lib/Venda.php';
 if (is_file($__venda)) require_once $__venda;
 
@@ -118,7 +119,7 @@ function pc_header(string $titulo, string $ativo, Periodo $p, array $u, string $
     </nav>
     <div class="lado-pe">
       <a class="btn-ap<?= $ap ? ' on' : '' ?>" href="<?= h($toggle) ?>"><?= pc_icone('olho') ?> <?= $ap ? 'Sair do modo apresentação' : 'Modo apresentação' ?></a>
-      <p>Só visualização. <?= h($u['nome']) ?> · <a href="/">portal</a> · <a href="/logout.php">sair</a></p>
+      <p>Só visualização. <?= h($u['nome']) ?> · <?php if (is_admin($u)): ?><a href="<?= h(pc_url('configurar.php', $p)) ?>">planilha</a> · <?php endif; ?><a href="/">portal</a> · <a href="/logout.php">sair</a></p>
     </div>
   </aside>
   <div class="conteudo">

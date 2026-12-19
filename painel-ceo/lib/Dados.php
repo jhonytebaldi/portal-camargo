@@ -3,7 +3,12 @@
    painel-ceo/lib/Dados.php — tudo o que o Painel do CEO lê, num lugar só.
    O painel não grava nada: lê as tabelas dos outros módulos.
 
-   VENDAS (fonte atual: capa de venda do portal)
+   VENDAS = planilha VENDAS CAMARGO (mestre: histórico, VGV, ranking, perfil)
+   + capa de venda do portal (detalhe: compradores, comissão, distribuição).
+   Cada linha da planilha é casada com a capa do mesmo cliente (nome) perto da
+   mesma data; a capa sem linha na planilha entra sozinha. Venda caída/distrato
+   sai do VGV (fica em PcDados::caidas()). Sem a planilha ligada, só a capa.
+   Capa:
      1. cv_vendas  — formulário da capa (etapas). Entra a venda que saiu do
         rascunho e não foi cancelada. Corretores = linhas CORRETOR do bloco
         de comissão da distribuição (etapa 2).
@@ -61,8 +66,75 @@ final class PcDados
             }
             foreach ($rows as $r) $out[] = self::daCapaXlsx($r, array_keys($corr[(int)$r['id']] ?? []), array_keys($corr[(int)$r['id'] . 'c'] ?? []));
         }
+        $out = self::juntarPlanilha($out);
         usort($out, fn($a, $b) => [$b['data'] ?? '', $b['id']] <=> [$a['data'] ?? '', $a['id']]);
         return self::$cacheVendas = $out;
+    }
+
+    private static array $caidas = [];
+    /** vendas da planilha marcadas como caídas/distrato (não entram no VGV) */
+    public static function caidas(?Periodo $p = null): array
+    {
+        self::todasVendas();
+        return $p ? array_values(array_filter(self::$caidas, fn($v) => $p->contem($v['data']))) : self::$caidas;
+    }
+
+    /** planilha (mestre) + capas: casa por cliente e data/VGV, completa a linha com o detalhe da capa */
+    private static function juntarPlanilha(array $capas): array
+    {
+        if (!class_exists('PcPlanilha')) return $capas;
+        try { $pl = PcPlanilha::vendas(); } catch (Throwable $e) { return $capas; }
+        if (!$pl) return $capas;
+        $usadas = [];
+        $out = [];
+        foreach ($pl as $v) {
+            $melhor = null; $nota = 0;
+            foreach ($capas as $i => $c) {
+                if (isset($usadas[$i])) continue;
+                $n = self::parecido($v, $c);
+                if ($n > $nota) { $nota = $n; $melhor = $i; }
+            }
+            if ($melhor !== null) {
+                $usadas[$melhor] = true;
+                $c = $capas[$melhor];
+                $v['origem'] = 'planilha+capa'; $v['capa_id'] = $c['id'];
+                foreach (['compradores', 'distribuicao', 'endereco', 'cod', 'etapas', 'empresa', 'comissao', 'comissao_liquida'] as $k) if (!empty($c[$k])) $v[$k] = $c[$k];
+                if (!$v['unidade'] && $c['unidade']) $v['unidade'] = $c['unidade'];
+                if (!$v['bonus'] && $c['bonus']) $v['bonus'] = $c['bonus'];
+                if (!$v['construtora']) $v['construtora'] = $c['construtora'];
+                if (!$v['bairro']) $v['bairro'] = $c['bairro'];
+                if (!$v['corretores']) $v['corretores'] = $c['corretores'];
+                if (!$v['captadores']) $v['captadores'] = $c['captadores'];
+                if (!$v['vgv']) $v['vgv'] = $c['vgv'];
+                if (!$v['data']) $v['data'] = $c['data'];
+                $idade = null;
+                foreach ($v['compradores'] as $cp) if (!empty($cp['nascimento'])) { $idade = self::idade($cp['nascimento'], $v['data'] ?? date('Y-m-d')); break; }
+                if ($idade !== null && empty($v['perfil']['idade'])) $v['perfil']['idade'] = $idade;
+            }
+            if (!empty($v['caiu'])) { self::$caidas[] = $v; continue; }
+            $out[] = $v;
+        }
+        foreach ($capas as $i => $c) if (!isset($usadas[$i])) $out[] = $c;
+        return $out;
+    }
+
+    /** 0 = não é a mesma venda; quanto maior, mais parecida */
+    private static function parecido(array $p, array $c): int
+    {
+        $a = array_filter(explode(' ', self::chave($p['cliente'])), fn($t) => strlen($t) > 2);
+        $nomes = $c['compradores'] ? array_map(fn($x) => $x['nome'], $c['compradores']) : [$c['cliente']];
+        $b = array_filter(explode(' ', self::chave(implode(' ', $nomes))), fn($t) => strlen($t) > 2);
+        if (!$a || !$b) return 0;
+        $comum = count(array_intersect(array_unique($a), array_unique($b)));
+        if ($comum < 2 && !(count($a) === 1 && $comum === 1)) return 0;
+        $n = $comum * 10;
+        if ($p['data'] && $c['data']) {
+            $dias = abs(strtotime($p['data']) - strtotime($c['data'])) / 86400;
+            if ($dias > 120) return 0;
+            $n += $dias <= 15 ? 5 : ($dias <= 45 ? 3 : 0);
+        }
+        if ($p['vgv'] > 0 && $c['vgv'] > 0 && abs($p['vgv'] - $c['vgv']) / max($p['vgv'], $c['vgv']) < .08) $n += 5;
+        return $n;
     }
 
     public static function vendas(Periodo $p): array

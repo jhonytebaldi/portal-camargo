@@ -19,12 +19,13 @@ $rankAno = PcDados::agrupar(PcDados::vendas(Periodo::ano($ano)), fn($v) => $v['c
 $pos = array_search($nome, array_column($rankAno, 'nome'), true);
 $plano = PcDados::planoPorCorretor(date('Y-m-d', strtotime('-30 days')), date('Y-m-d'))[PcDados::chave($nome)] ?? null;
 $equipe = PcDados::equipeDe($nome, PcDados::equipes());
+$meta = PcPlanilha::configurada() ? (PcPlanilha::metas()[PcDados::chave($nome)] ?? null) : null;
 
 pc_header($nome !== '' ? $nome : 'Corretor', 'corretores.php', $p, $u, trim(($equipe ? 'Equipe ' . $equipe : '') . ' · VGV de venda dividida conta só a parte dele', ' ·'));
 if ($nome === ''): ?><div class="card aviso">Escolha um corretor em <a href="<?= h(pc_url('corretores.php', $p)) ?>">Corretores</a>.</div><?php pc_footer(); exit; endif; ?>
 <section class="kpis k5">
   <?= pc_kpi('VGV no período', pc_rs(array_sum(array_map(fn($v) => $v['vgv'] / max(1, count($v['corretores'])), $vendas))), $t['n'] . ' venda' . ($t['n'] === 1 ? '' : 's'), 'destaque') ?>
-  <?= pc_kpi("VGV em $ano", pc_rs(array_sum($porMes)), $pos !== false ? ($pos + 1) . 'º no ranking do ano' : '') ?>
+  <?= pc_kpi("VGV em $ano", pc_rs(array_sum($porMes)), trim(($pos !== false ? ($pos + 1) . 'º no ranking do ano' : '') . ($meta ? ' · ' . pc_pct(array_sum($porMes) / max(1, $meta['anual'])) . ' da meta de ' . pc_rs($meta['anual']) : ''), ' ·')) ?>
   <?= pc_kpi("Vendas em $ano", (string)$tAno['n'], 'ticket médio ' . pc_rs($tAno['ticket'])) ?>
   <?= pc_kpi('Bônus no período', pc_sens(pc_rs($t['bonus']))) ?>
   <?= pc_kpi('Plano de ação', pc_pct($plano['pct'] ?? null), $plano ? $plano['feitos'] . ' de ' . $plano['total'] . ' tarefas (30 dias)' : 'sem plano nos últimos 30 dias') ?>
@@ -47,5 +48,5 @@ if ($nome === ''): ?><div class="card aviso">Escolha um corretor em <a href="<?=
   <div class="ch"><h2>Vendas no período</h2><span class="mut"><?= h($p->rotulo) ?></span></div>
   <?= pc_lista_vendas($vendas) ?>
 </section>
-<p class="nota">Ainda não estão aqui: funil pessoal do Robust, presença no CRM (GHL), ligações (3C+), comissão recebida e saldo devedor (Omie) e meta individual. Entram na próxima etapa.</p>
+<p class="nota">Ainda não estão aqui: funil pessoal do Robust, presença no CRM (GHL), ligações (3C+), comissão recebida e saldo devedor (Omie). Entram na próxima etapa.</p>
 <?php pc_footer();
