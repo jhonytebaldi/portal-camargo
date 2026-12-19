@@ -1,0 +1,321 @@
+<?php
+/* =====================================================================
+   painel-ceo/lib/Dados.php — tudo o que o Painel do CEO lê, num lugar só.
+   O painel não grava nada: lê as tabelas dos outros módulos.
+
+   VENDAS (fonte atual: capa de venda do portal)
+     1. cv_vendas  — formulário da capa (etapas). Entra a venda que saiu do
+        rascunho e não foi cancelada. Corretores = linhas CORRETOR do bloco
+        de comissão da distribuição (etapa 2).
+     2. cf_capas   — capas .xlsx enviadas e CONFIRMADAS que não nasceram do
+        formulário (cv_vendas.capa_id). Corretores = lançamentos a pagar com
+        função CORRETOR.
+     VGV = "valor para cálculo" da capa (contrato − bônus − documentação −
+     descontos), o mesmo número que a capa usa para a comissão.
+   FINANCEIRO: Omie, ObterResumoFinancas de cada empresa (cache de 10 min).
+   PLANO DE AÇÃO: pa_planos/pa_itens, % de tarefas marcadas como feitas.
+   Consultas em SQL simples (sem funções do MySQL) e agregação em PHP.
+   ===================================================================== */
+declare(strict_types=1);
+
+final class PcDados
+{
+    /** @var array<int, array>|null */
+    private static ?array $cacheVendas = null;
+
+    /* ------------------------------------------------------------ vendas */
+
+    /** todas as vendas válidas, normalizadas, mais recentes primeiro */
+    public static function todasVendas(): array
+    {
+        if (self::$cacheVendas !== null) return self::$cacheVendas;
+        $out = [];
+        $pdo = db();
+        $temCv = self::tabela('cv_vendas');
+        $capasDoForm = [];
+        if ($temCv) {
+            $rows = $pdo->query("SELECT * FROM cv_vendas WHERE status <> 'cancelada' AND e1_status <> 'rascunho'")->fetchAll();
+            $ids = array_map(fn($r) => (int)$r['id'], $rows);
+            $comp = [];
+            if ($ids) {
+                foreach ($pdo->query('SELECT venda_id, nome, documento, nascimento, ordem FROM cv_compradores WHERE venda_id IN (' . implode(',', $ids) . ') ORDER BY venda_id, ordem, id') as $c)
+                    $comp[(int)$c['venda_id']][] = ['nome' => self::nomeBonito((string)$c['nome']), 'doc' => (string)$c['documento'], 'nascimento' => $c['nascimento'] ?: null];
+            }
+            foreach ($rows as $r) {
+                if (!empty($r['capa_id'])) $capasDoForm[(int)$r['capa_id']] = true;
+                $out[] = self::daCapaForm($r, $comp[(int)$r['id']] ?? []);
+            }
+        }
+        if (self::tabela('cf_capas')) {
+            $rows = $pdo->query("SELECT * FROM cf_capas WHERE status = 'confirmada'")->fetchAll();
+            $rows = array_values(array_filter($rows, fn($r) => !isset($capasDoForm[(int)$r['id']])));
+            $corr = [];
+            if ($rows && self::tabela('cf_lancamentos')) {
+                $ids = implode(',', array_map(fn($r) => (int)$r['id'], $rows));
+                foreach ($pdo->query("SELECT capa_id, tipo, funcao, funcao_raw, favorecido_hist, valor FROM cf_lancamentos WHERE capa_id IN ($ids)") as $l) {
+                    $f = strtoupper((string)($l['funcao'] ?: $l['funcao_raw']));
+                    $nome = self::nomeBonito((string)$l['favorecido_hist']);
+                    if ($l['tipo'] === 'P' && $nome !== '' && str_contains($f, 'CORRETOR')) $corr[(int)$l['capa_id']][$nome] = true;
+                    if ($l['tipo'] === 'P' && $nome !== '' && str_contains($f, 'CAPTA')) $corr[(int)$l['capa_id'] . 'c'][$nome] = true;
+                }
+            }
+            foreach ($rows as $r) $out[] = self::daCapaXlsx($r, array_keys($corr[(int)$r['id']] ?? []), array_keys($corr[(int)$r['id'] . 'c'] ?? []));
+        }
+        usort($out, fn($a, $b) => [$b['data'] ?? '', $b['id']] <=> [$a['data'] ?? '', $a['id']]);
+        return self::$cacheVendas = $out;
+    }
+
+    public static function vendas(Periodo $p): array
+    {
+        return array_values(array_filter(self::todasVendas(), fn($v) => $p->contem($v['data'])));
+    }
+
+    private static function daCapaForm(array $r, array $compradores): array
+    {
+        $calc = class_exists('Venda') ? Venda::calc($r) : self::calcSimples($r);
+        $e2 = !empty($r['e2_dados']) ? (json_decode((string)$r['e2_dados'], true) ?: []) : [];
+        $corretores = []; $captadores = []; $dist = [];
+        foreach (($e2['linhas'] ?? []) as $l) {
+            $nome = self::nomeBonito((string)($l['nome'] ?? ''));
+            if ($nome === '') continue;
+            $cargo = strtoupper((string)($l['cargo'] ?? ''));
+            if (($l['bloco'] ?? '') === 'comissao' && $cargo === 'CORRETOR') $corretores[$nome] = true;
+            if (($l['bloco'] ?? '') === 'comissao' && $cargo === 'CAPTADOR') $captadores[$nome] = true;
+            $dist[] = ['bloco' => (string)($l['bloco'] ?? ''), 'cargo' => $cargo, 'nome' => $nome, 'pct' => isset($l['pct']) ? (float)$l['pct'] : null];
+        }
+        return [
+            'id' => 'f' . $r['id'], 'origem' => 'formulario', 'data' => $r['data_venda'] ?: null,
+            'empresa' => (string)$r['empresa'], 'status' => (string)$r['status'],
+            'etapas' => self::etapas($r),
+            'compradores' => $compradores,
+            'cliente' => self::juntarNomes(array_column($compradores, 'nome')),
+            'construtora' => self::nomeBonito((string)$r['construtora']),
+            'bairro' => self::nomeBonito((string)$r['bairro']), 'endereco' => (string)$r['endereco'],
+            'unidade' => (string)$r['unidade'], 'cod' => (string)$r['cod_imovel'],
+            'status_imovel' => (string)($r['status_imovel'] ?? ''),
+            'contrato' => (float)($r['valor_contrato'] ?? 0), 'vgv' => (float)$calc['valor_calculo'],
+            'bonus' => (float)($r['valor_bonus'] ?? 0), 'comissao' => (float)$calc['comissao_total'],
+            'comissao_liquida' => (float)$calc['valor_final'],
+            'corretores' => array_keys($corretores), 'captadores' => array_keys($captadores), 'distribuicao' => $dist,
+            'obs' => (string)($r['obs'] ?? ''),
+        ];
+    }
+
+    private static function daCapaXlsx(array $r, array $corretores, array $captadores): array
+    {
+        $contrato = (float)($r['valor_contrato'] ?? 0);
+        $vgv = $r['vgv'] !== null ? (float)$r['vgv'] : $contrato - (float)($r['valor_bonus'] ?? 0);
+        return [
+            'id' => 'c' . $r['id'], 'origem' => 'capa', 'data' => $r['data_venda'] ?: null,
+            'empresa' => (string)$r['empresa'], 'status' => 'concluida', 'etapas' => null,
+            'compradores' => array_map(fn($n) => ['nome' => $n, 'doc' => '', 'nascimento' => null], self::separarNomes((string)$r['cliente'])),
+            'cliente' => self::nomeBonito((string)$r['cliente']),
+            'construtora' => self::nomeBonito((string)$r['construtora']),
+            'bairro' => self::nomeBonito((string)$r['bairro']), 'endereco' => '',
+            'unidade' => (string)$r['unidade'], 'cod' => (string)($r['cod'] ?? ''), 'status_imovel' => '',
+            'contrato' => $contrato, 'vgv' => $vgv, 'bonus' => (float)($r['valor_bonus'] ?? 0),
+            'comissao' => (float)($r['total_receber'] ?? 0), 'comissao_liquida' => null,
+            'corretores' => $corretores, 'captadores' => $captadores, 'distribuicao' => [], 'obs' => (string)($r['obs_capa'] ?? ''),
+        ];
+    }
+
+    private static function calcSimples(array $r): array
+    {
+        $vc = (float)$r['valor_contrato'] - (float)$r['valor_bonus'] - (float)$r['documentacao'] - (float)$r['descontos'];
+        $base = $r['comissao_fixa'] !== null ? (float)$r['comissao_fixa'] : $vc * (float)($r['pct_corretores'] ?? 0.05);
+        $fundo = $r['fundo_fixo'] !== null ? (float)$r['fundo_fixo'] : $vc * (float)($r['pct_fundo'] ?? 0.005);
+        return ['valor_calculo' => $vc, 'comissao_total' => $base + $fundo, 'valor_final' => $base - $base * (float)($r['pct_nf'] ?? 0.14) - (float)$r['brinde'] - (float)$r['cesta']];
+    }
+
+    /** situação da capa em palavras (o que o CEO entende) */
+    private static function etapas(array $r): string
+    {
+        $ok = 0;
+        for ($i = 1; $i <= 4; $i++) if (in_array($r["e{$i}_status"] ?? '', ['concluida', 'conferida'], true)) $ok++;
+        if (($r['status'] ?? '') === 'concluida' || $ok === 4) return 'Capa concluída';
+        return "Capa em andamento ($ok de 4 etapas)";
+    }
+
+    /* ------------------------------------------------------------ totais */
+
+    public static function totais(array $vendas): array
+    {
+        $t = ['n' => count($vendas), 'vgv' => 0.0, 'bonus' => 0.0, 'comissao' => 0.0, 'n_bonus' => 0];
+        foreach ($vendas as $v) {
+            $t['vgv'] += $v['vgv']; $t['bonus'] += $v['bonus']; $t['comissao'] += $v['comissao'];
+            if ($v['bonus'] > 0) $t['n_bonus']++;
+        }
+        $t['ticket'] = $t['n'] ? $t['vgv'] / $t['n'] : 0.0;
+        return $t;
+    }
+
+    /** VGV por mês de um ano: [1..12 => vgv] */
+    public static function vgvPorMes(int $ano): array
+    {
+        $m = array_fill(1, 12, 0.0);
+        foreach (self::todasVendas() as $v) if ($v['data'] && (int)substr($v['data'], 0, 4) === $ano) $m[(int)substr($v['data'], 5, 2)] += $v['vgv'];
+        return $m;
+    }
+
+    /** soma agrupada: chave → [n, vgv]; $fn devolve a(s) chave(s) de cada venda. Venda dividida conta inteira para cada um e
+        o VGV é dividido igualmente entre eles (soma do ranking = VGV total). */
+    public static function agrupar(array $vendas, callable $fn): array
+    {
+        $g = [];
+        foreach ($vendas as $v) {
+            $ks = (array)$fn($v);
+            $ks = array_values(array_filter($ks, fn($k) => $k !== '' && $k !== null));
+            if (!$ks) $ks = ['(não informado)'];
+            $peso = 1 / count($ks);
+            foreach ($ks as $k) {
+                $g[$k] ??= ['nome' => $k, 'n' => 0, 'vgv' => 0.0, 'bonus' => 0.0];
+                $g[$k]['n']++; $g[$k]['vgv'] += $v['vgv'] * $peso; $g[$k]['bonus'] += $v['bonus'] * $peso;
+            }
+        }
+        uasort($g, fn($a, $b) => [$b['vgv'], $b['n']] <=> [$a['vgv'], $a['n']]);
+        return array_values($g);
+    }
+
+    /* ------------------------------------------------------------ corretores */
+
+    /** % de tarefas do plano de ação marcadas como feitas, por nome de corretor (chave normalizada), num intervalo */
+    public static function planoPorCorretor(string $de, string $ate): array
+    {
+        if (!self::tabela('pa_planos') || !self::tabela('pa_itens')) return [];
+        $st = db()->prepare('SELECT p.corretor_nome, i.feito FROM pa_planos p JOIN pa_itens i ON i.plano_id = p.id WHERE p.data >= ? AND p.data <= ?');
+        $st->execute([$de, $ate]);
+        $g = [];
+        foreach ($st as $r) {
+            $k = self::chave((string)$r['corretor_nome']);
+            $g[$k] ??= ['total' => 0, 'feitos' => 0];
+            $g[$k]['total']++; $g[$k]['feitos'] += (int)$r['feito'];
+        }
+        foreach ($g as $k => $x) $g[$k]['pct'] = $x['total'] ? $x['feitos'] / $x['total'] : null;
+        return $g;
+    }
+
+    /** equipe de cada corretor (pelo nome do espelho do GHL) */
+    public static function equipes(): array
+    {
+        if (!self::tabela('teams') || !self::tabela('team_brokers') || !self::tabela('brokers')) return [];
+        $out = [];
+        foreach (db()->query('SELECT b.nome AS corretor, t.nome AS equipe FROM team_brokers tb JOIN teams t ON t.id = tb.team_id JOIN brokers b ON b.id = tb.broker_id') as $r)
+            $out[self::chave((string)$r['corretor'])] = (string)$r['equipe'];
+        return $out;
+    }
+
+    /** equipe de um nome de venda: casa por nome completo ou pelo primeiro + último nome */
+    public static function equipeDe(string $nome, array $equipes): string
+    {
+        $k = self::chave($nome);
+        if (isset($equipes[$k])) return $equipes[$k];
+        $p = explode(' ', $k);
+        foreach ($equipes as $kk => $eq) {
+            $q = explode(' ', $kk);
+            if ($p[0] === $q[0] && end($p) === end($q)) return $eq;
+        }
+        return '';
+    }
+
+    /* ------------------------------------------------------------ financeiro (Omie) */
+
+    /** resumo financeiro do dia de cada empresa configurada. [conta => ['nome', 'ok', 'erro', 'dados']] */
+    public static function financeiro(): array
+    {
+        $api = dirname(__DIR__, 2) . '/recibos-omie/lib/OmieApi.php';
+        if (!is_file($api)) return [];
+        require_once $api;
+        if (!OmieApi::disponivel()) return [];
+        $dia = date('d/m/Y');
+        $out = [];
+        foreach (OmieApi::contas() as $id => $c) {
+            $cache = self::dirCache() . '/resumo-' . preg_replace('/\W+/', '', $id) . '.json';
+            $j = null; $erro = null;
+            if (is_file($cache) && time() - filemtime($cache) < 600) $j = json_decode((string)file_get_contents($cache), true);
+            if (!is_array($j)) {
+                try {
+                    $j = OmieApi::call($id, 'financas/resumo/', 'ObterResumoFinancas', ['dDia' => $dia, 'lApenasResumo' => false, 'lExibirCategoria' => true]);
+                    @file_put_contents($cache, json_encode($j));
+                } catch (Throwable $e) {
+                    $erro = $e->getMessage();
+                    if (is_file($cache)) $j = json_decode((string)file_get_contents($cache), true);   // mostra o último que deu certo
+                }
+            }
+            $out[$id] = ['nome' => $c['nome'], 'ok' => is_array($j), 'erro' => $erro, 'dados' => is_array($j) ? $j : [], 'em' => is_file($cache) ? filemtime($cache) : null];
+        }
+        return $out;
+    }
+
+    /** números do Omie somados nas empresas */
+    public static function finTotais(array $fin): array
+    {
+        $t = ['saldo' => 0.0, 'pagar' => 0.0, 'pagar_atraso' => 0.0, 'receber' => 0.0, 'receber_atraso' => 0.0, 'ok' => 0];
+        foreach ($fin as $f) {
+            if (!$f['ok']) continue;
+            $d = $f['dados']; $t['ok']++;
+            $t['saldo'] += (float)($d['contaCorrente']['vTotal'] ?? 0);
+            $t['pagar'] += (float)($d['contaPagar']['vTotal'] ?? 0);
+            $t['pagar_atraso'] += (float)($d['contaPagar']['vAtraso'] ?? 0);
+            $t['receber'] += (float)($d['contaReceber']['vTotal'] ?? 0);
+            $t['receber_atraso'] += (float)($d['contaReceber']['vAtraso'] ?? 0);
+        }
+        return $t;
+    }
+
+    private static function dirCache(): string
+    {
+        $d = (defined('CF_DATA_DIR') ? CF_DATA_DIR : dirname(__DIR__, 3) . '/capa-dados') . '/painel-ceo';
+        if (!is_dir($d)) @mkdir($d, 0750, true);
+        if (!is_dir($d) || !is_writable($d)) { $d = sys_get_temp_dir() . '/portal-painel-ceo'; if (!is_dir($d)) @mkdir($d, 0700, true); }
+        return $d;
+    }
+
+    /* ------------------------------------------------------------ util */
+
+    private static array $tabelas = [];
+    public static function tabela(string $t): bool
+    {
+        if (isset(self::$tabelas[$t])) return self::$tabelas[$t];
+        try { db()->query("SELECT 1 FROM $t LIMIT 1"); return self::$tabelas[$t] = true; }
+        catch (Throwable $e) { return self::$tabelas[$t] = false; }
+    }
+
+    public static function chave(string $s): string
+    {
+        $s = mb_strtolower(trim($s));
+        $s = strtr($s, ['á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'é' => 'e', 'ê' => 'e', 'ë' => 'e', 'í' => 'i', 'î' => 'i', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o', 'ú' => 'u', 'ü' => 'u', 'ç' => 'c']);
+        return trim((string)preg_replace('/[^a-z0-9]+/', ' ', $s));
+    }
+
+    /** "JOAO DA SILVA" → "João da Silva" não dá (sem acento de volta); fica "Joao da Silva" só se vier em caixa alta */
+    public static function nomeBonito(string $s): string
+    {
+        $s = trim(preg_replace('/\s+/', ' ', $s));
+        if ($s === '' || $s !== mb_strtoupper($s)) return $s;
+        $w = explode(' ', mb_convert_case($s, MB_CASE_TITLE));
+        foreach ($w as $i => $x) if ($i > 0 && in_array(mb_strtolower($x), ['da', 'de', 'do', 'das', 'dos', 'e'], true)) $w[$i] = mb_strtolower($x);
+        return implode(' ', $w);
+    }
+
+    public static function juntarNomes(array $n): string
+    {
+        $n = array_values(array_filter($n));
+        if (count($n) <= 1) return $n[0] ?? '';
+        return implode(', ', array_slice($n, 0, -1)) . ' e ' . end($n);
+    }
+
+    private static function separarNomes(string $s): array
+    {
+        $s = self::nomeBonito($s);
+        $p = preg_split('/\s+(?:e|E)\s+|\s*[,;\/]\s*/u', $s) ?: [];
+        return array_values(array_filter(array_map('trim', $p)));
+    }
+
+    public static function idade(?string $nasc, string $na): ?int
+    {
+        if (!$nasc || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $nasc)) return null;
+        $a = (int)substr($na, 0, 4) - (int)substr($nasc, 0, 4);
+        if (substr($na, 5) < substr($nasc, 5)) $a--;
+        return $a > 15 && $a < 100 ? $a : null;
+    }
+}

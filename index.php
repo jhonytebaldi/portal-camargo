@@ -28,6 +28,11 @@ if (is_admin($u) && is_file(__DIR__ . '/universidade/schema.php')) {
     require_once __DIR__ . '/universidade/schema.php';
     uc_instalar_se_preciso();
 }
+// Painel do CEO, mesmo jeito: o botão nasce na primeira visita de um admin (sem tabela própria).
+if (is_admin($u) && is_file(__DIR__ . '/painel-ceo/schema.php')) {
+    require_once __DIR__ . '/painel-ceo/schema.php';
+    pc_instalar_se_preciso();
+}
 $tools = array_values(array_filter(user_tools($u), static fn(array $t): bool => $t['slug'] !== 'raid-logs'));
 
 portal_header('Início', $u);
