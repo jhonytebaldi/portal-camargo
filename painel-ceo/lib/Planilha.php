@@ -113,14 +113,15 @@ final class PcPlanilha
     /** colunas reconhecidas: campo => [prefixo do cabeçalho normalizado, ordem entre os repetidos] */
     public const COLUNAS = [
         'data' => ['data', 0], 'corretor1' => ['corretor', 0], 'corretor2' => ['corretor', 1],
-        'equipe1' => ['equipe', 0], 'equipe2' => ['equipe', 1], 'divisao' => ['de ', 0],
+        'equipe1' => ['equipe', 0], 'equipe2' => ['equipe', 1],
         'construtora' => ['constr', 0], 'captador' => ['capta', 0], 'bairro' => ['bairro', 0],
         'imovel' => ['imovel', 0], 'categoria' => ['categ', 0], 'tipo' => ['tipo', 0], 'cliente' => ['client', 0],
-        'vgv_bruto' => ['vgv ', 0], 'vgv' => ['=vgv', 0], 'valor' => ['valor', 0], 'status' => ['status', 0],
+        'vgv_venda' => ['vgv da venda', 0], 'vgv' => ['=vgv', 0], 'fracao' => ['valor da venda', 0], 'status' => ['status', 0],
         'bonus' => ['bonus', 0], 'sinal' => ['sinal', 0], 'obs' => ['obs', 0],
+        'data_assinatura' => ['data da assinatura', 0], 'data_lead' => ['data que chegou', 0],
         'profissao' => ['profiss', 0], 'bairro_origem' => ['bairro', 1], 'estado_civil' => ['estado', 0],
         'possui' => ['possui', 0], 'animal' => ['anima', 0], 'idade' => ['idade', 0], 'canal' => ['canal', 0],
-        'entrada' => ['entrada', 0],
+        'parceria' => ['parceria', 0],
     ];
 
     /** mapeia cabeçalho → índice de coluna. [campo => índice|null] + 'linha' do cabeçalho */
@@ -133,7 +134,6 @@ final class PcPlanilha
         }
         if ($hi === null) return ['linha' => null];
         $cab = array_map(fn($c) => PcDados::chave((string)$c), $linhas[$hi]);
-        // "% DE DIVISÃO" vira "de divisao" depois de normalizar: o prefixo 'de ' acha ela
         $out = ['linha' => $hi, 'cabecalhos' => $linhas[$hi]];
         foreach (self::COLUNAS as $campo => [$pref, $nth]) {
             $achou = null; $k = 0;
@@ -160,16 +160,12 @@ final class PcPlanilha
         foreach (array_slice($linhas, $m['linha'] + 1, null, true) as $i => $l) {
             $cliente = $g($l, 'cliente');
             $data = self::data($g($l, 'data'));
-            $vgv = self::dinheiro($g($l, 'vgv'));
-            if ($vgv === null) $vgv = self::dinheiro($g($l, 'vgv_bruto'));
+            // VGV DA VENDA = valor cheio da venda; a coluna VGV é a cota de cada corretor (metade na parceria)
+            $vgv = self::dinheiro($g($l, 'vgv_venda'));
+            if ($vgv === null) $vgv = self::dinheiro($g($l, 'vgv'));
             if ($cliente === '' && !$vgv) continue;
             $c1 = PcDados::nomeBonito($g($l, 'corretor1')); $c2 = PcDados::nomeBonito($g($l, 'corretor2'));
             $cors = array_values(array_unique(array_filter([$c1, $c2])));
-            $pesos = [];
-            if (count($cors) === 2) {
-                $pct = self::pct($g($l, 'divisao'));
-                $pesos = $pct !== null && $pct > 0 && $pct < 1 ? [$cors[0] => $pct, $cors[1] => 1 - $pct] : [$cors[0] => .5, $cors[1] => .5];
-            }
             $status = mb_strtoupper(trim($g($l, 'status')));
             $out[] = [
                 'id' => 'p' . ($i + 1), 'origem' => 'planilha', 'linha' => $i + 1, 'data' => $data,
@@ -178,19 +174,21 @@ final class PcPlanilha
                 'cliente' => PcDados::nomeBonito($cliente),
                 'construtora' => PcDados::nomeBonito($g($l, 'construtora')),
                 'bairro' => PcDados::nomeBonito($g($l, 'bairro')), 'endereco' => '',
-                'unidade' => $g($l, 'imovel'), 'cod' => '', 'status_imovel' => mb_strtoupper($g($l, 'categoria')),
-                'tipo' => PcDados::nomeBonito($g($l, 'tipo')),
-                'contrato' => (float)(self::dinheiro($g($l, 'valor')) ?? self::dinheiro($g($l, 'vgv_bruto')) ?? $vgv ?? 0),
+                'unidade' => '', 'cod' => '', 'status_imovel' => mb_strtoupper($g($l, 'tipo')),
+                'tipo' => PcDados::nomeBonito($g($l, 'imovel')), 'categoria' => PcDados::nomeBonito($g($l, 'categoria')),
+                'data_assinatura' => self::data($g($l, 'data_assinatura')), 'data_lead' => self::data($g($l, 'data_lead')),
+                'parceria' => $g($l, 'parceria'),
+                'contrato' => (float)($vgv ?? 0),
                 'vgv' => (float)($vgv ?? 0), 'bonus' => (float)(self::dinheiro($g($l, 'bonus')) ?? 0),
                 'comissao' => 0.0, 'comissao_liquida' => null,
-                'corretores' => $cors, 'pesos' => $pesos,
+                'corretores' => $cors,
                 'equipes' => array_values(array_filter([PcDados::nomeBonito($g($l, 'equipe1')), PcDados::nomeBonito($g($l, 'equipe2'))])),
                 'captadores' => array_values(array_filter([PcDados::nomeBonito($g($l, 'captador'))])),
                 'distribuicao' => [], 'obs' => $g($l, 'obs'),
                 'perfil' => [
                     'profissao' => PcDados::nomeBonito($g($l, 'profissao')), 'bairro_origem' => PcDados::nomeBonito($g($l, 'bairro_origem')),
                     'estado_civil' => PcDados::nomeBonito($g($l, 'estado_civil')), 'possui' => $g($l, 'possui'), 'animal' => $g($l, 'animal'),
-                    'idade' => self::inteiro($g($l, 'idade')), 'canal' => PcDados::nomeBonito($g($l, 'canal')), 'entrada' => self::dinheiro($g($l, 'entrada')),
+                    'idade' => self::inteiro($g($l, 'idade')), 'canal' => PcDados::nomeBonito($g($l, 'canal')),
                 ],
             ];
         }
@@ -252,13 +250,19 @@ final class PcPlanilha
             return checkdate((int)$m[2], (int)$m[1], $y) ? sprintf('%04d-%02d-%02d', $y, $m[2], $m[1]) : null;
         }
         if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $s, $m)) return "$m[1]-$m[2]-$m[3]";
+        // "10/jan./26" (formato da planilha VENDAS CAMARGO)
+        if (preg_match('~^(\d{1,2})[/ -]([a-zç]{3})\.?[/ -](\d{2,4})~iu', $s, $m)) {
+            $mes = array_search(mb_strtolower($m[2]), ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], true);
+            $y = (int)$m[3]; if ($y < 100) $y += 2000;
+            if ($mes !== false && checkdate($mes + 1, (int)$m[1], $y)) return sprintf('%04d-%02d-%02d', $y, $mes + 1, $m[1]);
+        }
         return null;
     }
     /** venda que não conta no VGV (caiu, distrato, cancelada) */
     public static function caiu(string $status): bool
     {
         $s = PcDados::chave($status);
-        return (bool)preg_match('/\b(caid|cai|distrat|cancel|desist)/', $s);
+        return (bool)preg_match('/\b(caid|caiu|distrat|cancel|desist)/', $s);
     }
     private static function separar(string $s): array
     {
