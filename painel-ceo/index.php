@@ -112,6 +112,8 @@ pc_header('Visão geral', 'index.php', $p, $u, 'Comparando com ' . $ant->rotulo)
     <span class="mut"><?= $funil ? 'atendimentos criados no mês, pela etapa em que estão hoje · lido às ' . date('H:i', (int)$funil['lido_em']) : '' ?></span></div>
   <?php if (!$funil): ?>
     <p class="vazio">O Robust não respondeu agora<?= PcRobust::erro() ? ' (' . h(PcRobust::erro()) . ')' : '' ?>.</p>
+  <?php elseif (!$funil['total']): ?>
+    <p class="vazio">O Robust não devolveu atendimentos criados neste mês.</p>
   <?php else: ?>
     <div class="funil">
       <?php foreach ($funil['etapas'] as $s => $e): ?>
