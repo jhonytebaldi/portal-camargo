@@ -55,8 +55,8 @@ foreach ($vendas as $v) {
     $fluxo[$k] ??= ['de' => $o, 'para' => $v['bairro'], 'n' => 0]; $fluxo[$k]['n']++;
 }
 usort($fluxo, fn($a, $b) => $b['n'] <=> $a['n']); $fluxo = array_slice($fluxo, 0, 5);
-$bairros = array_slice(PcDados::agrupar($vendas, fn($v) => $v['bairro']), 0, 5);
-$cons = array_slice(PcDados::agrupar($vendas, fn($v) => $v['construtora']), 0, 5);
+$bairros = PcDados::agrupar($vendas, fn($v) => $v['bairro']);
+$cons = PcDados::agrupar($vendas, fn($v) => $v['construtora']);
 $idades = [];
 foreach ($vendas as $v) {
     $achou = false;
@@ -156,14 +156,13 @@ pc_header('Visão geral', 'index.php', $p, $u, 'Comparando com ' . $ant->rotulo)
   </div>
   <div class="card">
     <h2>Bairros que mais venderam</h2>
-    <?php if (!$bairros) echo '<p class="vazio">Sem vendas no período.</p>'; else { $mx = $bairros[0]['vgv']; foreach ($bairros as $b) echo pc_hbar(h($b['nome']), $b['vgv'], $mx, $b['n'] . ' · ' . pc_rs($b['vgv'])); } ?>
+    <?= pc_ranking($bairros) ?>
   </div>
   <div class="card">
     <h2>Construtoras que mais venderam</h2>
     <?php
     if (pc_apresentando()) echo '<p class="oculto-bloco">Oculto no modo apresentação.</p>';
-    elseif (!$cons) echo '<p class="vazio">Sem vendas no período.</p>';
-    else { $mx = $cons[0]['vgv']; foreach ($cons as $c) echo pc_hbar(h($c['nome']), $c['vgv'], $mx, $c['n'] . ' · ' . pc_rs($c['vgv'])); }
+    else echo pc_ranking($cons);
     ?>
   </div>
 </section>

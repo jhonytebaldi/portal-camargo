@@ -271,6 +271,17 @@ function pc_hbar(string $nomeHtml, float $valor, float $max, string $direitaHtml
     return '<div class="hb"><span class="hn">' . $nomeHtml . '</span><span class="ht"><span style="width:' . $w . '%"></span></span><span class="hv">' . $direitaHtml . '</span></div>';
 }
 
+/** ranking por VGV com barras: mostra os $n primeiros e um "ver todos" que abre o resto no próprio cartão */
+function pc_ranking(array $g, int $n = 5, string $vazio = 'Sem vendas no período.'): string
+{
+    if (!$g) return '<p class="vazio">' . h($vazio) . '</p>';
+    $mx = max(array_column($g, 'vgv')) ?: 1;
+    $linha = fn($x) => pc_hbar(h($x['nome']), $x['vgv'], $mx, $x['n'] . ' · ' . pc_rs($x['vgv']));
+    $o = implode('', array_map($linha, array_slice($g, 0, $n)));
+    if (count($g) > $n) $o .= '<details class="todos"><summary><span class="ab">Ver todos os ' . count($g) . '</span><span class="fe">Mostrar só os ' . $n . ' primeiros</span></summary>' . implode('', array_map($linha, array_slice($g, $n))) . '</details>';
+    return $o;
+}
+
 /** lista de vendas que abre ao clicar (cliente, produto, corretor, VGV, bônus; detalhe com compradores, distribuição, capa) */
 function pc_lista_vendas(array $vendas, int $limite = 0, ?Periodo $p = null): string
 {

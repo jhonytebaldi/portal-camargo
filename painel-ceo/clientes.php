@@ -54,8 +54,8 @@ $faixas = ['até 200 mil' => [0, 200e3], '200–300 mil' => [200e3, 300e3], '300
 $fx = array_fill_keys(array_keys($faixas), 0);
 foreach ($vendas as $v) foreach ($faixas as $k => [$a, $b]) if ($v['vgv'] >= $a && $v['vgv'] < $b) { $fx[$k]++; break; }
 $planta = PcDados::agrupar($vendas, fn($v) => $v['status_imovel'] ? ucfirst(strtolower($v['status_imovel'])) : '');
-$bairros = array_slice(PcDados::agrupar($vendas, fn($v) => $v['bairro']), 0, 8);
-$cons = array_slice(PcDados::agrupar($vendas, fn($v) => $v['construtora']), 0, 8);
+$bairros = PcDados::agrupar($vendas, fn($v) => $v['bairro']);
+$cons = PcDados::agrupar($vendas, fn($v) => $v['construtora']);
 $capt = array_slice(PcDados::agrupar($vendas, fn($v) => $v['captadores']), 0, 6);
 
 pc_header('Clientes e mercado', 'clientes.php', $p, $u, 'Quem comprou, onde e o quê · comparando com ' . $ant->rotulo);
@@ -74,14 +74,14 @@ pc_header('Clientes e mercado', 'clientes.php', $p, $u, 'Quem comprou, onde e o 
 <section class="linha tres">
   <div class="card">
     <h2>Bairros que mais venderam</h2>
-    <?php if (!$bairros) echo '<p class="vazio">Sem vendas.</p>'; else { $mx = $bairros[0]['vgv']; foreach ($bairros as $b) echo pc_hbar(h($b['nome']), $b['vgv'], $mx, $b['n'] . ' · ' . pc_rs($b['vgv'])); } ?>
+    <?= pc_ranking($bairros, 8) ?>
   </div>
   <div class="card">
     <h2>Construtoras que mais venderam</h2>
     <?php if (pc_apresentando()): ?>
       <p class="oculto-bloco">Oculto no modo apresentação.</p>
     <?php elseif (!$cons): ?><p class="vazio">Sem vendas.</p>
-    <?php else: $mx = $cons[0]['vgv']; foreach ($cons as $c) echo pc_hbar(h($c['nome']), $c['vgv'], $mx, $c['n'] . ' · ' . pc_rs($c['vgv'])); endif; ?>
+    <?php else: echo pc_ranking($cons, 8); endif; ?>
   </div>
   <div class="card">
     <h2>Faixa de preço</h2>
