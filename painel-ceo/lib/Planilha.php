@@ -20,6 +20,9 @@ final class PcPlanilha
     public const ABA_VENDAS = 'LISTA GERAL DE VENDAS';
     public const ABA_RANKINGS = 'RANKINGS';
     public const ID_PADRAO = '1R0St0ZfRy2jdXFYNLRc9QPGnXPyfJp7bNhJqniEQYCI'; // VENDAS CAMARGO 2026
+    public const ID_2025 = '1Ds9-ZomaAhllRJQsFmWfWozzcxCFERHZ5ESoxj-lpfc';   // RELATÓRIO VENDAS 2025
+    public const ANO_PRINCIPAL = 2026;                                       // ano da planilha principal
+    private static ?array $dados2025 = null;
     private static ?array $dados = null;
     private static ?string $erro = null;
 
@@ -42,6 +45,8 @@ final class PcPlanilha
     }
     public static function configurada(): bool { return (string)self::cfg('ponte_url') !== '' && (string)self::cfg('ponte_senha') !== ''; }
     public static function idVendas(): string { return (string)(self::cfg('vendas_id') ?: self::ID_PADRAO); }
+    /** '' = histórico 2025 desligado */
+    public static function id2025(): string { $v = self::cfg('vendas_2025_id'); return $v === null ? self::ID_2025 : (string)$v; }
 
     /** senha da ponte: gerada uma vez, mostrada na tela de configuração para colar no script */
     public static function senha(): string
@@ -89,20 +94,36 @@ final class PcPlanilha
     public static function dados(bool $forcar = false): ?array
     {
         if (self::$dados !== null && !$forcar) return self::$dados;
+        return self::$dados = self::ler(self::arqCache(), fn() => self::baixar(), $forcar);
+    }
+
+    /** planilha RELATÓRIO VENDAS 2025 (layout antigo), mesmo esquema de cache */
+    public static function dados2025(bool $forcar = false): ?array
+    {
+        if (self::$dados2025 !== null && !$forcar) return self::$dados2025;
+        if (self::id2025() === '') return self::$dados2025 = null;
+        return self::$dados2025 = self::ler(dirname(self::arqCache()) . '/planilha-vendas-2025.json', function () {
+            $j = self::ponte(['id' => self::id2025(), 'abas' => self::ABA_VENDAS]);
+            if (empty($j['abas'][self::ABA_VENDAS])) throw new RuntimeException('a aba "' . self::ABA_VENDAS . '" não foi encontrada na planilha de 2025');
+            return $j;
+        }, $forcar);
+    }
+
+    private static function ler(string $f, callable $baixar, bool $forcar): ?array
+    {
         if (!self::configurada()) return null;
-        $f = self::arqCache();
         if (!$forcar && is_file($f) && time() - filemtime($f) < self::CACHE_SEG) {
             $j = json_decode((string)file_get_contents($f), true);
-            if (is_array($j)) return self::$dados = $j;
+            if (is_array($j)) return $j;
         }
         try {
-            $j = self::baixar();
+            $j = $baixar();
             @file_put_contents($f, json_encode($j, JSON_UNESCAPED_UNICODE));
-            return self::$dados = $j;
+            return $j;
         } catch (Throwable $e) {
             self::$erro = $e->getMessage();
             $j = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
-            return self::$dados = (is_array($j) ? $j : null);
+            return is_array($j) ? $j : null;
         }
     }
     public static function erro(): ?string { return self::$erro; }
@@ -124,8 +145,21 @@ final class PcPlanilha
         'parceria' => ['parceria', 0],
     ];
 
+    /** colunas da RELATÓRIO VENDAS 2025: cada linha é a cota de uma EQUIPE (parceria entre equipes = uma
+        linha em cada bloco, com metade do VGV); a 1ª coluna, sem título, é o mês da venda */
+    public const COLUNAS_2025 = [
+        'data' => ['data da proposta', 0], 'corretor1' => ['corretor', 0], 'corretor2' => ['corretor', 1],
+        'construtora' => ['constr', 0], 'captador' => ['capta', 0], 'bairro' => ['bairro', 0],
+        'imovel' => ['imovel', 0], 'categoria' => ['categ', 0], 'tipo' => ['tipo', 0], 'cliente' => ['client', 0],
+        'vgv' => ['=vgv', 0], 'status' => ['status', 0], 'obs' => ['obs', 0], 'parceria' => ['parceria', 0],
+        'data_lead' => ['data que chegou', 0], 'profissao' => ['ativ', 0], 'bairro_origem' => ['bairro', 1],
+        'estado_civil' => ['estado', 0], 'possui' => ['possui', 0], 'animal' => ['anima', 0],
+        'nascimento' => ['data de nascimento', 0], 'canal' => ['canal', 0],
+    ];
+    public const MESES = ['janeiro' => 1, 'fevereiro' => 2, 'marco' => 3, 'abril' => 4, 'maio' => 5, 'junho' => 6, 'julho' => 7, 'agosto' => 8, 'setembro' => 9, 'outubro' => 10, 'novembro' => 11, 'dezembro' => 12];
+
     /** mapeia cabeçalho → índice de coluna. [campo => índice|null] + 'linha' do cabeçalho */
-    public static function mapa(array $linhas): array
+    public static function mapa(array $linhas, array $colunas = self::COLUNAS): array
     {
         $hi = null;
         foreach (array_slice($linhas, 0, 10, true) as $i => $l) {
@@ -135,7 +169,7 @@ final class PcPlanilha
         if ($hi === null) return ['linha' => null];
         $cab = array_map(fn($c) => PcDados::chave((string)$c), $linhas[$hi]);
         $out = ['linha' => $hi, 'cabecalhos' => $linhas[$hi]];
-        foreach (self::COLUNAS as $campo => [$pref, $nth]) {
+        foreach ($colunas as $campo => [$pref, $nth]) {
             $achou = null; $k = 0;
             foreach ($cab as $i => $c) {
                 $bate = str_starts_with($pref, '=') ? $c === substr($pref, 1) : ($c === rtrim($pref) || str_starts_with($c, $pref));
@@ -147,8 +181,114 @@ final class PcPlanilha
         return $out;
     }
 
-    /** vendas da planilha normalizadas no mesmo formato de PcDados (mais os campos de perfil) */
+    /** vendas das planilhas (2026 + histórico 2025), normalizadas no formato de PcDados */
     public static function vendas(): array
+    {
+        $v26 = self::vendas2026();
+        $v25 = self::vendas2025();
+        if (!$v25) return $v26;
+        // venda que passou de uma planilha para a outra (proposta em dez/25, assinada em jan/26):
+        // fica a da planilha nova
+        $v25 = array_values(array_filter($v25, function ($a) use ($v26) {
+            foreach ($v26 as $b) if (self::mesmaVenda($a, $b)) return false;
+            return true;
+        }));
+        return array_merge($v26, $v25);
+    }
+
+    private static function mesmaVenda(array $a, array $b): bool
+    {
+        $ta = array_filter(explode(' ', PcDados::chave($a['cliente'])), fn($t) => strlen($t) > 2);
+        $tb = array_filter(explode(' ', PcDados::chave($b['cliente'])), fn($t) => strlen($t) > 2);
+        if (count(array_intersect($ta, $tb)) < 2 && PcDados::chave($a['cliente']) !== PcDados::chave($b['cliente'])) return false;
+        return $a['vgv'] > 0 && $b['vgv'] > 0 && abs($a['vgv'] - $b['vgv']) / max($a['vgv'], $b['vgv']) < .08;
+    }
+
+    /** RELATÓRIO VENDAS 2025: junta as linhas da mesma venda feita em parceria entre equipes */
+    public static function vendas2025(): array
+    {
+        $linhas = self::dados2025()['abas'][self::ABA_VENDAS] ?? null;
+        if (!is_array($linhas)) return [];
+        $m = self::mapa($linhas, self::COLUNAS_2025);
+        if ($m['linha'] === null) return [];
+        $g = fn(array $l, string $c) => $m[$c] !== null ? trim((string)($l[$m[$c]] ?? '')) : '';
+        $ano = 2025;
+        $grupos = [];
+        foreach (array_slice($linhas, $m['linha'] + 1, null, true) as $i => $l) {
+            $cliente = $g($l, 'cliente');
+            $vgv = (float)(self::dinheiro($g($l, 'vgv')) ?? 0);
+            if ($cliente === '' && !$vgv) continue;
+            $mes = self::MESES[PcDados::chave((string)($l[0] ?? ''))] ?? null;
+            $d = self::data($g($l, 'data'));
+            if ($d !== null && ((int)substr($d, 0, 4) !== $ano || ($mes && (int)substr($d, 5, 2) !== $mes))) $d = null;
+            if ($d === null && $mes) $d = sprintf('%04d-%02d-01', $ano, $mes);
+            $status = mb_strtoupper(trim($g($l, 'status')));
+            $cors = array_values(array_unique(array_filter([PcDados::nomeBonito($g($l, 'corretor1')), PcDados::nomeBonito($g($l, 'corretor2'))])));
+            $nasc = self::data($g($l, 'nascimento'));
+            $v = [
+                'id' => 'h' . ($i + 1), 'origem' => 'planilha 2025', 'linha' => $i + 1, 'data' => $d,
+                'empresa' => '', 'status' => $status, 'caiu' => self::caiu($status), 'etapas' => null,
+                'compradores' => array_map(fn($n) => ['nome' => $n, 'doc' => '', 'nascimento' => null], self::separar($cliente)),
+                'cliente' => PcDados::nomeBonito($cliente),
+                'construtora' => PcDados::nomeBonito($g($l, 'construtora')),
+                'bairro' => PcDados::nomeBonito($g($l, 'bairro')), 'endereco' => '', 'unidade' => '', 'cod' => '',
+                'status_imovel' => mb_strtoupper($g($l, 'tipo')), 'tipo' => PcDados::nomeBonito($g($l, 'imovel')),
+                'categoria' => PcDados::nomeBonito($g($l, 'categoria')), 'data_assinatura' => null, 'data_lead' => self::data($g($l, 'data_lead')),
+                'parceria' => $g($l, 'parceria'), 'contrato' => $vgv, 'vgv' => $vgv, 'bonus' => 0.0,
+                'comissao' => 0.0, 'comissao_liquida' => null, 'corretores' => $cors, 'equipes' => [],
+                'captadores' => array_values(array_filter([PcDados::nomeBonito($g($l, 'captador'))])),
+                'distribuicao' => [], 'obs' => $g($l, 'obs'),
+                'perfil' => [
+                    'profissao' => PcDados::nomeBonito($g($l, 'profissao')), 'bairro_origem' => PcDados::nomeBonito($g($l, 'bairro_origem')),
+                    'estado_civil' => PcDados::nomeBonito($g($l, 'estado_civil')), 'possui' => $g($l, 'possui'), 'animal' => $g($l, 'animal'),
+                    'idade' => $nasc && $d ? PcDados::idade($nasc, $d) : null, 'canal' => PcDados::nomeBonito($g($l, 'canal')),
+                ],
+            ];
+            // parceria entre equipes: a mesma venda aparece no bloco de cada equipe, cada uma com a sua cota
+            $k = stripos($v['parceria'], 'sim') !== false ? 'p|' . PcDados::chave($cliente) . '|' . substr((string)$d, 0, 7) . '|' . ($v['caiu'] ? 1 : 0) : 'l' . $i;
+            if (isset($grupos[$k])) {
+                $a = &$grupos[$k];
+                $a['vgv'] += $v['vgv']; $a['contrato'] += $v['contrato'];
+                $a['corretores'] = array_values(array_unique(array_merge($a['corretores'], $v['corretores'])));
+                $a['captadores'] = array_values(array_unique(array_merge($a['captadores'], $v['captadores'])));
+                foreach ($v['perfil'] as $pk => $pv) if (empty($a['perfil'][$pk]) && $pv) $a['perfil'][$pk] = $pv;
+                unset($a);
+            } else {
+                $grupos[$k] = $v;
+            }
+        }
+        // 2ª passada: metade de parceria sem par porque o nome foi escrito diferente em cada bloco
+        // (Gislaine Sergio × Gislene Sérgio): mesmo mês, mesmo VGV e um nome parecido
+        $soltas = array_filter($grupos, fn($v, $k) => str_starts_with((string)$k, 'p|') && count($v['corretores']) <= 1 && stripos($v['parceria'], 'sim') !== false, ARRAY_FILTER_USE_BOTH);
+        $usadas = [];
+        foreach ($soltas as $k => $a) {
+            if (isset($usadas[$k]) || !isset($grupos[$k])) continue;
+            foreach ($soltas as $k2 => $b) {
+                if ($k2 === $k || isset($usadas[$k2]) || !isset($grupos[$k2])) continue;
+                if (substr((string)$a['data'], 0, 7) !== substr((string)$b['data'], 0, 7) || $a['caiu'] !== $b['caiu']) continue;
+                if (abs($a['vgv'] - $b['vgv']) > 1 || $a['corretores'] === $b['corretores']) continue;
+                if (!self::nomeParecido($a['cliente'], $b['cliente'])) continue;
+                $grupos[$k]['vgv'] += $b['vgv']; $grupos[$k]['contrato'] += $b['contrato'];
+                $grupos[$k]['corretores'] = array_values(array_unique(array_merge($a['corretores'], $b['corretores'])));
+                foreach ($b['perfil'] as $pk => $pv) if (empty($grupos[$k]['perfil'][$pk]) && $pv) $grupos[$k]['perfil'][$pk] = $pv;
+                unset($grupos[$k2]); $usadas[$k] = $usadas[$k2] = true;
+                break;
+            }
+        }
+        return array_values($grupos);
+    }
+
+    /** algum nome (5+ letras) igual ou com uma letra de diferença */
+    private static function nomeParecido(string $a, string $b): bool
+    {
+        $ta = array_filter(explode(' ', PcDados::chave($a)), fn($t) => strlen($t) >= 5);
+        $tb = array_filter(explode(' ', PcDados::chave($b)), fn($t) => strlen($t) >= 5);
+        foreach ($ta as $t) foreach ($tb as $u) if ($t === $u || levenshtein($t, $u) <= 1) return true;
+        return false;
+    }
+
+    /** VENDAS CAMARGO 2026 (planilha principal) */
+    public static function vendas2026(): array
     {
         $d = self::dados();
         $linhas = $d['abas'][self::ABA_VENDAS] ?? null;
@@ -160,6 +300,11 @@ final class PcPlanilha
         foreach (array_slice($linhas, $m['linha'] + 1, null, true) as $i => $l) {
             $cliente = $g($l, 'cliente');
             $data = self::data($g($l, 'data'));
+            // proposta de dezembro assinada em janeiro: é venda do ano da planilha
+            if ($data !== null && (int)substr($data, 0, 4) < self::ANO_PRINCIPAL) {
+                $ass = self::data($g($l, 'data_assinatura'));
+                $data = $ass !== null && (int)substr($ass, 0, 4) === self::ANO_PRINCIPAL ? $ass : self::ANO_PRINCIPAL . '-01-01';
+            }
             // VGV DA VENDA = valor cheio da venda; a coluna VGV é a cota de cada corretor (metade na parceria)
             $vgv = self::dinheiro($g($l, 'vgv_venda'));
             if ($vgv === null) $vgv = self::dinheiro($g($l, 'vgv'));
@@ -258,10 +403,12 @@ final class PcPlanilha
         }
         return null;
     }
-    /** venda que não conta no VGV (caiu, distrato, cancelada) */
+    /** venda que não conta no VGV: caiu, distrato, cancelada, e também a que ainda é só PROPOSTA ou
+        CONTRATO (a aba CLASSIFICAÇÃO de 2025 soma no VGV do ano só ASSINADO e PRÉ-CONTRATO) */
     public static function caiu(string $status): bool
     {
         $s = PcDados::chave($status);
+        if ($s === 'contrato' || str_starts_with($s, 'proposta')) return true;
         return (bool)preg_match('/\b(caid|caiu|distrat|cancel|desist)/', $s);
     }
     private static function separar(string $s): array
