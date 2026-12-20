@@ -265,6 +265,19 @@ final class PcDados
         return $m;
     }
 
+    /** vendas da planilha fora do VGV, separadas: 'andamento' (Proposta, Contrato: ainda podem virar venda)
+        e 'caidas' (Caído, Distrato). Status em branco fica fora das duas. */
+    public static function foraDoVgv(Periodo $p): array
+    {
+        $out = ['andamento' => [], 'caidas' => []];
+        foreach (self::caidas($p) as $v) {
+            $s = self::chave((string)($v['status'] ?? ''));
+            if (preg_match('/^(proposta|contrato)/', $s)) $out['andamento'][] = $v;
+            elseif (preg_match('/^(caid|distrat)/', $s)) $out['caidas'][] = $v;
+        }
+        return $out;
+    }
+
     /** soma agrupada: chave → [n, vgv]; $fn devolve a(s) chave(s) de cada venda. Venda dividida conta inteira para cada um e
         o VGV é dividido igualmente entre eles (soma do ranking = VGV total). */
     public static function agrupar(array $vendas, callable $fn): array
