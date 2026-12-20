@@ -144,6 +144,7 @@ final class PcDados
         }
         $dias = ($p['data'] && $c['data']) ? abs(strtotime($p['data']) - strtotime($c['data'])) / 86400 : null;
         $vgvPerto = $p['vgv'] > 0 && $c['vgv'] > 0 && abs($p['vgv'] - $c['vgv']) / max($p['vgv'], $c['vgv']) < .08;
+        if ($comum < 2 && self::mesmoImovel($p, $c, $a, $b, $dias)) return 12;
         if ($comum < 2) {
             // só um nome em comum: aceita se for um sobrenome longo, perto da data e do valor
             if (!($comum === 1 && $longo && $dias !== null && $dias <= 15 && $vgvPerto)) return 0;
@@ -155,6 +156,21 @@ final class PcDados
         }
         if ($vgvPerto) $n += 5;
         return $n;
+    }
+
+    /**
+     * Planilha com o cliente só pelo primeiro nome ou com grafia diferente (ex.: "Fabio" ×
+     * "Fabio Luiz Ramos", "Yorrana" × "Yohana"): aceita quando o primeiro nome começa igual, a
+     * construtora é a mesma, o VGV bate (1%) e a data fica a até 60 dias (o histórico 2025 só tem o mês)
+     */
+    private static function mesmoImovel(array $p, array $c, array $a, array $b, ?float $dias): bool
+    {
+        if ($dias === null || $dias > 60) return false;
+        if (!($p['vgv'] > 0 && $c['vgv'] > 0 && abs($p['vgv'] - $c['vgv']) / max($p['vgv'], $c['vgv']) <= .01)) return false;
+        if (substr($a[0], 0, 2) !== substr($b[0], 0, 2)) return false;
+        $k1 = substr(str_replace(' ', '', self::chave((string)($p['construtora'] ?? ''))), 0, 5);
+        $k2 = substr(str_replace(' ', '', self::chave((string)($c['construtora'] ?? ''))), 0, 5);
+        return strlen($k1) === 5 && $k1 === $k2;
     }
 
     public static function vendas(Periodo $p): array
