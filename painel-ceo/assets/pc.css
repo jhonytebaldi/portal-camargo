@@ -120,6 +120,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .ht span{display:block;height:100%;background:var(--navy);border-radius:4px}
 .ht.inline{display:inline-block;width:45%;vertical-align:middle;margin-right:6px}
 .hv{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mut)}
+/* "ver todos" dos rankings: o resto da lista abre acima do botão */
+.todos{display:flex;flex-direction:column-reverse}
+.todos summary{list-style:none;cursor:pointer;display:inline-flex;align-self:flex-start;align-items:center;min-height:38px;margin-top:8px;padding:0 14px;border:1px solid var(--line);border-radius:10px;color:var(--navy);font-weight:500;font-size:14px}
+.todos summary::-webkit-details-marker{display:none}
+.todos summary:hover{background:var(--soft)}
+.todos .fe,.todos[open] .ab{display:none}.todos[open] .fe{display:inline}
 /* tabelas */
 .rolar{overflow-x:auto}
 .tab{width:100%;border-collapse:collapse;font-size:14px}

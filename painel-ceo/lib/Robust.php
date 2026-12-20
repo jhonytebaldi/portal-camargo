@@ -1,17 +1,16 @@
 <?php
 /* painel-ceo/lib/Robust.php — funil do mês a partir do Robust (só leitura).
    Usa a mesma chave do Robust que o módulo Listas 3C (tela "Configurar integrações").
-   O filtro de data da API não funciona, então lê as ÚLTIMAS páginas de /atendimentos
-   (ids crescentes = mais novos no fim) até passar do início do mês, e guarda o
-   resultado em cache por 3 horas para a página não esperar o Robust a cada visita. */
+   Lê /atendimentos do mês (criado_de/criado_ate, 500 por página) e guarda o resultado em
+   cache por 3 horas para a página não esperar o Robust a cada visita. */
 declare(strict_types=1);
 
 final class PcRobust
 {
-    /** etapa do funil = número do stage no Robust (conferir com o relatório "Atendentes evolução") */
-    public const ETAPAS = [0 => 'Leads', 1 => 'Atendimento', 2 => 'Agendamento', 3 => 'Visita', 4 => 'Proposta', 5 => 'Venda'];
+    /** etapa do funil = número do stage no Robust (jornada 1), igual a L3cTratamento::ETAPAS */
+    public const ETAPAS = [0 => 'Leads', 1 => 'Atendimento', 2 => 'Agendamento', 3 => 'Visita', 4 => 'Proposta', 5 => 'Negociado'];
     private const VALIDADE = 3 * 3600;
-    private const MAX_PAGINAS = 6;
+    private const MAX_PAGINAS = 14;
     private static ?string $erro = null;
 
     public static function erro(): ?string { return self::$erro; }
@@ -20,7 +19,7 @@ final class PcRobust
     {
         $lib = dirname(__DIR__, 2) . '/listas-3c/lib/Apis.php';
         if (!is_file($lib)) { self::$erro = 'módulo Listas 3C não encontrado'; return null; }
-        require_once $lib;
+        if (!class_exists('L3cRobust')) require_once $lib;
         try { return L3cRobust::doConfig(); } catch (Throwable $e) { self::$erro = $e->getMessage(); return null; }
     }
 
@@ -42,14 +41,14 @@ final class PcRobust
         $mesFechado = $ym < date('Y-m');
         if (is_file($f) && ($mesFechado || time() - filemtime($f) < self::VALIDADE)) {
             $j = json_decode((string)file_get_contents($f), true);
-            if (is_array($j)) return $j;
+            if (is_array($j) && !empty($j['total'])) return $j;   // leitura zerada não vale como cache
         }
         $novo = self::buscar($ym);
         if ($novo === null) {
             if (is_file($f)) { $j = json_decode((string)file_get_contents($f), true); if (is_array($j)) return $j; }
             return null;
         }
-        @file_put_contents($f, json_encode($novo), LOCK_EX);
+        if ($novo['total'] > 0) @file_put_contents($f, json_encode($novo), LOCK_EX);
         return $novo;
     }
 
@@ -59,23 +58,19 @@ final class PcRobust
         if (!$r) return null;
         $ini = $ym . '-01'; $fim = date('Y-m-t', strtotime($ini));
         try {
-            $meta = $r->get('/atendimentos', ['per_page' => 500, 'page' => 1]);
-            $ult = (int)($meta['meta']['last_page'] ?? 0);
-            if ($ult < 1) $ult = (int)ceil(((int)($meta['meta']['total'] ?? 0)) / 500);
-            $porStage = []; $total = 0;
-            for ($pg = $ult, $lidas = 0; $pg >= 1 && $lidas < self::MAX_PAGINAS; $pg--, $lidas++) {
-                $j = $pg === 1 ? $meta : $r->get('/atendimentos', ['per_page' => 500, 'page' => $pg]);
-                $velho = false;
+            // mesmos filtros que as Listas 3C usam (criado_de/criado_ate, jornada 1); o total de páginas vem em meta.pages
+            $porStage = []; $total = 0; $pg = 1; $pags = 1;
+            do {
+                $j = $r->get('/atendimentos', ['jornada' => 1, 'criado_de' => $ini, 'criado_ate' => $fim, 'per_page' => 500, 'page' => $pg]);
+                $pags = max(1, (int)($j['meta']['pages'] ?? 1));
                 foreach (($j['data'] ?? []) as $a) {
                     $d = substr((string)($a['created_at'] ?? ''), 0, 10);
-                    if ($d === '') continue;
-                    if ($d < $ini) { $velho = true; continue; }
-                    if ($d > $fim) continue;
+                    if ($d !== '' && ($d < $ini || $d > $fim)) continue;   // garantia, caso o filtro do servidor falhe
                     $s = (int)($a['stage'] ?? 0);
                     $porStage[$s] = ($porStage[$s] ?? 0) + 1; $total++;
                 }
-                if ($velho) break;
-            }
+                $pg++;
+            } while ($pg <= $pags && $pg <= self::MAX_PAGINAS);
         } catch (Throwable $e) { self::$erro = $e->getMessage(); return null; }
         $etapas = [];
         $maxS = max(array_keys(self::ETAPAS));
