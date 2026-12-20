@@ -383,7 +383,7 @@ final class PcDados
     public static function nomeBonito(string $s): string
     {
         $s = trim(preg_replace('/\s+/', ' ', $s));
-        if ($s === '' || $s !== mb_strtoupper($s)) return $s;
+        if ($s === '' || ($s !== mb_strtoupper($s) && $s !== mb_strtolower($s))) return $s;   // só mexe em TUDO MAIÚSCULO ou tudo minúsculo
         $w = explode(' ', mb_convert_case($s, MB_CASE_TITLE));
         foreach ($w as $i => $x) if ($i > 0 && in_array(mb_strtolower($x), ['da', 'de', 'do', 'das', 'dos', 'e'], true)) $w[$i] = mb_strtolower($x);
         return implode(' ', $w);

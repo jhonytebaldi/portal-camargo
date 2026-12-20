@@ -19,17 +19,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $senha = trim((string)($_POST['ponte_senha'] ?? ''));
         $id = trim((string)($_POST['vendas_id'] ?? ''));
         if (preg_match('~/d/([A-Za-z0-9_-]{20,})~', $id, $m)) $id = $m[1];   // aceita o link inteiro
+        $id25 = trim((string)($_POST['vendas_2025_id'] ?? ''));
+        if (preg_match('~/d/([A-Za-z0-9_-]{20,})~', $id25, $m)) $id25 = $m[1];
         try {
             if ($senha === '') $senha = PcPlanilha::senha();
             $j = PcPlanilha::baixar($url, $senha, $id ?: PcPlanilha::ID_PADRAO);
             PcPlanilha::salvarCfg('ponte_url', $url);
             PcPlanilha::salvarCfg('ponte_senha', $senha);
             PcPlanilha::salvarCfg('vendas_id', $id ?: PcPlanilha::ID_PADRAO);
+            PcPlanilha::salvarCfg('vendas_2025_id', $id25);
             PcPlanilha::dados(true);
+            if ($id25 !== '') { PcPlanilha::dados2025(true); if (PcPlanilha::erro()) throw new RuntimeException('a planilha principal foi salva, mas a de 2025 falhou: ' . PcPlanilha::erro()); }
             $msg = 'Ligação salva. A planilha "' . (string)($j['planilha'] ?? '') . '" foi lida agora.';
         } catch (Throwable $e) { $erro = 'Não salvei: ' . $e->getMessage(); }
     } elseif ($acao === 'atualizar') {
         PcPlanilha::dados(true);
+        PcPlanilha::dados2025(true);
         $erro = PcPlanilha::erro();
         if (!$erro) $msg = 'Planilha lida de novo agora.';
     }
@@ -40,7 +45,10 @@ $dados = PcPlanilha::configurada() ? PcPlanilha::dados() : null;
 if (!$erro && PcPlanilha::erro()) $erro = 'Última leitura falhou (mostrando a anterior): ' . PcPlanilha::erro();
 $linhas = $dados['abas'][PcPlanilha::ABA_VENDAS] ?? null;
 $mapa = is_array($linhas) ? PcPlanilha::mapa($linhas) : null;
-$vendasPl = $dados ? PcPlanilha::vendas() : [];
+$vendasPl = $dados ? PcPlanilha::vendas2026() : [];
+$dados25 = PcPlanilha::configurada() ? PcPlanilha::dados2025() : null;
+$vendas25 = $dados25 ? PcPlanilha::vendas2025() : [];
+$linhas25 = $dados25 ? count(array_filter(array_slice($dados25['abas'][PcPlanilha::ABA_VENDAS] ?? [], 1), fn($l) => implode('', $l) !== '')) : 0;
 $metas = $dados ? PcPlanilha::metas() : [];
 $todas = PcDados::todasVendas();
 $casadas = count(array_filter($todas, fn($v) => ($v['origem'] ?? '') === 'planilha+capa'));
@@ -61,6 +69,8 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
       <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(PcDados::caidas()) ?> caídas/distrato, fora do VGV)</li>
       <li><?= $casadas ?> casadas com a capa do portal · <?= $soCapa ?> só na capa (entram também) · <?= count(PcDados::duplicadas()) ?> capas repetidas da mesma venda (ignoradas)</li>
       <li><?= count($metas) ?> metas de corretor achadas na aba <?= h(PcPlanilha::ABA_RANKINGS) ?></li>
+      <?php if ($dados25): ?><li>Histórico: <b><?= h((string)($dados25['planilha'] ?? '')) ?></b> · <?= $linhas25 ?> linhas viraram <?= count($vendas25) ?> vendas (parcerias entre equipes juntadas; <?= count(array_filter($vendas25, fn($v) => $v['caiu'])) ?> caídas)</li>
+      <?php elseif (PcPlanilha::id2025() === ''): ?><li>Histórico 2025: desligado</li><?php endif; ?>
     </ul>
     <form method="post"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><button name="acao" value="atualizar" class="btn">Ler a planilha agora</button></form>
   <?php endif; ?>
@@ -101,6 +111,8 @@ if (PcPlanilha::configurada() && $soCapaLista): ?>
       <input name="ponte_senha" type="text" autocomplete="off" spellcheck="false" value="<?= h($senha) ?>"></label>
     <label>Planilha de vendas (link ou ID)
       <input name="vendas_id" type="text" value="<?= h(PcPlanilha::idVendas()) ?>"></label>
+    <label>Planilha de vendas de 2025, layout antigo (link ou ID; vazio desliga)
+      <input name="vendas_2025_id" type="text" value="<?= h(PcPlanilha::id2025()) ?>"></label>
     <button name="acao" value="salvar" class="btn">Testar e salvar</button>
   </form>
   <p class="nota">A ponte é um Apps Script na sua conta Google que só tem permissão de leitura (planilhas e Drive). O código e o passo a passo estão em <code>painel-ceo/apps-script/</code> no GitHub. A senha fica só aqui e no script.</p>
