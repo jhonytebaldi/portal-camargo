@@ -5,7 +5,8 @@
  * Web que roda com a conta do Jhony. Com a senha certa, o portal lê qualquer
  * planilha do Drive dele pelo ID (o trecho entre /d/ e /edit no link).
  * Só leitura: o manifesto (appsscript.json) pede apenas os escopos
- * spreadsheets.readonly e drive.readonly, então nada pode ser alterado.
+ * spreadsheets.readonly e drive.readonly (mais script.external_request para
+ * chamar a API do Sheets), então nada pode ser alterado.
  *
  * Instalação (uma vez):
  *  1. script.google.com → Novo projeto → nome "Ponte Drive do Portal".
@@ -29,16 +30,21 @@ function doGet(e) {
   try {
     if (p.acao === 'listar') return json_(listar_(p.q || ''));
     if (!p.id) return json_({ ok: false, erro: 'informe o id da planilha' });
-    var ss = SpreadsheetApp.openById(p.id);
-    var nomes = p.abas ? p.abas.split(',').map(function (s) { return s.trim(); }) : ss.getSheets().map(function (s) { return s.getName(); });
-    var out = { ok: true, id: p.id, planilha: ss.getName(), gerado_em: new Date().toISOString(), abas: {} };
-    nomes.forEach(function (nome) {
-      var sh = ss.getSheetByName(nome);
-      if (!sh) { out.abas[nome] = null; return; }
-      var v = sh.getDataRange().getDisplayValues();
-      while (v.length && v[v.length - 1].join('') === '') v.pop();  // tira linhas vazias do fim
-      out.abas[nome] = v;
-    });
+    var meta = api_(p.id + '?fields=properties.title,sheets.properties.title');
+    var nomes = p.abas ? p.abas.split(',').map(function (s) { return s.trim(); }) : meta.sheets.map(function (s) { return s.properties.title; });
+    var existe = {}; meta.sheets.forEach(function (s) { existe[s.properties.title] = true; });
+    var pedir = nomes.filter(function (n) { return existe[n]; });
+    var out = { ok: true, id: p.id, planilha: meta.properties.title, gerado_em: new Date().toISOString(), abas: {} };
+    nomes.forEach(function (n) { out.abas[n] = null; });
+    if (pedir.length) {
+      var q = pedir.map(function (n) { return 'ranges=' + encodeURIComponent("'" + n.replace(/'/g, "''") + "'"); }).join('&');
+      var vals = api_(p.id + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&' + q).valueRanges || [];
+      vals.forEach(function (vr, k) {
+        var v = vr.values || [];
+        while (v.length && v[v.length - 1].join('') === '') v.pop();  // tira linhas vazias do fim
+        out.abas[pedir[k]] = v;
+      });
+    }
     return json_(out);
   } catch (err) {
     return json_({ ok: false, erro: String(err && err.message || err) });
@@ -54,6 +60,15 @@ function listar_(q) {
     out.push({ id: f.getId(), nome: f.getName(), alterada_em: f.getLastUpdated().toISOString() });
   }
   return { ok: true, planilhas: out };
+}
+
+/** Sheets API só leitura, com o token da própria conta (escopo spreadsheets.readonly) */
+function api_(caminho) {
+  var r = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + caminho, {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  var j = JSON.parse(r.getContentText());
+  if (r.getResponseCode() !== 200) throw new Error((j.error && j.error.message) || ('HTTP ' + r.getResponseCode()));
+  return j;
 }
 
 function json_(o) {
