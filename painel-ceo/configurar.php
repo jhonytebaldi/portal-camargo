@@ -78,6 +78,19 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
 </section>
 <?php endif; ?>
 
+<?php $soCapaLista = array_values(array_filter($todas, fn($v) => !str_starts_with((string)($v['origem'] ?? ''), 'planilha')));
+if (PcPlanilha::configurada() && $soCapaLista): ?>
+<section class="card">
+  <h2>Vendas que estão só na capa (<?= count($soCapaLista) ?>)</h2>
+  <p class="nota">Estas capas não acharam linha na planilha (cliente com nome diferente ou data muito longe). Elas entram no VGV. Se alguma já está na planilha com outro nome, é venda contada duas vezes.</p>
+  <div class="rolar"><table class="tab"><thead><tr><th scope="col">Data</th><th scope="col">Cliente</th><th scope="col">Corretor</th><th scope="col">Construtora</th><th scope="col" class="n">VGV</th><th scope="col">Origem</th></tr></thead><tbody>
+  <?php foreach ($soCapaLista as $v): ?>
+    <tr><td><?= h($v['data'] ? date('d/m/Y', strtotime($v['data'])) : '—') ?></td><th scope="row"><?= h($v['cliente']) ?></th><td><?= h(implode(', ', $v['corretores'])) ?></td><td><?= h($v['construtora']) ?></td><td class="n"><?= h(pc_rs($v['vgv'], false)) ?></td><td><?= h((string)$v['origem']) ?></td></tr>
+  <?php endforeach; ?>
+  </tbody></table></div>
+</section>
+<?php endif; ?>
+
 <section class="card">
   <h2>Ligação</h2>
   <form method="post" class="form-cfg">
