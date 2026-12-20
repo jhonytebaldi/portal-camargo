@@ -407,13 +407,12 @@ final class PcPlanilha
         }
         return null;
     }
-    /** venda que não conta no VGV: caiu, distrato, cancelada, e também a que ainda é só PROPOSTA ou
-        CONTRATO (a aba CLASSIFICAÇÃO de 2025 soma no VGV do ano só ASSINADO e PRÉ-CONTRATO) */
+    /** venda que não conta no VGV. Conta só ASSINADO e PRÉ-CONTRATO, como a aba CLASSIFICAÇÃO de 2025 e
+        a aba RANKINGS de 2026: caída, distrato, proposta, contrato e linha sem status ficam fora */
     public static function caiu(string $status): bool
     {
         $s = PcDados::chave($status);
-        if ($s === 'contrato' || str_starts_with($s, 'proposta')) return true;
-        return (bool)preg_match('/\b(caid|caiu|distrat|cancel|desist)/', $s);
+        return !preg_match('/^(assinad|pre ?contrat)/', $s);
     }
     private static function separar(string $s): array
     {
