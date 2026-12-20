@@ -203,6 +203,67 @@ function pc_barras(array $itens, string $titulo, ?float $meta = null): string
     return $h . '</div>';
 }
 
+/**
+ * VGV mês a mês (opção B aprovada pelo Jhony em 20/12/2026): barra do ano com o valor dentro, anos anteriores
+ * como linhas por cima, meta mensal tracejada em dourado e, no mês corrente, a projeção até o fim do mês
+ * (parte mais clara da barra). Cada barra é um link para as vendas daquele mês.
+ * $anos = [ano => [1..12 => vgv]] (o primeiro é o ano das barras); $links = [mês => url]
+ */
+function pc_grafico_vgv(array $anos, ?float $meta, array $proj, array $links, int $mesOn = 0): string
+{
+    $W = 780; $H = 300; $L = 50; $R = 8; $T = 24; $B = 30;
+    $cw = ($W - $L - $R) / 12;
+    $ano = array_key_first($anos); $barras = $anos[$ano];
+    $todos = [$meta ?? 0];
+    foreach ($anos as $s) $todos[] = max($s);
+    foreach ($proj as $v) $todos[] = $v;
+    $max = max(1.0, ...$todos) * 1.08;
+    $passo = 1e7;
+    foreach ([1e5, 2e5, 2.5e5, 5e5, 1e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 5e7] as $c) if ($max / $c <= 5) { $passo = $c; break; }
+    $y = fn(float $v) => round($T + ($H - $T - $B) * (1 - $v / $max), 1);
+    $mi = fn(float $v) => $v >= 1e6 ? number_format($v / 1e6, 1, ',', '.') : number_format($v / 1e3, 0, ',', '.') . ' mil';
+    $cores = ['#9fb3e6', '#c9b27a', '#8fa0a8'];
+    $o = '<svg class="grafico" viewBox="0 0 ' . $W . ' ' . $H . '" role="img" aria-label="' . h('VGV por mês em ' . $ano) . '">';
+    for ($g = 0; $g <= $max; $g += $passo) {
+        $o .= '<line x1="' . $L . '" x2="' . ($W - $R) . '" y1="' . $y($g) . '" y2="' . $y($g) . '" stroke="#e2e6f2"/>'
+            . '<text x="' . ($L - 8) . '" y="' . ($y($g) + 4) . '" text-anchor="end" class="gx">' . ($g ? $mi($g) . ($g >= 1e6 ? ' mi' : '') : '0') . '</text>';
+    }
+    for ($m = 1; $m <= 12; $m++) {
+        $x = $L + $cw * ($m - 1); $bw = $cw * .66; $bx = round($x + ($cw - $bw) / 2, 1); $v = (float)($barras[$m] ?? 0);
+        $rot = Periodo::MES3[$m];
+        $tit = ucfirst(Periodo::MESES[$m]) . " $ano: " . pc_rs($v);
+        foreach (array_slice($anos, 1, null, true) as $a => $s) $tit .= " · $a: " . pc_rs((float)($s[$m] ?? 0));
+        if (isset($proj[$m])) $tit .= ' · projeção do mês: ' . pc_rs($proj[$m]);
+        $o .= isset($links[$m]) ? '<a href="' . h($links[$m]) . '" class="gb' . ($m === $mesOn ? ' on' : '') . '">' : '<g class="gb">';
+        $o .= '<title>' . h($tit) . '</title><rect x="' . $x . '" y="' . $T . '" width="' . $cw . '" height="' . ($H - $T - $B) . '" fill="transparent"/>';
+        if (isset($proj[$m]) && $proj[$m] > $v) $o .= '<rect x="' . $bx . '" y="' . $y($proj[$m]) . '" width="' . round($bw, 1) . '" height="' . round($y(0) - $y($proj[$m]), 1) . '" rx="4" class="gproj"/>';
+        if ($v > 0) $o .= '<rect x="' . $bx . '" y="' . $y($v) . '" width="' . round($bw, 1) . '" height="' . round($y(0) - $y($v), 1) . '" rx="4" class="gbar"/>';
+        if ($v > 0) {
+            $dentro = $y(0) - $y($v) > 26;
+            $o .= '<text x="' . round($bx + $bw / 2, 1) . '" y="' . ($dentro ? $y(0) - 9 : $y($v) - 7) . '" text-anchor="middle" class="gv' . ($dentro ? ' in' : '') . '">' . $mi($v) . '</text>';
+        }
+        $o .= '<text x="' . round($x + $cw / 2, 1) . '" y="' . ($H - 11) . '" text-anchor="middle" class="gm">' . h(strtoupper($rot)) . '</text>';
+        $o .= isset($links[$m]) ? '</a>' : '</g>';
+    }
+    $i = 0;
+    foreach (array_slice($anos, 1, null, true) as $a => $s) {
+        $c = $cores[$i % 3]; $pts = [];
+        for ($m = 1; $m <= 12; $m++) $pts[] = round($L + $cw * ($m - 1) + $cw / 2, 1) . ',' . $y((float)($s[$m] ?? 0));
+        $o .= '<polyline points="' . implode(' ', $pts) . '" fill="none" stroke="' . $c . '" stroke-width="3"' . ($i ? ' stroke-dasharray="7 5"' : '') . ' pointer-events="none"/>';
+        foreach ($pts as $pt) { [$px, $py] = explode(',', $pt); $o .= '<circle cx="' . $px . '" cy="' . $py . '" r="4.5" fill="#fff" stroke="' . $c . '" stroke-width="2.5" pointer-events="none"/>'; }
+        $i++;
+    }
+    if ($meta) $o .= '<line x1="' . $L . '" x2="' . ($W - $R) . '" y1="' . $y($meta) . '" y2="' . $y($meta) . '" stroke="#f2b705" stroke-width="2.5" stroke-dasharray="9 6" pointer-events="none"/>';
+    $o .= '</svg>';
+    // legenda
+    $lg = '<div class="gleg"><span><i style="background:var(--navy)"></i>' . $ano . '</span>';
+    $i = 0;
+    foreach (array_slice($anos, 1, null, true) as $a => $s) $lg .= '<span><i class="ln' . ($i ? ' tr' : '') . '" style="border-color:' . $cores[$i++ % 3] . '"></i>' . $a . '</span>';
+    if ($meta) $lg .= '<span><i class="ln tr" style="border-color:var(--acc)"></i>meta mensal (' . pc_rs($meta) . ')</span>';
+    if ($proj) $lg .= '<span><i style="background:#c9d5f3"></i>projeção do mês</span>';
+    return $lg . '</div><div class="rolar"><div class="grafico-min">' . $o . '</div></div>';
+}
+
 /** barra horizontal de ranking */
 function pc_hbar(string $nomeHtml, float $valor, float $max, string $direitaHtml): string
 {
