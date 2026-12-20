@@ -48,7 +48,7 @@ $mapa = is_array($linhas) ? PcPlanilha::mapa($linhas) : null;
 $vendasPl = $dados ? PcPlanilha::vendas2026() : [];
 $dados25 = PcPlanilha::configurada() ? PcPlanilha::dados2025() : null;
 $vendas25 = $dados25 ? PcPlanilha::vendas2025() : [];
-$linhas25 = $dados25 ? count(array_filter(array_slice($dados25['abas'][PcPlanilha::ABA_VENDAS] ?? [], 1), fn($l) => implode('', $l) !== '')) : 0;
+$linhas25 = $dados25 ? count(array_filter(array_slice($dados25['abas'][PcPlanilha::ABA_VENDAS] ?? [], 1), fn($l) => trim(implode('', array_slice($l, 1))) !== '')) : 0;
 $metas = $dados ? PcPlanilha::metas() : [];
 $todas = PcDados::todasVendas();
 $casadas = count(array_filter($todas, fn($v) => ($v['origem'] ?? '') === 'planilha+capa'));
@@ -66,7 +66,7 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
   <?php else: ?>
     <ul class="lista-simples">
       <li>Planilha: <b><?= h((string)($dados['planilha'] ?? '—')) ?></b><?php if ($t = PcPlanilha::lidaEm()): ?> · lida em <?= h(date('d/m/Y H:i', $t)) ?><?php endif; ?></li>
-      <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(PcDados::caidas()) ?> fora do VGV: caídas, distratos e propostas ou contratos ainda não assinados)</li>
+      <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(array_filter($vendasPl, fn($v) => $v['caiu'])) ?> fora do VGV: caídas, distratos e propostas ou contratos ainda não assinados)</li>
       <li><?= $casadas ?> casadas com a capa do portal · <?= $soCapa ?> só na capa (entram também) · <?= count(PcDados::duplicadas()) ?> capas repetidas da mesma venda (ignoradas)</li>
       <li><?= count($metas) ?> metas de corretor achadas na aba <?= h(PcPlanilha::ABA_RANKINGS) ?></li>
       <?php if ($dados25): ?><li>Histórico: <b><?= h((string)($dados25['planilha'] ?? '')) ?></b> · <?= $linhas25 ?> linhas viraram <?= count($vendas25) ?> vendas (parcerias entre equipes juntadas; <?= count(array_filter($vendas25, fn($v) => $v['caiu'])) ?> fora do VGV)</li>

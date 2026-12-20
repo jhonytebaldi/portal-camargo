@@ -188,9 +188,11 @@ final class PcPlanilha
         $v25 = self::vendas2025();
         if (!$v25) return $v26;
         // venda que passou de uma planilha para a outra (proposta em dez/25, assinada em jan/26):
-        // fica a da planilha nova
-        $v25 = array_values(array_filter($v25, function ($a) use ($v26) {
-            foreach ($v26 as $b) if (self::mesmaVenda($a, $b)) return false;
+        // fica a da planilha nova. Só compara com as linhas da planilha nova que têm proposta do ano
+        // anterior, para não confundir clientes diferentes com sobrenome comum e valor parecido.
+        $viradas = array_filter($v26, fn($b) => !empty($b['virada']));
+        $v25 = array_values(array_filter($v25, function ($a) use ($viradas) {
+            foreach ($viradas as $b) if (self::mesmaVenda($a, $b)) return false;
             return true;
         }));
         return array_merge($v26, $v25);
@@ -198,6 +200,7 @@ final class PcPlanilha
 
     private static function mesmaVenda(array $a, array $b): bool
     {
+        if (PcDados::chave($a['cliente']) === '' || PcDados::chave($b['cliente']) === '') return false;
         $ta = array_filter(explode(' ', PcDados::chave($a['cliente'])), fn($t) => strlen($t) > 2);
         $tb = array_filter(explode(' ', PcDados::chave($b['cliente'])), fn($t) => strlen($t) > 2);
         if (count(array_intersect($ta, $tb)) < 2 && PcDados::chave($a['cliente']) !== PcDados::chave($b['cliente'])) return false;
@@ -301,7 +304,8 @@ final class PcPlanilha
             $cliente = $g($l, 'cliente');
             $data = self::data($g($l, 'data'));
             // proposta de dezembro assinada em janeiro: é venda do ano da planilha
-            if ($data !== null && (int)substr($data, 0, 4) < self::ANO_PRINCIPAL) {
+            $virada = $data !== null && (int)substr($data, 0, 4) < self::ANO_PRINCIPAL;
+            if ($virada) {
                 $ass = self::data($g($l, 'data_assinatura'));
                 $data = $ass !== null && (int)substr($ass, 0, 4) === self::ANO_PRINCIPAL ? $ass : self::ANO_PRINCIPAL . '-01-01';
             }
@@ -322,7 +326,7 @@ final class PcPlanilha
                 'unidade' => '', 'cod' => '', 'status_imovel' => mb_strtoupper($g($l, 'tipo')),
                 'tipo' => PcDados::nomeBonito($g($l, 'imovel')), 'categoria' => PcDados::nomeBonito($g($l, 'categoria')),
                 'data_assinatura' => self::data($g($l, 'data_assinatura')), 'data_lead' => self::data($g($l, 'data_lead')),
-                'parceria' => $g($l, 'parceria'),
+                'parceria' => $g($l, 'parceria'), 'virada' => $virada,
                 'contrato' => (float)($vgv ?? 0),
                 'vgv' => (float)($vgv ?? 0), 'bonus' => (float)(self::dinheiro($g($l, 'bonus')) ?? 0),
                 'comissao' => 0.0, 'comissao_liquida' => null,
