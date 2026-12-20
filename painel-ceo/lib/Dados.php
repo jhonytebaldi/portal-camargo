@@ -72,6 +72,9 @@ final class PcDados
     }
 
     private static array $caidas = [];
+    private static array $duplicadas = [];
+    /** capas descartadas por serem a mesma venda de uma linha da planilha já casada */
+    public static function duplicadas(): array { self::todasVendas(); return self::$duplicadas; }
     /** vendas da planilha marcadas como caídas/distrato (não entram no VGV) */
     public static function caidas(?Periodo $p = null): array
     {
@@ -114,26 +117,43 @@ final class PcDados
             if (!empty($v['caiu'])) { self::$caidas[] = $v; continue; }
             $out[] = $v;
         }
-        foreach ($capas as $i => $c) if (!isset($usadas[$i])) $out[] = $c;
+        // capa que sobrou mas é a mesma venda de uma linha já casada (ex.: a mesma venda tem capa do
+        // formulário E capa .xlsx): é duplicata, não entra de novo no VGV. Exige nomes, data (15 dias)
+        // e valor (8%) batendo juntos, para não descartar venda de outro cliente com sobrenome comum
+        foreach ($capas as $i => $c) {
+            if (isset($usadas[$i])) continue;
+            $dup = false;
+            foreach ($pl as $v) if (self::parecido($v, $c) >= 30) { $dup = true; break; }
+            if ($dup) { self::$duplicadas[] = $c; continue; }
+            $out[] = $c;
+        }
         return $out;
     }
 
     /** 0 = não é a mesma venda; quanto maior, mais parecida */
     private static function parecido(array $p, array $c): int
     {
-        $a = array_filter(explode(' ', self::chave($p['cliente'])), fn($t) => strlen($t) > 2);
+        $a = array_values(array_unique(array_filter(explode(' ', self::chave($p['cliente'])), fn($t) => strlen($t) > 2 && !in_array($t, ['dos', 'das'], true))));
         $nomes = $c['compradores'] ? array_map(fn($x) => $x['nome'], $c['compradores']) : [$c['cliente']];
-        $b = array_filter(explode(' ', self::chave(implode(' ', $nomes))), fn($t) => strlen($t) > 2);
+        $b = array_values(array_unique(array_filter(explode(' ', self::chave(implode(' ', $nomes))), fn($t) => strlen($t) > 2 && !in_array($t, ['dos', 'das'], true))));
         if (!$a || !$b) return 0;
-        $comum = count(array_intersect(array_unique($a), array_unique($b)));
-        if ($comum < 2 && !(count($a) === 1 && $comum === 1)) return 0;
+        // nomes iguais, ou com uma letra de diferença em nomes longos (Karina × Carina, Petterson × Peterson)
+        $comum = 0; $longo = false;
+        foreach ($a as $t) foreach ($b as $u) {
+            if ($t === $u || (strlen($t) >= 5 && strlen($u) >= 5 && levenshtein($t, $u) <= 1)) { $comum++; if (strlen($t) >= 6) $longo = true; break; }
+        }
+        $dias = ($p['data'] && $c['data']) ? abs(strtotime($p['data']) - strtotime($c['data'])) / 86400 : null;
+        $vgvPerto = $p['vgv'] > 0 && $c['vgv'] > 0 && abs($p['vgv'] - $c['vgv']) / max($p['vgv'], $c['vgv']) < .08;
+        if ($comum < 2) {
+            // só um nome em comum: aceita se for um sobrenome longo, perto da data e do valor
+            if (!($comum === 1 && $longo && $dias !== null && $dias <= 15 && $vgvPerto)) return 0;
+        }
         $n = $comum * 10;
-        if ($p['data'] && $c['data']) {
-            $dias = abs(strtotime($p['data']) - strtotime($c['data'])) / 86400;
+        if ($dias !== null) {
             if ($dias > 120) return 0;
             $n += $dias <= 15 ? 5 : ($dias <= 45 ? 3 : 0);
         }
-        if ($p['vgv'] > 0 && $c['vgv'] > 0 && abs($p['vgv'] - $c['vgv']) / max($p['vgv'], $c['vgv']) < .08) $n += 5;
+        if ($vgvPerto) $n += 5;
         return $n;
     }
 

@@ -59,7 +59,7 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
     <ul class="lista-simples">
       <li>Planilha: <b><?= h((string)($dados['planilha'] ?? '—')) ?></b><?php if ($t = PcPlanilha::lidaEm()): ?> · lida em <?= h(date('d/m/Y H:i', $t)) ?><?php endif; ?></li>
       <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(PcDados::caidas()) ?> caídas/distrato, fora do VGV)</li>
-      <li><?= $casadas ?> casadas com a capa do portal · <?= $soCapa ?> só na capa (entram também)</li>
+      <li><?= $casadas ?> casadas com a capa do portal · <?= $soCapa ?> só na capa (entram também) · <?= count(PcDados::duplicadas()) ?> capas repetidas da mesma venda (ignoradas)</li>
       <li><?= count($metas) ?> metas de corretor achadas na aba <?= h(PcPlanilha::ABA_RANKINGS) ?></li>
     </ul>
     <form method="post"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><button name="acao" value="atualizar" class="btn">Ler a planilha agora</button></form>
@@ -75,6 +75,19 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
     <tr><th scope="row"><?= h(str_replace('_', ' ', $campo)) ?></th><td><?= $i === null ? '<span class="falta">não achada</span>' : h(trim((string)$mapa['cabecalhos'][$i])) . ' <small>(col. ' . h(pc_col($i)) . ')</small>' ?></td></tr>
   <?php endforeach; ?>
   </tbody></table>
+</section>
+<?php endif; ?>
+
+<?php $soCapaLista = array_values(array_filter($todas, fn($v) => !str_starts_with((string)($v['origem'] ?? ''), 'planilha')));
+if (PcPlanilha::configurada() && $soCapaLista): ?>
+<section class="card">
+  <h2>Vendas que estão só na capa (<?= count($soCapaLista) ?>)</h2>
+  <p class="nota">Estas capas não acharam linha na planilha: vendas de antes do início da planilha (2024 e 2025) ou vendas que não foram lançadas nela. Elas entram no VGV.</p>
+  <div class="rolar"><table class="tab"><thead><tr><th scope="col">Data</th><th scope="col">Cliente</th><th scope="col">Corretor</th><th scope="col">Construtora</th><th scope="col" class="n">VGV</th><th scope="col">Origem</th></tr></thead><tbody>
+  <?php foreach ($soCapaLista as $v): ?>
+    <tr><td><?= h($v['data'] ? date('d/m/Y', strtotime($v['data'])) : '—') ?></td><th scope="row"><?= h($v['cliente']) ?></th><td><?= h(implode(', ', $v['corretores'])) ?></td><td><?= h($v['construtora']) ?></td><td class="n"><?= h(pc_rs($v['vgv'], false)) ?></td><td><?= h((string)$v['origem']) ?></td></tr>
+  <?php endforeach; ?>
+  </tbody></table></div>
 </section>
 <?php endif; ?>
 
