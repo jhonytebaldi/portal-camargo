@@ -220,6 +220,10 @@ try {
     require_once dirname(__DIR__) . '/universidade/schema.php';
     foreach (uc_migrar($pdo) as $f) $feitos[] = 'universidade: ' . $f;
 
+    // ---- Painel do CEO (painel-ceo/schema.php): só o botão na home (lê os outros módulos) ----
+    require_once dirname(__DIR__) . '/painel-ceo/schema.php';
+    foreach (pc_migrar($pdo) as $f) $feitos[] = 'painel-ceo: ' . $f;
+
     $ok = true; $erro = '';
 } catch (Throwable $e) { $ok = false; $erro = $e->getMessage(); }
 
