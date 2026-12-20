@@ -66,10 +66,10 @@ pc_header('Configurar planilha', '', $p, $u, 'Liga o painel à planilha VENDAS C
   <?php else: ?>
     <ul class="lista-simples">
       <li>Planilha: <b><?= h((string)($dados['planilha'] ?? '—')) ?></b><?php if ($t = PcPlanilha::lidaEm()): ?> · lida em <?= h(date('d/m/Y H:i', $t)) ?><?php endif; ?></li>
-      <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(PcDados::caidas()) ?> caídas/distrato, fora do VGV)</li>
+      <li><?= count($vendasPl) ?> linhas de venda na aba <?= h(PcPlanilha::ABA_VENDAS) ?> (<?= count(PcDados::caidas()) ?> fora do VGV: caídas, distratos e propostas ou contratos ainda não assinados)</li>
       <li><?= $casadas ?> casadas com a capa do portal · <?= $soCapa ?> só na capa (entram também) · <?= count(PcDados::duplicadas()) ?> capas repetidas da mesma venda (ignoradas)</li>
       <li><?= count($metas) ?> metas de corretor achadas na aba <?= h(PcPlanilha::ABA_RANKINGS) ?></li>
-      <?php if ($dados25): ?><li>Histórico: <b><?= h((string)($dados25['planilha'] ?? '')) ?></b> · <?= $linhas25 ?> linhas viraram <?= count($vendas25) ?> vendas (parcerias entre equipes juntadas; <?= count(array_filter($vendas25, fn($v) => $v['caiu'])) ?> caídas)</li>
+      <?php if ($dados25): ?><li>Histórico: <b><?= h((string)($dados25['planilha'] ?? '')) ?></b> · <?= $linhas25 ?> linhas viraram <?= count($vendas25) ?> vendas (parcerias entre equipes juntadas; <?= count(array_filter($vendas25, fn($v) => $v['caiu'])) ?> fora do VGV)</li>
       <?php elseif (PcPlanilha::id2025() === ''): ?><li>Histórico 2025: desligado</li><?php endif; ?>
     </ul>
     <form method="post"><input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>"><button name="acao" value="atualizar" class="btn">Ler a planilha agora</button></form>
