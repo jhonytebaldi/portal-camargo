@@ -131,6 +131,11 @@ final class BbImportador
             $st = $pdo->prepare('SELECT fp FROM bb_lanc WHERE conta_id = ? AND data BETWEEN ? AND ?'); $dts = array_column($ext['lanc'], 'data');   // o período coberto pode terminar antes do último lançamento (dia parcial)
             $st->execute([$cid, min([$ext['de'], ...$dts]), max([$ext['ate'], ...$dts])]);
             $existe = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
+            // o mesmo lançamento vindo por outro caminho (ex.: Omie Cash pela API e o .ofx recriado dele): mesmo código da transação, dia e valor
+            $st = $pdo->prepare("SELECT CONCAT(fitid, '|', data, '|', valor) FROM bb_lanc WHERE conta_id = ? AND data BETWEEN ? AND ? AND fitid <> ''");
+            $st->execute([$cid, min([$ext['de'], ...$dts]), max([$ext['ate'], ...$dts])]);
+            $existeFit = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
+            $fitForte = fn(string $f) => strlen($f) >= 6 && ltrim($f, '0') !== '';
             $ins = $pdo->prepare('INSERT INTO bb_lanc (conta_id, arquivo_id, data, valor, tipo_ofx, categoria, fitid, checknum, refnum, memo, nome, doc, contraparte, busca, fp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
             $ordem = []; $novos = 0; $dup = 0;
             foreach ($ext['lanc'] as $l) {
@@ -140,6 +145,7 @@ final class BbImportador
                 // quando a origem tem um identificador estável de verdade (ex.: código do lançamento no Omie), ele manda
                 $fp = !empty($l['fp_chave']) ? sha1($cid . '|' . $l['fp_chave']) : sha1($chave . '|' . $k);
                 if (isset($existe[$fp])) { $dup++; continue; }
+                if ($fitForte((string)$l['fitid']) && isset($existeFit[$l['fitid'] . '|' . $l['data'] . '|' . number_format($l['valor'], 2, '.', '')])) { $dup++; continue; }
                 $dd = preg_replace('/\D+/', '', (string)($l['doc'] ?? ''));
                 $doc = BbTexto::docValido($dd) ? [$dd, (string)$l['doc']] : BbTexto::acharDoc($l['memo'] . ' ' . $l['nome']);
                 $contra = BbTexto::contraparte($l['memo'], $l['nome'], $doc);

@@ -7,7 +7,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/lib/Importador.php';   // BbTexto e BbImportador (usados na migração)
 
-const BB_SCHEMA_VERSAO = 13;   // 13: nome do relatório no lugar do CPF mascarado em 'Pessoa / empresa' · 12: bb_lanc.cc_* (extrato conta corrente do Sicoob) · 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
+const BB_SCHEMA_VERSAO = 14;   // 14: remove lançamentos repetidos que voltaram da pasta do Drive · 13: nome do relatório no lugar do CPF mascarado em 'Pessoa / empresa' · 12: bb_lanc.cc_* (extrato conta corrente do Sicoob) · 11: bb_lanc.pix_* (relatório Pix do Sicoob, 14/12/2026) · 10: bb_drive_push (08/12/2026) · 2: bb_lanc.nota_busca · 3: bb_lanc.sem_par + regra nova de transferência interna · 4/5: cobertura limitada à data de geração do arquivo · 6: bb_envios (11/11/2026) · 7: bb_arquivo_bruto (13/11/2026) · 8: bb_lanc.omie_* · 9: bb_omie_pend (24/11/2026)
 
 function bb_instalar_se_preciso(): bool
 {
@@ -224,6 +224,33 @@ function bb_migrar(PDO $pdo): array
            + $pdo->exec("UPDATE bb_lanc SET contraparte = cc_nome WHERE cc_nome <> '' AND (contraparte = '' OR contraparte REGEXP '^[*0-9]')");
         BbImportador::configSet($pdo, 'nome_relatorio', 1);
         $feitos[] = "nome das planilhas do Sicoob em $n lançamento(s) que só tinham o CPF mascarado";
+    }
+    // 08–09/12/2026: a sincronização antiga (pasta do Drive → portal) reimportou os .ofx que o portal tinha acabado de mandar para a
+    // pasta (Omie Cash recriado etc.) e eles entraram de novo. Apaga a cópia (mesmo código da transação, dia e valor), uma vez.
+    if ($tem('bb_lanc') && $tem('bb_config') && (int)BbImportador::config($pdo, 'dup_drive', 0) < 1) {
+        $pares = $pdo->query("SELECT d.id AS dup, MIN(k.id) AS fica FROM bb_lanc d
+            JOIN bb_arquivos a ON a.id = d.arquivo_id AND a.origem = 'drive' AND a.enviado_em >= '2026-12-08'
+            JOIN bb_lanc k ON k.conta_id = d.conta_id AND k.fitid = d.fitid AND k.data = d.data AND k.valor = d.valor AND k.id < d.id AND k.arquivo_id <> d.arquivo_id
+            WHERE CHAR_LENGTH(d.fitid) >= 6 AND d.fitid NOT REGEXP '^0+$' GROUP BY d.id")->fetchAll();
+        $pdo->beginTransaction();
+        try {
+            $cols = ['nota', 'nota_busca', 'pix_e2e', 'pix_nome', 'pix_info', 'pix_busca', 'cc_info', 'cc_nome', 'cc_busca', 'omie_titulo', 'omie_nome', 'omie_doc', 'omie_info', 'omie_busca'];
+            $cols = array_values(array_filter($cols, fn($c) => $col('bb_lanc', $c)));
+            foreach ($pares as $p) {
+                [$dup, $fica] = [(int)$p['dup'], (int)$p['fica']];
+                // o que alguém já fez na cópia (anotação, conferência, planilhas) passa para o que fica
+                foreach ($cols as $c) $pdo->prepare("UPDATE bb_lanc k JOIN bb_lanc d ON d.id = ? SET k.$c = d.$c WHERE k.id = ? AND (k.$c = '' OR k.$c IS NULL) AND d.$c <> ''")->execute([$dup, $fica]);
+                $pdo->prepare('UPDATE bb_lanc k JOIN bb_lanc d ON d.id = ? SET k.conferido = 1, k.conferido_por = d.conferido_por, k.conferido_em = d.conferido_em WHERE k.id = ? AND k.conferido = 0 AND d.conferido = 1')->execute([$dup, $fica]);
+                if ($tem('bb_conf_linhas')) $pdo->prepare('UPDATE bb_conf_linhas SET lanc_id = ? WHERE lanc_id = ?')->execute([$fica, $dup]);
+                if ($tem('bb_omie_pend')) $pdo->prepare('DELETE FROM bb_omie_pend WHERE lanc_id = ?')->execute([$dup]);
+                $pdo->prepare('UPDATE bb_lanc k JOIN bb_lanc d ON d.id = ? SET k.anulada = d.anulada, k.par_id = d.par_id WHERE k.id = ? AND k.par_id IS NULL AND d.anulada = 1')->execute([$dup, $fica]);
+                $pdo->prepare('UPDATE bb_lanc SET par_id = ? WHERE par_id = ?')->execute([$fica, $dup]);
+                $pdo->prepare('DELETE FROM bb_lanc WHERE id = ?')->execute([$dup]);
+            }
+            BbImportador::configSet($pdo, 'dup_drive', 1);
+            $pdo->commit();
+        } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+        if ($pares) { $n2 = BbImportador::refazerInternas($pdo); $feitos[] = count($pares) . ' lançamento(s) repetidos (voltaram da pasta do Drive) apagados; transferências internas refeitas (' . (2 * $n2) . ')'; }
     }
     if (!(int)$pdo->query("SELECT COUNT(*) FROM tools WHERE slug='busca-bancos'")->fetchColumn()) {
         $pdo->prepare("INSERT INTO tools (slug,nome,descricao,icone,caminho,ativo,ordem) VALUES ('busca-bancos','Busca Bancos','Busca unificada nos extratos de todas as contas (entradas e saídas)','🏦','/busca-bancos/',1,33)")->execute();
