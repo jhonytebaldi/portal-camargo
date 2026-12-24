@@ -113,6 +113,12 @@ final class OmieApi
         @unlink(self::cacheDir() . '/r-' . md5($conta . '|' . $path . '|' . $method . '|' . json_encode($param)));
     }
 
+    /** esquece uma gravação recusada (ver call): só depois de CONFERIR no Omie que ela não entrou, para poder reenviar o mesmo pedido */
+    public static function esquecerRecusa(string $conta, string $path, string $method, array $param = []): void
+    {
+        @unlink(self::cacheDir() . '/w-' . md5($conta . '|' . $path . '|' . $method . '|' . json_encode($param)));
+    }
+
     /** títulos a pagar por vencimento (PesquisarLancamentos, paginado). [] de cabecTitulo + resumo */
     public static function titulosPagar(string $conta, string $deIso, string $ateIso, int $maxPaginas = 20): array
     {

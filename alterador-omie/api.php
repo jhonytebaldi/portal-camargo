@@ -335,13 +335,13 @@ try {
         $obsDesc = trim((string)($in['obs_desc'] ?? '')); $obsRec = trim((string)($in['obs_rec'] ?? ''));
         if ($obsDesc === '') ao_json(['erro' => 'preencha a observação do desconto'], 400);
         if ($obsRec === '') $obsRec = 'Descontado no relatório {doc}.';
-        @set_time_limit(120);
+        @set_time_limit(300); ignore_user_abort(true);   // fechar a aba no meio não pode deixar o desconto pela metade
         $r = AoDesconto::executar($pdo, $u, $emp, (int)$in['forn'], (string)($in['forn_nome'] ?? ''), (string)($in['data'] ?? ''), $itens, $rs, $obsDesc, $obsRec);
         $partes = array_values(array_filter(array_map(fn($x) => [(int)($x[0] ?? 0), round((float)($x[1] ?? 0), 2)], (array)($in['acordos'] ?? [])), fn($x) => $x[0] && $x[1] > 0));
         if ($partes && !empty($r['id']) && ($r['ok'] ?? false)) { try { AoAcordos::registrarDesconto((int)$r['id'], $emp, $partes); } catch (Throwable $e) {} }
         // o cache local passa a mostrar as baixas
-        foreach ($itens as [$pid]) { try { AoCache::lembrar($emp, ['tipo' => 'P'] + array_diff_key(AoDesconto::ler($emp, 'P', $pid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
-        foreach (is_int($rs) ? [[$rs]] : $rs as [$xid]) { try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$xid), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
+        foreach ($itens as [$pid]) { try { AoCache::lembrar($emp, ['tipo' => 'P'] + array_diff_key(AoDesconto::ler($emp, 'P', $pid, 1), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
+        foreach (is_int($rs) ? [[$rs]] : $rs as [$xid]) { try { AoCache::lembrar($emp, ['tipo' => 'R'] + array_diff_key(AoDesconto::ler($emp, 'R', (int)$xid, 1), ['saldo' => 1, 'baixas' => 1])); } catch (Throwable $e) {} }
         ao_json($r);
     }
     if ($a === 'desc_desfazer') {

@@ -219,7 +219,8 @@
       const nomeP = id => { const p = op.P.find(x => x.id === id); return p ? (p.doc || 'conta de ' + brl(p.original || p.valor)) : id; };
       const nomeR = id => { const r = op.R.find(x => x.id === id); return r ? 'venc. ' + r.venc + (r.doc ? ' (' + r.doc + ')' : '') : id; };
       const quita = id => { const r = op.R.find(x => x.id === id); return r && Math.abs(usadoFora('R', id, null) - r.valor) <= 0.009 ? ' — quita a conta' : ''; };
-      if (W.res) return `<p class="dc-exp">Resultado no Omie:</p>${W.res.map(x => `<div class="${x.ok ? 'ok-box' : 'erro'}"><b>${esc(x.titulo)}</b>: ${esc(x.msg)}</div>`).join('')}<p class="cf-dica">Os detalhes ficam em "Descontos lançados", onde dá para desfazer.</p>`;
+      if (W.res) return `<p class="dc-exp">Resultado no Omie:</p>${W.res.map(x => `<div class="${x.ok ? 'ok-box' : x.pulado ? 'ao-nota' : 'erro'}"><b>${esc(x.titulo)}</b>: ${esc(x.msg)}</div>`).join('')}<p class="cf-dica">Os detalhes ficam em "Descontos lançados", onde dá para desfazer.</p>`;
+      if (W.exec) return `<div id="wz-prog" class="dc-prog"><div class="dc-prog-t"><i style="width:${W.prog || 0}%"></i></div><p class="dc-exp">${esc(W.progTxt || 'Lançando no Omie…')}</p></div>`;
       return `<p class="dc-exp">Confira antes de lançar. Cada bloco vira um desconto no contas a pagar e o recebimento do mesmo valor nas contas a receber.</p>
         ${W.lan.map((l, li) => `<div class="dc-lan"><div class="dc-lan-h"><b>${esc(l.titulo)}</b><span>${brl(l.valor)}</span></div>
           <div class="dc-rev"><div><span>Sai de</span>${Object.entries(l.P).map(([id, v]) => `${esc(nomeP(id))}: ${brl(num(v))}`).join(' · ')}</div>
@@ -272,18 +273,26 @@
   // executa um desconto por lançamento, em sequência (para no primeiro erro)
   async function executarTudo() {
     if (W.exec) return;
-    W.exec = true; wRender();
-    const res = [];
+    W.exec = true; W.prog = 0; W.progTxt = ''; wRender();
+    const res = [], N = W.lan.length;
+    const barra = (p, t) => { W.prog = p; if (t) W.progTxt = t; const e = $('#wz-prog'); if (e) { e.firstElementChild.firstElementChild.style.width = p + '%'; e.lastElementChild.textContent = W.progTxt; } };
     for (const [i, l] of W.lan.entries()) {
-      const a = $('#wz-a'); if (a) a.textContent = W.lan.length > 1 ? `lançando ${i + 1} de ${W.lan.length}… (até ~20 s cada)` : 'lançando… (até ~20 s)';
+      // o andamento dentro de cada desconto é estimado pelo tempo (chega a 95% da fatia dele e espera a resposta)
+      const t0 = Date.now(), nome = N > 1 ? `Lançando ${i + 1} de ${N}: ${l.titulo}…` : 'Lançando no Omie…';
+      barra(100 * i / N, nome);
+      const tk = setInterval(() => { const s = (Date.now() - t0) / 1000; barra(100 * (i + 0.95 * (1 - Math.exp(-s / 9))) / N, s > 25 ? nome + ' O Omie está demorando a responder; conferindo antes de continuar. Não feche esta janela.' : nome); }, 400);
       try {
         const r = await post({a: 'desc_executar', emp: emp(), forn: W.forn, forn_nome: dec(W.fornNome), data: W.data ? br(W.data) : '', itens: Object.entries(l.P).map(([id, v]) => [id, num(v)]),
           rs: Object.entries(l.R).map(([id, v]) => [id, num(v)]), obs_desc: l.obs, obs_rec: W.obsRec, acordos: l.acordo ? [[l.acordo.id, l.valor]] : []});
-        res.push({titulo: l.titulo, ok: r.ok, msg: r.ok ? 'lançado ' + brl(l.valor) : 'não concluiu — ' + r.msg});
+        res.push({titulo: l.titulo, ok: r.ok, msg: r.ok ? 'lançado ' + brl(l.valor) + (r.aviso ? ' — ' + r.aviso : '') : r.msg});
         if (!r.ok) break;
-      } catch (err) { res.push({titulo: l.titulo, ok: false, msg: err.message}); break; }
+      } catch (err) {
+        const semResp = /^resposta inválida|failed to fetch|networkerror|load failed/i.test(err.message);
+        res.push({titulo: l.titulo, ok: false, msg: semResp ? 'a conexão caiu antes da resposta. O lançamento pode ter continuado: espere 1 minuto, recarregue a página e veja em "Descontos lançados" antes de lançar de novo' : err.message}); break;
+      } finally { clearInterval(tk); }
       if (i < W.lan.length - 1) await new Promise(r => setTimeout(r, 3000));   // o Omie recusa mexer no mesmo título em sequência rápida
     }
+    W.lan.slice(res.length).forEach(l => res.push({titulo: l.titulo, ok: false, pulado: true, msg: 'não foi iniciado (' + brl(l.valor) + ')'}));
     W.exec = false; W.res = res; wRender();
   }
 

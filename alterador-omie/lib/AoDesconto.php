@@ -17,14 +17,86 @@
       cheio e a API NÃO altera esse campo (só lê: valor_pag). Com ele ZERADO o
       Omie usa o saldo. Vai para a FILA (ao_fila_pix), processada no Chrome do
       Jhony por uma rotina do Claude disparada pelo portal (AoFila).
+   Falha do Omie no meio (visto em 23/12/2026, "Broken response from Application Server"):
+   leitura é repetida; gravação sem resposta é CONFERIDA no título antes de reenviar
+   (pode ter entrado mesmo com erro) — nunca reenvia sem saber. Detalhe técnico de cada
+   falha em <dados>/alterador-omie/descontos-falhas.log.
    Desfazer = estornar as baixas (CancelarPagamento/CancelarRecebimento).
    ===================================================================== */
 declare(strict_types=1);
 require_once __DIR__ . '/AoTitulo.php';
 require_once __DIR__ . '/AoCache.php';
 
+/** o Omie falhou do lado dele e nada foi gravado */
+final class AoInstavel extends RuntimeException {}
+/** gravação sem resposta e não deu para confirmar se entrou */
+final class AoIncerto extends RuntimeException {}
+
 final class AoDesconto
 {
+    /* ---------------- falhas passageiras do Omie ---------------- */
+
+    /** esperas (s) antes de cada releitura ao conferir se uma gravação sem resposta entrou (a pesquisa demora a refletir) */
+    public static array $esperaConferir = [4, 8, 12];
+    public static array $esperaLeitura = [2, 5];
+
+    /** falha do servidor do Omie ou da conexão (não é recusa do pedido): numa gravação, pode ter entrado ou não */
+    public static function passageiro(string $msg): bool
+    {
+        return (bool)preg_match('/SOAP-ENV:Server|SOAP-ERROR|Broken response|Application Server|Omie indispon[ií]vel|resposta inesperada do Omie|Client-1880|sendo executada|sendo processada|j[áa] foi processada/iu', $msg);
+    }
+
+    private static function anotar(string $onde, string $msg): void
+    {
+        @file_put_contents(AoCache::dir() . '/descontos-falhas.log', date('Y-m-d H:i:s') . " | $onde | " . str_replace("\n", ' ', $msg) . "\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /** repete uma chamada que pode ser repetida sem risco (leitura, ou gravação que dá no mesmo) quando a falha é passageira */
+    private static function insistir(string $onde, callable $f, int $tent = 3): mixed
+    {
+        for ($n = 1; ; $n++) {
+            try { return $f(); }
+            catch (RuntimeException $e) {
+                if (!self::passageiro($e->getMessage())) throw $e;
+                self::anotar("$onde (tentativa $n)", $e->getMessage());
+                if ($n >= $tent) throw new AoInstavel('o Omie está instável e não respondeu', 0, $e);
+                sleep(self::$esperaLeitura[$n - 1] ?? 5);
+            }
+        }
+    }
+
+    /** baixas que não existiam em $antes e batem com o valor pedido */
+    private static function baixasNovas(array $t, array $antes, string $tipo, float $v): array
+    {
+        return array_values(array_filter($t['baixas'], fn($b) => !in_array($b['id'], $antes, true) && abs(($tipo === 'P' ? $b['desconto'] : $b['valor']) - $v) < 0.01));
+    }
+
+    /**
+     * Lança uma baixa. Se o Omie falhar sem responder, relê o título: a baixa apareceu → segue com ela;
+     * não apareceu → reenvia uma vez; não deu para ler → AoIncerto (não reenvia).
+     */
+    private static function baixar(string $emp, string $tipo, array $t, float $v, array $ped): int
+    {
+        [$path, $met] = $tipo === 'R' ? ['financas/contareceber/', 'LancarRecebimento'] : ['financas/contapagar/', 'LancarPagamento'];
+        $antes = array_column($t['baixas'], 'id'); $id = (int)$t['id'];
+        for ($n = 1; ; $n++) {
+            try { return (int)(OmieApi::call($emp, $path, $met, $ped)['codigo_baixa'] ?? 0); }
+            catch (RuntimeException $e) {
+                if (!self::passageiro($e->getMessage())) throw $e;
+                self::anotar("$met título $id (envio $n)", $e->getMessage());
+            }
+            $lidas = 0;
+            foreach (self::$esperaConferir as $s) {
+                sleep($s);
+                try { $agora = self::ler($emp, $tipo, $id, 1); $lidas++; } catch (Throwable $e) { continue; }
+                if ($nv = self::baixasNovas($agora, $antes, $tipo, $v)) { self::anotar("$met título $id", 'a baixa tinha entrado: ' . $nv[0]['id']); return $nv[0]['id']; }
+            }
+            if ($lidas < 2) throw new AoIncerto('o Omie não respondeu e não consegui confirmar se ' . ($tipo === 'R' ? 'o recebimento' : 'o desconto') . ' em ' . ($t['doc'] ?: 'venc. ' . $t['venc']) . ' entrou');
+            OmieApi::esquecerRecusa($emp, $path, $met, $ped);
+            if ($n >= 2) throw new AoInstavel('o Omie está instável e não respondeu');
+        }
+    }
+
     /** conta "Adiantamento ao Fornecedor" (tipo AD) da empresa */
     public static function contaAdiantamento(string $emp): array
     {
@@ -50,7 +122,7 @@ final class AoDesconto
         [$path, $met, $lista] = $tipo === 'R' ? ['financas/contareceber/', 'ListarContasReceber', 'conta_receber_cadastro'] : ['financas/contapagar/', 'ListarContasPagar', 'conta_pagar_cadastro'];
         $out = []; $pag = 1;
         do {
-            try { $r = OmieApi::call($emp, $path, $met, ['pagina' => $pag, 'registros_por_pagina' => 100, 'filtrar_cliente' => $forn, 'apenas_importado_api' => 'N', 'exibir_obs' => 'S'], true); }
+            try { $r = self::insistir($met, fn() => OmieApi::call($emp, $path, $met, ['pagina' => $pag, 'registros_por_pagina' => 100, 'filtrar_cliente' => $forn, 'apenas_importado_api' => 'N', 'exibir_obs' => 'S'], true)); }
             catch (RuntimeException $e) { if (preg_match('/n[ãa]o existem registros|Client-5113/iu', $e->getMessage())) break; throw $e; }
             foreach ($r[$lista] ?? [] as $x) $out[] = AoTitulo::deCadastro($x, $tipo);
             $tot = (int)($r['total_de_paginas'] ?? 1); $pag++;
@@ -90,7 +162,7 @@ final class AoDesconto
     {
         $out = []; $pag = 1;
         do {
-            $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 200, 'cNatureza' => $tipo, 'nCodCliente' => $forn, 'cStatus' => 'EMABERTO'], true);
+            $r = self::insistir('saldos', fn() => OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => $pag, 'nRegPorPagina' => 200, 'cNatureza' => $tipo, 'nCodCliente' => $forn, 'cStatus' => 'EMABERTO'], true));
             foreach ($r['titulosEncontrados'] ?? [] as $x) $out[(int)(($x['cabecTitulo'] ?? [])['nCodTitulo'] ?? 0)] = round((float)($x['resumo']['nValAberto'] ?? 0), 2);
             $tot = (int)($r['nTotPaginas'] ?? 1); $pag++;
         } while ($pag <= $tot);
@@ -98,13 +170,19 @@ final class AoDesconto
     }
 
     /** lê um título pela PesquisarLancamentos (traz saldo, valor pago e as baixas) */
-    public static function ler(string $emp, string $tipo, int $id): array
+    public static function ler(string $emp, string $tipo, int $id, int $tent = 3): array
     {
-        $r = OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => 1, 'nRegPorPagina' => random_int(5, 99), 'cNatureza' => $tipo, 'nCodTitulo' => $id], true);
+        // tamanho de página diferente a cada leitura do mesmo título: consulta igual em menos de 60 s devolveria a resposta antiga
+        static $usados = [];
+        $r = self::insistir("ler título $tipo $id", function () use ($emp, $tipo, $id, &$usados) {
+            do { $n = random_int(5, 99); } while (isset($usados[$id][$n]) && count($usados[$id]) < 90);
+            $usados[$id][$n] = true;
+            return OmieApi::call($emp, 'financas/pesquisartitulos/', 'PesquisarLancamentos', ['nPagina' => 1, 'nRegPorPagina' => $n, 'cNatureza' => $tipo, 'nCodTitulo' => $id], true);
+        }, $tent);
         foreach ($r['titulosEncontrados'] ?? [] as $x) if ((int)(($x['cabecTitulo'] ?? [])['nCodTitulo'] ?? 0) === $id) {
             $t = AoTitulo::dePesquisa($x);
             $t['saldo'] = round((float)($x['resumo']['nValAberto'] ?? $t['valor']), 2);
-            $t['baixas'] = array_map(fn($l) => ['id' => (int)$l['nCodLanc'], 'valor' => (float)$l['nValLanc'], 'desconto' => (float)$l['nDesconto'], 'cc' => (int)$l['nCodCC'], 'obs' => (string)($l['cObsLanc'] ?? '')], $x['lancamentos'] ?? []);
+            $t['baixas'] = array_map(fn($l) => ['id' => (int)$l['nCodLanc'], 'valor' => (float)$l['nValLanc'], 'desconto' => (float)$l['nDesconto'], 'cc' => (int)$l['nCodCC'], 'data' => (string)($l['dDtLanc'] ?? ''), 'obs' => (string)($l['cObsLanc'] ?? '')], $x['lancamentos'] ?? []);
             return $t;
         }
         throw new RuntimeException("título $id não encontrado no Omie (excluído?)");
@@ -126,7 +204,7 @@ final class AoDesconto
     /**
      * Executa um desconto. $itens = [[id do título a pagar, valor], ...]; $rid = título a receber.
      * Grava o andamento em ao_descontos a cada passo (o que já foi feito fica registrado mesmo se algo falhar).
-     * @return array{id:int, ok:bool, msg:string}
+     * @return array{id:int, ok:bool, msg:string, aviso?:string}
      */
     /** o Omie grava a observação da baixa em Latin-1: travessão, aspas curvas e reticências viram "¿¿¿" — troca pelos equivalentes simples */
     public static function textoOmie(string $t): string
@@ -161,7 +239,7 @@ final class AoDesconto
         if (!$rs) throw new RuntimeException('escolha a conta a receber que recebe o valor');
         if (abs(array_sum(array_column($rs, 1)) - $total) > 0.009) throw new RuntimeException('o valor recebido nas contas a receber (' . AoTitulo::mostrar('valor', array_sum(array_column($rs, 1))) . ') tem de ser igual ao desconto (' . AoTitulo::mostrar('valor', $total) . ')');
         $rid = $rs[0][0];
-        $ad = self::contaAdiantamento($emp);
+        $ad = self::insistir('conta de adiantamento', fn() => self::contaAdiantamento($emp));
         $pdo->prepare('INSERT INTO ao_descontos (empresa, forn, forn_nome, data_prev, valor, obs_desc, r_id, p_itens, status, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)')
             ->execute([$emp, $forn, mb_substr($fornNome, 0, 200), $data, $total, $obsDesc, $rid, '[]', 'executando', $u['id']]);
         $did = (int)$pdo->lastInsertId();
@@ -184,6 +262,10 @@ final class AoDesconto
                 if ((int)$t['forn'] !== $forn) throw new RuntimeException("o título a pagar {$t['doc']} é de outro cadastro");
                 if (AoTitulo::cancelado($t)) throw new RuntimeException("o título a pagar {$t['doc']} está cancelado");
                 if ($t['saldo'] + 0.004 < (float)$v) throw new RuntimeException('o título a pagar ' . ($t['doc'] ?: $pid) . ' tem só ' . AoTitulo::mostrar('valor', $t['saldo']) . ' em aberto');
+                // mesma baixa de hoje já no título (ex.: tentativa anterior que falhou no meio): não lança em dobro
+                $limpo = fn(string $s) => preg_replace('/[^a-z0-9]+/', '', strtolower($s));
+                foreach ($t['baixas'] as $b) if (($b['data'] ?? '') === $hoje && abs($b['desconto'] - (float)$v) < 0.01 && $limpo($b['obs']) === $limpo($obsDesc))
+                    throw new RuntimeException('este mesmo desconto já está lançado hoje no título ' . ($t['doc'] ?: $pid) . '. Se a tentativa anterior parou no meio, estorne essa baixa (em "Descontos lançados" ou no Omie) antes de lançar de novo');
                 $ps[] = [$t, round((float)$v, 2)];
             }
             // 1) contas a pagar: nº do documento (se faltar) + baixa de desconto na conta de adiantamento
@@ -191,11 +273,13 @@ final class AoDesconto
                 $doc = trim((string)$t['doc']); $gerado = false;
                 if ($doc === '') {
                     $doc = self::gerarDoc($emp, $t, array_column($feitos, 'doc')); $gerado = true;
-                    OmieApi::call($emp, 'financas/contapagar/', 'AlterarContaPagar', ['codigo_lancamento_omie' => (int)$t['id'], 'numero_documento' => $doc]);
+                    $pd = ['codigo_lancamento_omie' => (int)$t['id'], 'numero_documento' => $doc];   // repetir grava o mesmo número: sem risco
+                    self::insistir('nº do documento', function () use ($emp, $pd) { OmieApi::esquecerRecusa($emp, 'financas/contapagar/', 'AlterarContaPagar', $pd); return OmieApi::call($emp, 'financas/contapagar/', 'AlterarContaPagar', $pd); });
+                    $t['doc'] = $doc;
                 }
-                $b = OmieApi::call($emp, 'financas/contapagar/', 'LancarPagamento', ['codigo_lancamento' => (int)$t['id'], 'codigo_conta_corrente' => $ad['id'],
+                $b = self::baixar($emp, 'P', $t, $v, ['codigo_lancamento' => (int)$t['id'], 'codigo_conta_corrente' => $ad['id'],
                     'valor' => 0, 'desconto' => $v, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsDesc]);
-                $feitos[] = ['id' => (int)$t['id'], 'doc' => $doc, 'doc_gerado' => $gerado, 'valor' => $v, 'baixa' => (int)($b['codigo_baixa'] ?? 0), 'saldo' => round($t['saldo'] - $v, 2)];
+                $feitos[] = ['id' => (int)$t['id'], 'doc' => $doc, 'doc_gerado' => $gerado, 'valor' => $v, 'baixa' => $b, 'saldo' => round($t['saldo'] - $v, 2)];
                 $log('executando', 'desconto lançado em ' . $doc);
             }
             // 2) contas a receber: recebimento parcial na conta do próprio título
@@ -203,27 +287,36 @@ final class AoDesconto
             $obsRec = str_replace('{doc}', count($docs) > 1 ? implode(', ', array_slice($docs, 0, -1)) . ' e ' . end($docs) : $docs[0], $obsRecTpl);
             $pdo->prepare('UPDATE ao_descontos SET obs_rec = ? WHERE id = ?')->execute([$obsRec, $did]);
             foreach ($rts as [$r, $xv]) {
-                $rb = OmieApi::call($emp, 'financas/contareceber/', 'LancarRecebimento', ['codigo_lancamento' => (int)$r['id'], 'codigo_conta_corrente' => (int)$r['cc'] ?: $ad['id'],
+                $rb = self::baixar($emp, 'R', $r, $xv, ['codigo_lancamento' => (int)$r['id'], 'codigo_conta_corrente' => (int)$r['cc'] ?: $ad['id'],
                     'valor' => $xv, 'desconto' => 0, 'juros' => 0, 'multa' => 0, 'data' => $hoje, 'observacao' => $obsRec]);
-                $recs[] = ['id' => (int)$r['id'], 'doc' => (string)$r['doc'], 'venc' => (string)$r['venc'], 'valor' => $xv, 'baixa' => (int)($rb['codigo_baixa'] ?? 0), 'quitou' => $r['saldo'] - $xv <= 0.004];
-                $log('executando', 'recebimento lançado', count($recs) === 1 ? (int)($rb['codigo_baixa'] ?? 0) : null);
+                $recs[] = ['id' => (int)$r['id'], 'doc' => (string)$r['doc'], 'venc' => (string)$r['venc'], 'valor' => $xv, 'baixa' => $rb, 'quitou' => $r['saldo'] - $xv <= 0.004];
+                $log('executando', 'recebimento lançado', count($recs) === 1 ? $rb : null);
             }
         } catch (Throwable $e) {
             $msg = preg_replace('/^Omie:\s*(ERROR:\s*)?/u', '', $e->getMessage());
-            $log($feitos ? 'parcial' : 'erro', ($feitos ? 'parou no meio — ' : '') . $msg . ($feitos ? ' (use "Desfazer" para estornar o que foi feito)' : ''));
+            self::anotar("desconto $did parou", get_class($e) . ': ' . $e->getMessage());
+            $feito = implode(', ', [...array_map(fn($f) => 'desconto em ' . $f['doc'], $feitos), ...array_map(fn($x) => 'recebimento em ' . ($x['doc'] ?: 'venc. ' . $x['venc']), $recs)]);
+            if ($e instanceof AoIncerto) $msg .= '. Confira esse título no Omie antes de lançar de novo' . ($feito ? ". Já lançado: $feito" : '');
+            elseif ($feito) $msg = "parou no meio — $msg. Já lançado: $feito. Use \"Desfazer\" em \"Descontos lançados\" para estornar e depois lance de novo";
+            else $msg .= $e instanceof AoInstavel ? '. Nada foi lançado — pode tentar de novo em alguns minutos' : '. Nada foi lançado agora';
+            $log($feitos ? 'parcial' : 'erro', $msg);
             return ['id' => $did, 'ok' => false, 'msg' => $msg];
         }
         // 3) conferência das baixas (a Pesquisa pode levar alguns segundos para refletir)
         sleep(3);
-        $avisos = [];
+        $avisos = []; $antesP = $antesR = [];
+        foreach ($ps as [$t]) $antesP[(int)$t['id']] = array_column($t['baixas'], 'id');
+        foreach ($rts as [$r]) $antesR[(int)$r['id']] = array_column($r['baixas'], 'id');
         foreach ($feitos as &$f) {
-            try { $t = self::ler($emp, 'P', $f['id']); $f['conferido'] = (bool)array_filter($t['baixas'], fn($b) => $b['id'] === $f['baixa'] && abs($b['desconto'] - $f['valor']) < 0.01); $f['saldo'] = $t['saldo']; }
+            try { $t = self::ler($emp, 'P', $f['id']); $f['conferido'] = (bool)array_filter($t['baixas'], fn($b) => $b['id'] === $f['baixa'] && abs($b['desconto'] - $f['valor']) < 0.01); $f['saldo'] = $t['saldo'];
+                if (count(self::baixasNovas($t, $antesP[$f['id']] ?? [], 'P', $f['valor'])) > 1) $avisos[] = "ATENÇÃO: o desconto em {$f['doc']} aparece em dobro no Omie"; }
             catch (Throwable $e) { $f['conferido'] = null; }
             if ($f['conferido'] === false) $avisos[] = "desconto em {$f['doc']} ainda não aparece no Omie";
         }
         unset($f);
         foreach ($recs as $x) {
-            try { $r2 = self::ler($emp, 'R', $x['id']); if (!array_filter($r2['baixas'], fn($b) => $b['id'] === $x['baixa'])) $avisos[] = 'recebimento em ' . ($x['doc'] ?: 'venc. ' . $x['venc']) . ' ainda não aparece no Omie'; }
+            try { $r2 = self::ler($emp, 'R', $x['id']); if (!array_filter($r2['baixas'], fn($b) => $b['id'] === $x['baixa'])) $avisos[] = 'recebimento em ' . ($x['doc'] ?: 'venc. ' . $x['venc']) . ' ainda não aparece no Omie';
+                if (count(self::baixasNovas($r2, $antesR[$x['id']] ?? [], 'R', $x['valor'])) > 1) $avisos[] = 'ATENÇÃO: o recebimento em ' . ($x['doc'] ?: 'venc. ' . $x['venc']) . ' aparece em dobro no Omie'; }
             catch (Throwable $e) { $avisos[] = 'não consegui conferir o recebimento agora'; }
         }
         // 4) "Valor do Pagamento" do Pix: se não estiver zerado, entra na fila do Chrome
@@ -237,7 +330,7 @@ final class AoDesconto
         $log($avisos ? 'aviso' : 'ok', ($avisos ? implode('; ', $avisos) . ' — confira mais tarde. ' : 'Desconto e recebimento lançados e conferidos. ') . ($fila ? "$fila título(s) na fila para zerar o Valor do Pagamento do Pix." : ''));
         if ($fila) AoFila::disparar($pdo);
         try { AoHistorico::registrarDaFerramenta($did, $emp, (string)$forn, $fornNome, $feitos); } catch (Throwable $e) { /* entra na próxima sincronização */ }
-        return ['id' => $did, 'ok' => true, 'msg' => ''];
+        return ['id' => $did, 'ok' => true, 'msg' => '', 'aviso' => implode('; ', $avisos)];
     }
 
     /** estorna as baixas de um desconto */
