@@ -63,5 +63,19 @@ $cfg = ['empresas' => ao_empresas(), 'decide' => ap_pode_decidir($u), 'csrf' => 
   <p id="de" class="erro" role="alert" hidden></p>
   <div class="acoes"><button type="button" class="btn claro" id="dn">Voltar</button><button type="button" class="btn" id="ds"></button></div>
 </form></dialog>
+<dialog id="lote" class="lote" aria-labelledby="lt">
+  <div class="lcab">
+    <h2 id="lt"></h2>
+    <p class="lnum"><b id="ln">0</b> <span id="lde"></span></p>
+    <div class="lbar" role="progressbar" aria-labelledby="lt" aria-valuemin="0" aria-valuenow="0"><div id="lb"></div></div>
+    <p class="lsub"><span id="lp">0%</span><span id="ltempo"></span></p>
+  </div>
+  <div class="lcor">
+    <p id="lav" class="lav"><b>Não feche esta tela até terminar.</b> Não troque de aplicativo nem bloqueie o celular. Se fechar, os títulos que faltam não serão enviados.</p>
+    <p id="lat" class="lat" role="status"></p>
+    <dl class="lk"><div><dt id="lk1"></dt><dd id="lv1"></dd></div><div><dt>Faltam</dt><dd id="lv2"></dd></div></dl>
+    <div class="acoes"><button type="button" class="btn claro" id="lparar">Parar após este título</button><button type="button" class="btn" id="lfechar" hidden>Fechar</button></div>
+  </div>
+</dialog>
 <script type="application/json" id="cfg"><?= json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?></script>
 </body></html>

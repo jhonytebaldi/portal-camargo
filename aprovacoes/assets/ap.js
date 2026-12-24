@@ -148,19 +148,62 @@
     };
     $('#dlg').showModal(); if (!ap) $('#dm').focus();
   }
+  /* ---- janela de andamento do lote ---- */
+  const L = $('#lote'); let parar = false, vigilia = null;
+  const soma = l => l.reduce((a, t) => a + t.valor, 0);
+  const acesa = async () => { try { if (navigator.wakeLock && document.visibilityState === 'visible') vigilia = await navigator.wakeLock.request('screen'); } catch (e) { /* aparelho sem suporte: fica só o aviso */ } };
+  const tempo = s => s < 60 ? 'menos de 1 minuto' : 'cerca de ' + pl(Math.round(s / 60), 'minuto', 'minutos');
+  function andamento(ts, n, ap, inicio) {
+    const pc = Math.floor(n / ts.length * 100);
+    $('#ln').textContent = n; $('#lde').textContent = 'de ' + ts.length + ' títulos'; $('#lb').style.width = pc + '%'; $('#lp').textContent = pc + '%';
+    $('.lbar').setAttribute('aria-valuenow', n); $('.lbar').setAttribute('aria-valuemax', ts.length);
+    const falta = ts.length - n; $('#ltempo').textContent = n >= 3 && falta ? 'Falta ' + tempo((Date.now() - inicio) / n / 1000 * falta) : '';
+    $('#lk1').textContent = ap ? 'Aprovados' : 'Reprovados'; $('#lv1').textContent = n + ' (' + rs(soma(ts.slice(0, n))) + ')'; $('#lv2').textContent = falta + ' (' + rs(soma(ts.slice(n))) + ')';
+  }
+  function abrirLote(ts, ap) {
+    parar = false; $('#lt').textContent = ap ? 'Aprovando pagamentos' : 'Reprovando pagamentos';
+    $('#lav').hidden = false; $('#lat').className = 'lat'; $('#lat').textContent = ''; $('#lparar').hidden = false; $('#lparar').disabled = false; $('#lparar').textContent = 'Parar após este título'; $('#lfechar').hidden = true;
+    andamento(ts, 0, ap, Date.now()); L.showModal(); acesa();
+  }
+  function fimLote(titulo, texto, ruim) {
+    $('#lt').textContent = titulo; $('#lat').textContent = texto; $('#lat').className = 'lat' + (ruim ? ' ruim' : ''); $('#ltempo').textContent = '';
+    $('#lav').hidden = true; $('#lparar').hidden = true; $('#lfechar').hidden = false;
+    if (!L.open) L.showModal();
+    $('#lfechar').focus(); if (vigilia) { vigilia.release().catch(() => {}); vigilia = null; }
+  }
+  // Esc não fecha durante o envio (alguns navegadores fecham no segundo Esc: reabre)
+  L.addEventListener('cancel', e => { if (decidindo) e.preventDefault(); });
+  L.addEventListener('close', () => { if (decidindo) L.showModal(); });
+  $('#lfechar').addEventListener('click', () => L.close());
+  $('#lparar').addEventListener('click', e => { parar = true; e.target.disabled = true; e.target.textContent = 'Parando após este título'; });
+  addEventListener('beforeunload', e => { if (decidindo) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('visibilitychange', () => { if (decidindo && L.open && document.visibilityState === 'visible') acesa(); });
+
   async function executar(ts, acao, motivo) {
     if (decidindo) return;
+    const ap = acao === 'aprovar', lote = ts.length > 1, inicio = Date.now(), quem = t => t.fornecedor?.nome || 'Fornecedor ' + t.forn;
     decidindo = true; geracao++; $('#atualizar').disabled = true; document.querySelectorAll('[data-ac]').forEach(b => { b.disabled = true; }); barra();
-    let feitos = 0, parou = '';
+    prog(''); if (lote) abrirLote(ts, ap); else prog(ap ? 'Aprovando no Omie' : 'Reprovando no Omie', 0, 1);
+    let feitos = 0, falhou = null;
     for (const t of ts) {
-      prog((acao === 'aprovar' ? 'Aprovando ' : 'Reprovando ') + (feitos + 1) + ' de ' + ts.length, feitos, ts.length);
+      if (lote) $('#lat').textContent = 'Enviando ao Omie: ' + quem(t) + ', ' + rs(t.valor);
       try { t.res = await api({ a: 'decidir', emp: t.emp, id: t.id, acao, motivo, marca: t.marca }, true); }
       catch (e) { t.res = e.incerto ? { status: 'sem_confirmacao', msg: 'A conexão caiu e não deu para saber se a decisão foi gravada. Aguarde 1 minuto e toque em Atualizar: se o título ainda aparecer aqui, ela não foi gravada.' } : { status: 'erro', msg: e.message }; }
       sel.delete(K(t)); redesenhar(t); document.querySelectorAll('[data-ac]').forEach(b => { b.disabled = true; });
-      if (t.res.status === 'ok') feitos++; else { parou = ts.length > 1 ? 'Parei em ' + (t.fornecedor?.nome || t.forn) + '. ' + pl(feitos, 'título foi concluído', 'títulos foram concluídos') + '; os seguintes não foram enviados.' : ''; break; }
+      if (t.res.status !== 'ok') { falhou = t; break; }
+      feitos++; if (lote) andamento(ts, feitos, ap, inicio);
+      if (parar) break;
     }
     decidindo = false; $('#atualizar').disabled = false; document.querySelectorAll('[data-ac]').forEach(b => { b.disabled = false; });
-    prog(''); $('#avisos').innerHTML = parou ? '<p class="erro">' + h(parou) + '</p>' : ''; if (parou) scrollTo({ top: 0 });
+    prog(''); $('#avisos').innerHTML = '';
+    if (lote) {
+      const resto = ts.length - feitos - (falhou ? 1 : 0), sobra = resto ? ' ' + (resto === 1 ? '1 título não foi enviado e continua selecionado.' : resto + ' títulos não foram enviados e continuam selecionados.') : '';
+      if (falhou) {
+        fimLote('Envio interrompido', 'Parei em ' + quem(falhou) + ', ' + rs(falhou.valor) + '. ' + falhou.res.msg + sobra, true);
+        $('#avisos').innerHTML = '<p class="erro">' + h('Parei em ' + quem(falhou) + '. ' + pl(feitos, 'título foi concluído', 'títulos foram concluídos') + '.' + sobra) + '</p>'; scrollTo({ top: 0 });
+      } else if (feitos < ts.length) fimLote('Envio parado', 'Você parou o envio.' + sobra);
+      else fimLote(ap ? 'Aprovação concluída' : 'Reprovação concluída', ap ? 'Todos foram aprovados. O pagamento ainda precisa ser feito no Omie. Acompanhe na aba Falta pagar.' : 'Todos foram reprovados. O motivo está na aba Decisões.');
+    }
     barra(); detalhar(geracao);
   }
 

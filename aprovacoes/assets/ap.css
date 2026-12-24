@@ -53,4 +53,16 @@ details h3{font-size:15px;margin:14px 0 4px}details dl{margin-top:4px}
 dialog{border:0;border-radius:16px;padding:20px;width:min(460px,calc(100vw - 32px));color:var(--ink);max-height:85vh;overflow:auto}dialog::backdrop{background:rgba(18,26,58,.55)}
 dialog label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
 .quem{display:flex;gap:12px;align-items:center;min-height:48px;border-bottom:1px solid var(--line)}.quem small{color:var(--mut)}
+/* andamento do lote: mesma linguagem da Área do Construtor (faixa marinho, número dourado, barra grossa) */
+.lote{padding:0;width:min(520px,calc(100vw - 24px));overflow:auto}
+.lcab{background:linear-gradient(160deg,#2f50a6 0%,#2a4797 45%,#1d3270 100%);color:#fff;padding:22px 20px 18px}
+.lcab h2{text-transform:uppercase;font-size:28px;line-height:1.02}
+.lnum{margin:14px 0 10px;color:#d3ddf7;font-size:16px}.lnum b{font:700 52px/1 "Barlow Condensed","Arial Narrow",sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
+.lbar{height:34px;border-radius:10px;overflow:hidden;background:#1d3270;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+.lbar div{height:100%;width:0;background:var(--acc);transition:width .3s}
+.lsub{display:flex;justify-content:space-between;gap:12px;margin:10px 0 0;font-size:14px;color:#d3ddf7;font-variant-numeric:tabular-nums}
+.lcor{padding:16px 20px 20px}.lav{margin:0;border-radius:10px;padding:12px 14px;background:var(--warnbg);color:var(--warn);font-size:15px}
+.lat{margin:14px 0 0;font-size:15px;min-height:48px;overflow-wrap:anywhere}.lat.ruim{border-radius:10px;padding:10px 12px;background:var(--latebg);color:var(--late)}
+.lk{grid-template-columns:1fr 1fr}.lk div{border-top:3px solid var(--line);padding-top:6px}.lk div:first-child{border-color:var(--acc)}.lk dd{font-weight:500;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.lbar div{transition:none}}
 @media(min-width:700px){.ferr{grid-template-columns:1fr 230px auto}.ferr input{grid-column:auto}h1{font-size:38px}.cd>.acoes{justify-content:flex-end}.cd>.acoes .btn{flex:0 0 150px}}
