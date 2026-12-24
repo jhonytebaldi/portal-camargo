@@ -15,3 +15,7 @@ na aba "Quem decide" (`ap_decisores`). Os outros só visualizam.
 - O Omie identifica quem lançou só por código interno (P00…), sem método que traduza para nome.
 - **Aprovar não é pagar**: a documentação da API não fala do código (Token de Aprovação) do Omie.CASH. A aba
   "Falta pagar" acompanha os aprovados pelo portal até o Omie mostrar PAGO (`ap_decisoes.desfecho`).
+- **Voltou para aprovação**: título já decidido aqui reaparece com quem decidiu, o motivo e o que mudou (`anteriores`).
+- **Omie.CASH pode não usar o status APROVADO**: se o Omie aceitou e o título saiu dos pendentes, a decisão vale.
+- **Limites do Omie**: a leitura da lista varia tamanho e ordem (`variacao`) para nunca vir do cache; cada método
+  tem uma fila por empresa (`omie`), porque duas telas abertas juntas fariam a mesma consulta e bloqueariam a chave.

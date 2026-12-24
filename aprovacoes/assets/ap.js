@@ -10,14 +10,15 @@
   let T = [], sel = new Set(), lendo = false, decidindo = false, geracao = 0;
 
   async function api(dados, post) {
-    let r, txt;
+    let r, txt; const inc = m => Object.assign(new Error(m), { incerto: true });
     try {
       if (post) { const f = new FormData(); f.append('csrf', C.csrf); f.append('dados', JSON.stringify(dados)); r = await fetch('api.php', { method: 'POST', body: f }); }
       else r = await fetch('api.php?' + new URLSearchParams(dados));
       txt = await r.text();
-    } catch (e) { throw new Error('Sem conexão com o portal. Confira a internet e toque em Atualizar.'); }
+    } catch (e) { throw inc('Sem conexão com o portal. Confira a internet e toque em Atualizar.'); }
     let j = null; try { j = JSON.parse(txt); } catch (e) { /* tratado abaixo */ }
-    if (!j) throw new Error(r.redirected || r.status === 403 ? 'Sua sessão terminou. Recarregue a página e entre de novo.' : 'O portal demorou demais ou falhou (código ' + r.status + '). Aguarde 1 minuto e toque em Atualizar.');
+    if (!j && (r.redirected || r.status === 403)) throw new Error('Sua sessão terminou ou seu acesso mudou. Nada foi enviado. Recarregue a página e entre de novo.');
+    if (!j) throw inc('O portal demorou demais ou falhou (código ' + r.status + '). Aguarde 1 minuto e toque em Atualizar.');
     if (j.erro) throw new Error(j.erro);
     return j;
   }
@@ -46,7 +47,8 @@
     novos.sort((a, b) => ord(a).localeCompare(ord(b)) || b.valor - a.valor);
     const antes = new Map(T.map(t => [K(t), t]));
     for (const t of novos) { const a = antes.get(K(t)); if (a && a.marca === t.marca && a.det && !a.det.falhas.length) { t.det = a.det; if (a.det.fornecedor) t.fornecedor = a.det.fornecedor; } }
-    T = novos; const ks = new Set(T.map(K)); sel = new Set([...sel].filter(k => ks.has(k)));
+    // título que mudou sai da seleção: precisa ser visto de novo antes de decidir
+    const iguais = new Set(novos.filter(t => antes.get(K(t))?.marca === t.marca).map(K)); T = novos; sel = new Set([...sel].filter(k => iguais.has(k)));
     $('#avisos').innerHTML = av.map(m => '<p class="erro">' + h(m) + '</p>').join('');
     lendo = false; $('#atualizar').disabled = false; T.falhou = av.length > 0; desenhar(); detalhar(g);
   }
@@ -76,6 +78,14 @@
     if (p.juros || p.multa) s += '<br>juros ' + rs(p.juros) + ', multa ' + rs(p.multa);
     return s;
   }
+  const alertas = t => [...(t.anterior ? [volta(t.anterior)] : []), ...(t.det?.alertas || [])];
+  function volta(a) {
+    const q = (a.acao === 'aprovar' ? 'aprovado' : 'reprovado');
+    let s = a.certa ? 'Já foi ' + q + ' em ' + a.dia + ' por ' + a.por + ' e voltou para aprovação.' : 'Em ' + a.dia + ', ' + a.por + ' tentou marcar como ' + q + ', sem confirmação do Omie. O título continua em aprovação.';
+    if (a.motivo) s += ' Motivo: ' + a.motivo.replace(/[.\s]+$/, '') + '.';
+    if (a.certa && a.mudou) s += a.mudou.length ? ' Mudou desde então: ' + a.mudou.join('; ') + '.' : ' Nada mudou no título desde então.';
+    return s;
+  }
   function cartao(t) {
     const f = t.fornecedor, d = t.det, x = t.res, late = t.venc.split('/').reverse().join('') < hoje(), v = d?.venda, hi = d?.historico;
     const nome = f?.nome || (d ? 'Fornecedor ' + t.forn : 'Carregando fornecedor');
@@ -83,7 +93,7 @@
       '<div><p class="nome">' + h(nome) + '</p><p class="sub">' + h([f?.doc, C.empresas[t.emp]].filter(Boolean).join(' · ')) + '</p></div></div>' +
       '<div class="lv"><span class="valor">' + rs(t.valor) + '</span><span class="sit' + (late ? ' late' : '') + '">' + h(late ? 'Venceu em ' + t.venc : 'Vence em ' + t.venc) + '</span></div>' +
       (t.obs ? '<p class="obs">' + h(t.obs.replace(/\|/g, '\n')) + '</p>' : '<p class="obs sub">Sem observação no Omie.</p>') +
-      (d?.alertas || []).map(a => '<p class="al">' + h(a) + '</p>').join('') +
+      alertas(t).map(a => '<p class="al">' + h(a) + '</p>').join('') +
       '<dl>' + cp('Categoria', rateio(t.categorias)) + cp('Departamento', t.departamentos.length ? rateio(t.departamentos) : '') + cp('Previsão de pagamento', h(t.prev)) + cp('Sai da conta', h(t.conta)) +
       cp('Nota fiscal', h(t.nf)) + cp('Parcela', t.parcela && t.parcela !== '001/001' ? h(t.parcela) : '') + cp('Projeto', h(t.projeto)) + cp('Forma de pagamento', pagto(t.pagamento), true) +
       (t.retencoes.length ? cp('Impostos', t.retencoes.map(r => h(r.nome) + ' ' + rs(r.valor) + (r.retido ? ' retido' : '')).join('<br>')) + (t.liquido !== t.valor ? cp('Valor líquido', rs(t.liquido)) : '') : '') + '</dl>';
@@ -123,11 +133,11 @@
   /* ---- decisão ---- */
   let aoConfirmar = null;
   function perguntar(ts, acao) {
-    const ap = acao === 'aprovar', al = ts.filter(t => t.det?.alertas.length), n = ts.length;
+    const ap = acao === 'aprovar', al = ts.filter(t => alertas(t).length), n = ts.length;
     $('#dt').textContent = (ap ? 'Aprovar ' : 'Reprovar ') + (n === 1 ? 'este pagamento?' : n + ' pagamentos?');
     $('#dc').innerHTML = '<p>' + (n === 1 ? h(ts[0].fornecedor?.nome || 'Fornecedor ' + ts[0].forn) + '<br>' : '') + '<b class="valor">' + rs(ts.reduce((a, t) => a + t.valor, 0)) + '</b></p>' +
       '<p class="sub">' + (ap ? 'Isto só aprova o título no Omie. Depois, alguém ainda precisa fazer o pagamento por lá. Nas contas Omie.CASH, o Omie pede o código.' : 'A reprovação é gravada no Omie. O motivo fica em Decisões, aqui no portal.') + '</p>' +
-      (ap && al.length ? '<p class="al">' + (n === 1 ? h(al[0].det.alertas.join(' ')) : pl(al.length, 'título selecionado tem alerta', 'títulos selecionados têm alerta') + ': ' + h(al.map(t => t.fornecedor?.nome || t.forn).join(', ')) + '.') + '</p>' : '') +
+      (ap && al.length ? '<p class="al">' + (n === 1 ? h(alertas(al[0]).join(' ')) : pl(al.length, 'título selecionado tem alerta', 'títulos selecionados têm alerta') + ': ' + h(al.map(t => t.fornecedor?.nome || t.forn).join(', ')) + '.') + '</p>' : '') +
       (ap && n === 1 && !ts[0].det ? '<p class="al">O histórico deste fornecedor ainda não carregou.</p>' : '');
     $('#dml').hidden = ap; $('#dm').value = ''; $('#de').hidden = true;
     const b = $('#ds'); b.textContent = ap ? 'Aprovar' : 'Reprovar'; b.className = 'btn ' + (ap ? 'ok' : 'ruim cheio');
@@ -145,7 +155,7 @@
     for (const t of ts) {
       prog((acao === 'aprovar' ? 'Aprovando ' : 'Reprovando ') + (feitos + 1) + ' de ' + ts.length, feitos, ts.length);
       try { t.res = await api({ a: 'decidir', emp: t.emp, id: t.id, acao, motivo, marca: t.marca }, true); }
-      catch (e) { t.res = { status: 'erro', msg: e.message }; }
+      catch (e) { t.res = e.incerto ? { status: 'sem_confirmacao', msg: 'A conexão caiu e não deu para saber se a decisão foi gravada. Aguarde 1 minuto e toque em Atualizar: se o título ainda aparecer aqui, ela não foi gravada.' } : { status: 'erro', msg: e.message }; }
       sel.delete(K(t)); redesenhar(t); document.querySelectorAll('[data-ac]').forEach(b => { b.disabled = true; });
       if (t.res.status === 'ok') feitos++; else { parou = ts.length > 1 ? 'Parei em ' + (t.fornecedor?.nome || t.forn) + '. ' + pl(feitos, 'título foi concluído', 'títulos foram concluídos') + '; os seguintes não foram enviados.' : ''; break; }
     }

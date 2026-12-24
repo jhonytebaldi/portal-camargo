@@ -21,7 +21,7 @@ try {
     }
     if ($post && $a === 'detalhe') {
         $t = (array)($in['titulo'] ?? []); $emp = ao_empresa((string)($t['emp'] ?? ''));
-        foreach (['id', 'forn', 'ci', 'doc', 'nf', 'parcela', 'venc'] as $k) $t[$k] = (string)($t[$k] ?? '');
+        foreach (['id', 'forn', 'ci', 'doc', 'nf', 'parcela', 'venc', 'situacao'] as $k) $t[$k] = (string)($t[$k] ?? '');
         $t['valor'] = (float)($t['valor'] ?? 0);
         $t['pagamento'] = array_map('strval', array_filter((array)($t['pagamento'] ?? []), 'is_scalar')) + ['tipo' => '', 'titular' => '', 'titular_doc' => ''];
         ao_json(Aprovacao::detalhe($pdo, $emp, $t));
