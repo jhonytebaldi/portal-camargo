@@ -12,7 +12,7 @@ h1{font-size:30px}h2{font-size:26px}
 .tot{margin-top:10px;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
 .tot b{font-size:44px;color:var(--acc);font-variant-numeric:tabular-nums}.tot span{color:#d3ddf7;font-size:15px}
 .abas{display:flex;gap:4px;margin-top:10px;overflow-x:auto}
-.abas button{font:500 15px Ubuntu,sans-serif;border:0;background:none;color:var(--mut);min-height:44px;padding:0 12px;border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
+.abas button{flex:none;font:500 15px Ubuntu,sans-serif;border:0;background:none;color:var(--mut);min-height:44px;padding:0 9px;border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
 .abas button[aria-current=page]{color:var(--navy);border-color:var(--acc)}
 main{padding-top:14px}
 .ferr{display:grid;grid-template-columns:1fr auto;gap:8px}.ferr input{grid-column:1/-1}
