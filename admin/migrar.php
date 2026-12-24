@@ -224,6 +224,10 @@ try {
     require_once dirname(__DIR__) . '/painel-ceo/schema.php';
     foreach (pc_migrar($pdo) as $f) $feitos[] = 'painel-ceo: ' . $f;
 
+    // ---- Aprovação de Pagamentos do Omie (aprovacoes/schema.php): decisões, quem decide + botão na home ----
+    require_once dirname(__DIR__) . '/aprovacoes/schema.php';
+    foreach (ap_migrar($pdo) as $f) $feitos[] = 'aprovacoes: ' . $f;
+
     $ok = true; $erro = '';
 } catch (Throwable $e) { $ok = false; $erro = $e->getMessage(); }
 

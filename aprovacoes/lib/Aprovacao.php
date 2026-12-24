@@ -1,0 +1,274 @@
+<?php
+/* =====================================================================
+   aprovacoes/lib/Aprovacao.php — contas a pagar em aprovação no Omie.
+
+   Leitura:  ListarContasPagar com filtrar_pendente_aprovacao = S.
+   Decisão:  AprovarPagamento / ReprovarPagamento (só a chave do título).
+   A decisão relê o título antes de enviar: se saiu da aprovação ou mudou
+   desde o que a pessoa viu na tela, nada é enviado. Depois confere pelo
+   status_aprovacao do ConsultarContaPagar.
+   Cada consulta usa uma forma diferente porque o Omie recusa a MESMA
+   consulta repetida em menos de 60 s (ver recibos-omie/lib/OmieApi.php).
+   ===================================================================== */
+declare(strict_types=1);
+
+/** erro já explicado: o que aconteceu + o que fazer */
+final class ApErro extends RuntimeException {}
+
+final class Aprovacao
+{
+    private const PATH = 'financas/contapagar/';
+
+    /* ---------------- leitura ---------------- */
+
+    /** títulos pendentes de uma empresa, prontos para a tela */
+    public static function pendentes(PDO $pdo, string $emp): array
+    {
+        $brutos = []; $pag = 1;
+        do {
+            $r = self::listar($emp, ['pagina' => $pag, 'registros_por_pagina' => 100, 'filtrar_pendente_aprovacao' => 'S', 'exibir_obs' => 'S', 'ordenar_por' => 'DATA_VENCIMENTO'], true);
+            foreach ($r['conta_pagar_cadastro'] ?? [] as $x) $brutos[] = $x;
+            $tot = (int)($r['total_de_paginas'] ?? 1); $pag++;
+        } while ($pag <= $tot && $pag <= 30);
+        // a leitura pode ter até 2 min: esconde o que acabou de ser decidido aqui
+        $st = $pdo->prepare("SELECT omie_id FROM ap_decisoes WHERE empresa = ? AND status IN ('ok','sem_confirmacao') AND quando > NOW() - INTERVAL 150 SECOND");
+        $st->execute([$emp]);
+        $ja = array_flip(array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN)));
+        $cat = null; $aviso = '';
+        try { $cat = AoCache::catalogo($emp); }
+        catch (Throwable $e) { $aviso = 'Os nomes de categoria, conta e departamento não carregaram (' . $e->getMessage() . '). Os códigos aparecem no lugar; toque em Atualizar daqui a 1 minuto.'; }
+        $forn = self::nomesGuardados($pdo, $emp);
+        $out = [];
+        foreach ($brutos as $x) {
+            $t = self::titulo($emp, $x, $cat);
+            if (isset($ja[$t['id']]) || $t['aprovacao'] !== 'PENDENTE') continue;
+            $t['fornecedor'] = $forn[(string)$t['forn']] ?? null;
+            $out[] = $t;
+        }
+        return ['titulos' => $out, 'aviso' => $aviso];
+    }
+
+    /** lista vazia pode vir como resposta normal ou como erro "não existem registros" */
+    private static function listar(string $emp, array $p, bool $fresco): array
+    {
+        try { return OmieApi::call($emp, self::PATH, 'ListarContasPagar', $p, $fresco); }
+        catch (RuntimeException $e) {
+            if (preg_match('/n[ãa]o existem registros|Client-5113/iu', $e->getMessage())) return ['conta_pagar_cadastro' => [], 'total_de_paginas' => 0];
+            throw $e;
+        }
+    }
+
+    private static function nomesGuardados(PDO $pdo, string $emp): array
+    {
+        try {
+            $st = $pdo->prepare('SELECT codigo_omie, razao_social, nome_fantasia, cnpj_cpf FROM ro_fornecedores WHERE conta = ?'); $st->execute([$emp]);
+            $m = [];
+            foreach ($st->fetchAll() as $f) if (trim($f['razao_social'] . $f['nome_fantasia']) !== '') $m[(string)$f['codigo_omie']] = ['nome' => trim($f['razao_social']) ?: $f['nome_fantasia'], 'fantasia' => $f['nome_fantasia'], 'doc' => $f['cnpj_cpf']];
+            return $m;
+        } catch (Throwable $e) { return []; }
+    }
+
+    /** título do Omie → formato da tela */
+    public static function titulo(string $emp, array $x, ?array $cat): array
+    {
+        $s = fn(string $k): string => trim((string)($x[$k] ?? ''));
+        $b = $x['cnab_integracao_bancaria'] ?? [];
+        $info = $x['info'] ?? [];
+        $nome = fn(string $g, string $cod): string => $cod === '' || $cod === '0' ? '' : (string)($cat[$g][$cod]['d'] ?? $cod);
+        $cats = [];
+        foreach ($x['categorias'] ?? [] as $c) $cats[] = ['nome' => $nome('cat', (string)$c['codigo_categoria']), 'cod' => (string)$c['codigo_categoria'], 'valor' => (float)($c['valor'] ?? 0), 'perc' => (float)($c['percentual'] ?? 0)];
+        if (!$cats && $s('codigo_categoria') !== '') $cats[] = ['nome' => $nome('cat', $s('codigo_categoria')), 'cod' => $s('codigo_categoria'), 'valor' => (float)($x['valor_documento'] ?? 0), 'perc' => 100.0];
+        $deps = [];
+        foreach ($x['distribuicao'] ?? [] as $d) $deps[] = ['nome' => trim((string)($d['cDesDep'] ?? '')) ?: $nome('deps', (string)($d['cCodDep'] ?? '')), 'valor' => (float)($d['nValDep'] ?? 0), 'perc' => (float)($d['nPerDep'] ?? 0)];
+        $ret = []; $totRet = 0.0;
+        foreach (['iss' => 'ISS', 'ir' => 'IR', 'inss' => 'INSS', 'pis' => 'PIS', 'cofins' => 'COFINS', 'csll' => 'CSLL'] as $k => $rot) {
+            $v = (float)($x['valor_' . $k] ?? 0);
+            if ($v > 0) { $r = ($x['retem_' . $k] ?? 'N') === 'S'; $ret[] = ['nome' => $rot, 'valor' => $v, 'retido' => $r]; if ($r) $totRet += $v; }
+        }
+        $t = [
+            'emp' => $emp, 'id' => (string)($x['codigo_lancamento_omie'] ?? ''), 'ci' => $s('codigo_lancamento_integracao'), 'forn' => (string)($x['codigo_cliente_fornecedor'] ?? ''),
+            'valor' => round((float)($x['valor_documento'] ?? 0), 2), 'retencoes' => $ret, 'liquido' => round((float)($x['valor_documento'] ?? 0) - $totRet, 2),
+            'venc' => $s('data_vencimento'), 'prev' => $s('data_previsao'), 'emis' => $s('data_emissao'), 'reg' => $s('data_entrada'), 'situacao' => $s('status_titulo'),
+            'categorias' => $cats, 'departamentos' => $deps, 'conta' => $nome('cc', $s('id_conta_corrente')), 'projeto' => $nome('proj', $s('codigo_projeto')),
+            'nf' => $s('numero_documento_fiscal'), 'doc' => $s('numero_documento'), 'parcela' => $s('numero_parcela'), 'obs' => $s('observacao'),
+            'pagamento' => self::formaPagamento($b, $s('codigo_barras_ficha_compensacao')),
+            'incluido' => trim((string)($info['dInc'] ?? '') . ' ' . substr((string)($info['hInc'] ?? ''), 0, 5)),
+            'alterado' => trim((string)($info['dAlt'] ?? '') . ' ' . substr((string)($info['hAlt'] ?? ''), 0, 5)),
+            'aprovacao' => $s('status_aprovacao'),
+        ];
+        $t['marca'] = self::marca($t);
+        return $t;
+    }
+
+    private static function formaPagamento(array $b, string $barras): array
+    {
+        $s = fn(string $k): string => trim((string)($b[$k] ?? ''));
+        $forma = $s('codigo_forma_pagamento');
+        $o = ['tipo' => 'nenhuma', 'rotulo' => 'Forma não informada', 'chave' => '', 'barras' => $s('codigo_barras_boleto') ?: $barras, 'banco' => '', 'agencia' => '', 'conta' => '',
+              'titular' => $s('nome_transferencia'), 'titular_doc' => $s('cpf_cnpj_transferencia'), 'juros' => (float)($b['juros_boleto'] ?? 0), 'multa' => (float)($b['multa_boleto'] ?? 0)];
+        if ($forma === 'BOL' || ($forma === '' && $o['barras'] !== '')) return ['tipo' => 'boleto', 'rotulo' => 'Boleto'] + $o;
+        if ($forma === 'PIX') return ['tipo' => 'pix', 'rotulo' => 'Pix QR Code', 'chave' => $s('pix_qrcode')] + $o;
+        if ($forma === 'TRA' && $s('finalidade_transferencia') === '01.3') return ['tipo' => 'pix', 'rotulo' => 'Pix', 'chave' => $s('pix_qrcode')] + $o;
+        if ($forma === 'TRA') return ['tipo' => 'transferencia', 'rotulo' => 'Transferência', 'banco' => $s('banco_transferencia'), 'agencia' => $s('agencia_transferencia'), 'conta' => $s('conta_corrente_transferencia')] + $o;
+        if ($forma !== '') $o['rotulo'] = $forma;
+        return $o;
+    }
+
+    /** resumo do que a pessoa viu; se mudar no Omie, a decisão não vale mais */
+    private static function marca(array $t): string
+    {
+        $p = $t['pagamento'];
+        return md5(json_encode([$t['id'], $t['forn'], number_format($t['valor'], 2, '.', ''), number_format($t['liquido'], 2, '.', ''), $t['venc'], $t['prev'], $t['obs'], $t['nf'], array_column($t['categorias'], 'cod'),
+            $p['tipo'], $p['chave'], $p['barras'], $p['banco'], $p['agencia'], $p['conta'], $p['titular_doc']]));
+    }
+
+    /* ---------------- detalhes de um título ---------------- */
+
+    /** fornecedor completo, anexos, histórico com o fornecedor, venda ligada e alertas */
+    public static function detalhe(PDO $pdo, string $emp, array $t): array
+    {
+        $falhas = []; $f = null; $anexos = []; $hist = null;
+        try {
+            $c = OmieApi::call($emp, 'geral/clientes/', 'ConsultarCliente', ['codigo_cliente_omie' => (int)$t['forn']]);
+            $g = fn(string $k): string => trim((string)($c[$k] ?? ''));
+            $f = ['nome' => $g('razao_social') ?: $g('nome_fantasia'), 'fantasia' => $g('nome_fantasia'), 'doc' => $g('cnpj_cpf'), 'email' => $g('email'),
+                  'fone' => trim($g('telefone1_ddd') . ' ' . $g('telefone1_numero')), 'cidade' => $g('cidade'), 'desde' => (string)($c['info']['dInc'] ?? ''), 'chave' => trim((string)($c['dadosBancarios']['cChavePix'] ?? ''))];
+            self::guardarNome($pdo, $emp, (int)$t['forn'], $c);
+        } catch (Throwable $e) { $falhas[] = 'cadastro do fornecedor: ' . $e->getMessage(); }
+        try {
+            $r = OmieApi::call($emp, 'geral/anexo/', 'ListarAnexo', ['nPagina' => 1, 'nRegPorPagina' => 50, 'nId' => (int)$t['id'], 'cTabela' => 'conta-pagar']);
+            foreach ($r['listaAnexos'] ?? [] as $a) $anexos[] = ['id' => (string)$a['nIdAnexo'], 'nome' => (string)$a['cNomeArquivo'], 'em' => (string)($a['info']['dInc'] ?? '')];
+        } catch (Throwable $e) { $falhas[] = 'anexos: ' . $e->getMessage(); }
+        try { $hist = self::historico($emp, $t); } catch (Throwable $e) { $falhas[] = 'histórico do fornecedor: ' . $e->getMessage(); }
+        return ['fornecedor' => $f, 'anexos' => $anexos, 'historico' => $hist, 'venda' => self::venda($pdo, $t), 'alertas' => self::alertas($t, $f, $hist), 'falhas' => $falhas];
+    }
+
+    private static function guardarNome(PDO $pdo, string $emp, int $cod, array $c): void
+    {
+        try {
+            $pdo->prepare('INSERT INTO ro_fornecedores (conta, codigo_omie, razao_social, nome_fantasia, cnpj_cpf) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE razao_social = VALUES(razao_social), nome_fantasia = VALUES(nome_fantasia), cnpj_cpf = VALUES(cnpj_cpf)')
+                ->execute([$emp, $cod, mb_substr((string)($c['razao_social'] ?? ''), 0, 160), mb_substr((string)($c['nome_fantasia'] ?? ''), 0, 160), mb_substr((string)($c['cnpj_cpf'] ?? ''), 0, 20)]);
+        } catch (Throwable $e) { /* só economiza uma consulta na próxima vez */ }
+    }
+
+    private static function data(string $br): ?DateTimeImmutable { return DateTimeImmutable::createFromFormat('!d/m/Y', $br) ?: null; }
+
+    /** outros títulos do mesmo fornecedor: últimos pagos, em aberto e possíveis repetidos */
+    private static function historico(string $emp, array $t): array
+    {
+        $itens = []; $pag = 1; $limite = new DateTimeImmutable('-180 days');
+        do {
+            $r = self::listar($emp, ['pagina' => $pag, 'registros_por_pagina' => 100, 'filtrar_cliente' => (int)$t['forn'], 'ordenar_por' => 'DATA_VENCIMENTO', 'ordem_descrescente' => 'S', 'exibir_obs' => 'S'], false);
+            $ult = null;
+            foreach ($r['conta_pagar_cadastro'] ?? [] as $x) {
+                $ult = self::data((string)($x['data_vencimento'] ?? ''));
+                if ((string)$x['codigo_lancamento_omie'] === $t['id'] || str_contains((string)($x['status_titulo'] ?? ''), 'CANCEL')) continue;
+                $itens[] = ['id' => (string)$x['codigo_lancamento_omie'], 'valor' => (float)$x['valor_documento'], 'venc' => (string)$x['data_vencimento'], 'situacao' => (string)($x['status_titulo'] ?? ''),
+                            'nf' => trim((string)($x['numero_documento_fiscal'] ?? '')), 'parcela' => (string)($x['numero_parcela'] ?? ''), 'obs' => mb_substr(trim((string)($x['observacao'] ?? '')), 0, 160)];
+            }
+            $tot = (int)($r['total_de_paginas'] ?? 1); $pag++;
+        } while ($pag <= $tot && $pag <= 4 && $ult && $ult > $limite);
+        $venc = self::data($t['venc']); $rep = []; $pagos = []; $abertos = 0; $valorAberto = 0.0;
+        foreach ($itens as $i) {
+            $pago = str_starts_with($i['situacao'], 'PAG');
+            if ($pago) { if (count($pagos) < 5) $pagos[] = $i; } else { $abertos++; $valorAberto += $i['valor']; }
+            $d = self::data($i['venc']);
+            $perto = $venc && $d && abs((int)$venc->diff($d)->format('%r%a')) <= 15;
+            $mesmaNf = $t['nf'] !== '' && $i['nf'] === $t['nf'] && $i['parcela'] === $t['parcela'];
+            if (abs($i['valor'] - $t['valor']) < 0.005 && ($perto || $mesmaNf) && count($rep) < 5) $rep[] = $i;
+        }
+        return ['pagos' => $pagos, 'abertos' => $abertos, 'valor_aberto' => round($valorAberto, 2), 'repetidos' => $rep, 'primeiro' => !$pagos];
+    }
+
+    /** venda que deu origem ao título (Capa Financeira) */
+    private static function venda(PDO $pdo, array $t): ?array
+    {
+        $campos = 'c.cod, c.cliente, c.construtora, c.bairro, c.unidade, c.data_venda, c.vgv';
+        try {
+            $st = $pdo->prepare("SELECT $campos, l.funcao, l.funcao_raw FROM cf_envios_omie e JOIN cf_lancamentos l ON l.id = e.lancamento_id JOIN cf_capas c ON c.id = l.capa_id
+                                 WHERE e.empresa = ? AND e.omie_id = ? AND e.tipo = 'P' AND e.acao = 'incluir' AND e.status = 'ok' ORDER BY e.id DESC LIMIT 1");
+            $st->execute([$t['emp'], $t['id']]);
+            if ($v = $st->fetch()) return self::vendaTela($v, (string)($v['funcao'] ?: $v['funcao_raw']));
+            // importado por planilha: pelo código da venda, só quando ele aponta para uma única venda
+            if (!preg_match('/^(\d{2,6})-P\d+$/', $t['ci'] ?: $t['doc'], $m)) return null;
+            $st = $pdo->prepare("SELECT $campos FROM cf_capas c WHERE c.cod = ? AND c.status = 'confirmada' ORDER BY c.id DESC"); $st->execute([$m[1]]);
+            $vs = $st->fetchAll();
+            return $vs && count(array_unique(array_column($vs, 'cliente'))) === 1 ? self::vendaTela($vs[0], '') : null;
+        } catch (Throwable $e) { return null; }
+    }
+    private static function vendaTela(array $v, string $funcao): array
+    {
+        return ['cod' => (string)$v['cod'], 'cliente' => (string)$v['cliente'], 'construtora' => (string)$v['construtora'], 'imovel' => trim($v['unidade'] . ($v['bairro'] ? ' · ' . $v['bairro'] : ''), ' ·'),
+                'data' => $v['data_venda'] ? OmieApi::br((string)$v['data_venda']) : '', 'vgv' => $v['vgv'] !== null ? (float)$v['vgv'] : null, 'funcao' => $funcao];
+    }
+
+    private static function alertas(array $t, ?array $f, ?array $h): array
+    {
+        $a = []; $p = $t['pagamento']; $dig = fn(string $s): string => preg_replace('/\D+/', '', $s) ?? '';
+        if ($h) foreach ($h['repetidos'] as $r) $a[] = 'Possível pagamento repetido: outro título deste fornecedor com o mesmo valor, vencimento ' . $r['venc'] . ', situação ' . mb_strtolower($r['situacao']) . '.';
+        if ($f && in_array($p['tipo'], ['pix', 'transferencia'], true) && $dig($p['titular_doc']) !== '' && $dig($f['doc']) !== '' && $dig($p['titular_doc']) !== $dig($f['doc']))
+            $a[] = 'O dinheiro vai para outro titular: ' . ($p['titular'] ?: 'sem nome') . ' (' . $p['titular_doc'] . '), diferente do fornecedor.';
+        if ($h && $h['primeiro']) $a[] = 'Nenhum pagamento anterior encontrado para este fornecedor.';
+        return $a;
+    }
+
+    /** link temporário do Omie para abrir um anexo */
+    public static function linkAnexo(string $emp, int $id, int $anexo): string
+    {
+        $r = OmieApi::call($emp, 'geral/anexo/', 'ObterAnexo', ['nId' => $id, 'cTabela' => 'conta-pagar', 'nIdAnexo' => $anexo]);
+        $l = html_entity_decode((string)($r['cLinkDownload'] ?? '')); $host = (string)parse_url($l, PHP_URL_HOST);
+        if (!str_starts_with($l, 'https://') || !($host === 'omie.com.br' || str_ends_with($host, '.omie.com.br'))) throw new ApErro('O Omie não devolveu o link deste anexo. Abra o título no Omie para ver o arquivo.');
+        return $l;
+    }
+
+    /* ---------------- decisão ---------------- */
+
+    /** @return array{status: string, msg: string} */
+    public static function decidir(PDO $pdo, array $u, string $emp, int $id, string $acao, string $motivo, string $marca): array
+    {
+        if (!in_array($acao, ['aprovar', 'reprovar'], true)) throw new ApErro('Ação desconhecida. Recarregue a página e tente de novo.');
+        $motivo = trim($motivo);
+        if ($acao === 'reprovar' && mb_strlen($motivo) < 3) throw new ApErro('Escreva o motivo da reprovação para o financeiro saber o que corrigir.');
+        $trava = "ap-$emp-$id";
+        $st = $pdo->prepare('SELECT GET_LOCK(?, 0)'); $st->execute([$trava]);
+        if ((int)$st->fetchColumn() !== 1) throw new ApErro('Este título já está sendo decidido em outra tela. Aguarde alguns segundos e atualize a lista.');
+        try {
+            $x = self::reler($emp, $id);
+            $t = $x ? self::titulo($emp, $x, null) : null;
+            if (!$t || $t['aprovacao'] !== 'PENDENTE') throw new ApErro('Este título não está mais em aprovação no Omie: alguém já decidiu ou a solicitação foi cancelada. Nada foi enviado. Atualize a lista.');
+            if (!hash_equals($t['marca'], $marca)) throw new ApErro('Este título foi alterado no Omie depois que você abriu a lista. Nada foi enviado. Atualize a lista e confira os dados novos antes de decidir.');
+            $nome = self::nomesGuardados($pdo, $emp)[$t['forn']]['nome'] ?? '';
+            if ($nome === '') try { $c = OmieApi::call($emp, 'geral/clientes/', 'ConsultarCliente', ['codigo_cliente_omie' => (int)$t['forn']]); $nome = trim((string)($c['razao_social'] ?? '')); } catch (Throwable $e) {}
+            $pdo->prepare('INSERT INTO ap_decisoes (empresa, omie_id, acao, motivo, fornecedor, valor, vencimento, titulo, por, por_nome) VALUES (?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$emp, $id, $acao, mb_substr($motivo, 0, 500), mb_substr($nome, 0, 200), $t['valor'], $t['venc'], json_encode($x, JSON_UNESCAPED_UNICODE), $u['id'], $u['nome']]);
+            $did = (int)$pdo->lastInsertId();
+            $erro = '';
+            try {
+                $r = OmieApi::call($emp, self::PATH, $acao === 'aprovar' ? 'AprovarPagamento' : 'ReprovarPagamento', ['codigo_lancamento_omie' => $id]);
+                if ((string)($r['codigo_status'] ?? '0') !== '0') $erro = (string)($r['descricao_status'] ?? 'recusado sem explicação');
+            } catch (Throwable $e) { $erro = trim((string)preg_replace(['/^Omie: (ERROR: )?/', '/\s*\[SOAP-ENV:[^\]]*\]/', '/\.$/'], '', $e->getMessage())); }
+            // confere sempre: numa queda de conexão o Omie pode ter gravado mesmo sem responder
+            $quer = $acao === 'aprovar' ? 'APROVADO' : 'REPROVADO'; $ficou = ''; usleep(1200000);
+            try { $c = OmieApi::call($emp, self::PATH, 'ConsultarContaPagar', ['codigo_lancamento_omie' => $id], true); $ficou = trim((string)($c['status_aprovacao'] ?? '')); } catch (Throwable $e) {}
+            $feito = $acao === 'aprovar' ? 'aprovado' : 'reprovado';
+            if ($ficou === $quer) $res = ['status' => 'ok', 'msg' => "Título $feito e conferido no Omie."];
+            elseif ($erro !== '' && $ficou === 'PENDENTE') $res = ['status' => 'erro', 'msg' => 'O Omie não gravou a decisão: ' . $erro . '. O título continua em aprovação; tente de novo em 5 minutos ou decida pela tela do Omie.'];
+            elseif ($erro === '') $res = ['status' => 'sem_confirmacao', 'msg' => "O Omie aceitou a decisão, mas a conferência ainda não mostrou o título como $feito. Confira no Omie em 1 minuto."];
+            else $res = ['status' => 'sem_confirmacao', 'msg' => 'Não deu para saber se o Omie gravou a decisão (' . $erro . '). Confira este título no Omie antes de decidir de novo.'];
+            $pdo->prepare('UPDATE ap_decisoes SET status = ?, msg = ? WHERE id = ?')->execute([$res['status'], $res['msg'], $did]);
+            return $res;
+        } finally { $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$trava]); }
+    }
+
+    /** título lido agora, entre os pendentes (o tamanho da página varia para a consulta nunca ser idêntica) */
+    private static function reler(string $emp, int $id): ?array
+    {
+        $por = random_int(51, 100); $pag = 1;
+        do {
+            $r = self::listar($emp, ['pagina' => $pag, 'registros_por_pagina' => $por, 'filtrar_pendente_aprovacao' => 'S', 'exibir_obs' => 'S', 'ordenar_por' => 'CODIGO', 'ordem_descrescente' => random_int(0, 1) ? 'S' : 'N'], true);
+            foreach ($r['conta_pagar_cadastro'] ?? [] as $x) if ((int)$x['codigo_lancamento_omie'] === $id) return $x;
+            $tot = (int)($r['total_de_paginas'] ?? 1); $pag++;
+        } while ($pag <= $tot && $pag <= 40);
+        return null;
+    }
+}
