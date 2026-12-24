@@ -7,12 +7,13 @@
    ===================================================================== */
 declare(strict_types=1);
 
-const AP_SCHEMA_VERSAO = 1;
+const AP_SCHEMA_VERSAO = 2;
 
-function ap_instalar_se_preciso(): void
+/** $liberado: a página já conferiu que o usuário pode abrir a ferramenta */
+function ap_instalar_se_preciso(bool $liberado = false): void
 {
     if (PHP_SAPI !== 'cli') {
-        if (!is_admin()) return;
+        if (!$liberado && !is_admin()) return;
         if (($_SESSION['ap_schema'] ?? 0) === AP_SCHEMA_VERSAO) return;
     }
     try { ap_migrar(db()); } catch (Throwable $e) { error_log('aprovacoes: instalação automática falhou: ' . $e->getMessage()); return; }
@@ -42,6 +43,11 @@ function ap_migrar(PDO $pdo): array
             KEY ix_apd_tit (empresa, omie_id), KEY ix_apd_quando (quando)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $feitos[] = 'tabela ap_decisoes';
+    }
+    // o que aconteceu com o título depois de aprovado; vazio = ainda acompanhando
+    if (!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ap_decisoes' AND COLUMN_NAME = 'desfecho'")->fetchColumn()) {
+        $pdo->exec("ALTER TABLE ap_decisoes ADD COLUMN desfecho VARCHAR(20) NOT NULL DEFAULT ''");
+        $feitos[] = 'coluna ap_decisoes.desfecho';
     }
     if (!$tem('ap_decisores')) {
         $pdo->exec("CREATE TABLE ap_decisores (

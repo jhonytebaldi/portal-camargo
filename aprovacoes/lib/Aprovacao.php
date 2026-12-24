@@ -248,16 +248,58 @@ final class Aprovacao
                 if ((string)($r['codigo_status'] ?? '0') !== '0') $erro = (string)($r['descricao_status'] ?? 'recusado sem explicação');
             } catch (Throwable $e) { $erro = trim((string)preg_replace(['/^Omie: (ERROR: )?/', '/\s*\[SOAP-ENV:[^\]]*\]/', '/\.$/'], '', $e->getMessage())); }
             // confere sempre: numa queda de conexão o Omie pode ter gravado mesmo sem responder
-            $quer = $acao === 'aprovar' ? 'APROVADO' : 'REPROVADO'; $ficou = ''; usleep(1200000);
+            $quer = $acao === 'aprovar' ? 'APROVADO' : 'REPROVADO'; $ficou = ''; $c = []; usleep(1200000);
             try { $c = OmieApi::call($emp, self::PATH, 'ConsultarContaPagar', ['codigo_lancamento_omie' => $id], true); $ficou = trim((string)($c['status_aprovacao'] ?? '')); } catch (Throwable $e) {}
             $feito = $acao === 'aprovar' ? 'aprovado' : 'reprovado';
-            if ($ficou === $quer) $res = ['status' => 'ok', 'msg' => "Título $feito e conferido no Omie."];
+            if ($ficou === $quer) $res = ['status' => 'ok', 'msg' => $acao === 'reprovar' ? 'Reprovado no Omie.' : (self::pago($c) ? 'Aprovado. O Omie já mostra este título como pago.' : 'Aprovado. ' . self::faltaPagar($emp, $c))];
             elseif ($erro !== '' && $ficou === 'PENDENTE') $res = ['status' => 'erro', 'msg' => 'O Omie não gravou a decisão: ' . $erro . '. O título continua em aprovação; tente de novo em 5 minutos ou decida pela tela do Omie.'];
             elseif ($erro === '') $res = ['status' => 'sem_confirmacao', 'msg' => "O Omie aceitou a decisão, mas a conferência ainda não mostrou o título como $feito. Confira no Omie em 1 minuto."];
             else $res = ['status' => 'sem_confirmacao', 'msg' => 'Não deu para saber se o Omie gravou a decisão (' . $erro . '). Confira este título no Omie antes de decidir de novo.'];
             $pdo->prepare('UPDATE ap_decisoes SET status = ?, msg = ? WHERE id = ?')->execute([$res['status'], $res['msg'], $did]);
             return $res;
         } finally { $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$trava]); }
+    }
+
+    /* ---------------- depois de aprovado ---------------- */
+
+    private static function pago(array $x): bool { return trim((string)($x['status_titulo'] ?? '')) === 'PAGO'; }
+
+    private static function faltaPagar(string $emp, array $x): string
+    {
+        $conta = '';
+        try { $cc = (string)($x['id_conta_corrente'] ?? ''); $conta = (string)(AoCache::catalogo($emp)['cc'][$cc]['d'] ?? ''); } catch (Throwable $e) {}
+        return preg_match('/omie\W*cash/i', $conta) ? 'Falta pagar no Omie com o código.' : 'Falta pagar e registrar o pagamento no Omie.';
+    }
+
+    /** aprovados pelo portal que ainda não têm desfecho (a última decisão de cada título) */
+    public static function acompanhar(PDO $pdo): array
+    {
+        return $pdo->query("SELECT d.id, d.empresa, d.fornecedor FROM ap_decisoes d
+            JOIN (SELECT MAX(id) AS id FROM ap_decisoes WHERE status IN ('ok','sem_confirmacao') GROUP BY empresa, omie_id) u ON u.id = d.id
+            WHERE d.acao = 'aprovar' AND d.desfecho = '' ORDER BY d.id LIMIT 300")->fetchAll();
+    }
+
+    /** situação atual de um aprovado: null = não falta mais pagar */
+    public static function situacao(PDO $pdo, int $did): ?array
+    {
+        $st = $pdo->prepare("SELECT *, DATE_FORMAT(quando, '%d/%m/%Y %H:%i') AS em, (quando < NOW() - INTERVAL 10 MINUTE) AS antiga FROM ap_decisoes WHERE id = ? AND acao = 'aprovar'"); $st->execute([$did]);
+        $d = $st->fetch();
+        if (!$d) throw new ApErro('Esta aprovação não foi encontrada no portal. Recarregue a página.');
+        $fim = function (string $v) use ($pdo, $did) { $pdo->prepare('UPDATE ap_decisoes SET desfecho = ? WHERE id = ?')->execute([$v, $did]); return null; };
+        $emp = (string)$d['empresa'];
+        try { $x = OmieApi::call($emp, self::PATH, 'ConsultarContaPagar', ['codigo_lancamento_omie' => (int)$d['omie_id']]); }
+        catch (RuntimeException $e) {
+            if (preg_match('/n[ãa]o cadastrad|Client-10[35]\b/iu', $e->getMessage())) return $fim('excluido');   // não consulta de novo um título que não existe
+            throw $e;
+        }
+        if (self::pago($x)) return $fim('pago');
+        if (str_contains((string)($x['status_titulo'] ?? ''), 'CANCEL')) return $fim('cancelado');
+        // só sai da lista com um status que contradiz a aprovação; qualquer outro sem pagamento continua aparecendo
+        // (nos primeiros minutos o Omie ainda pode mostrar o status antigo)
+        if ($d['antiga'] && in_array(trim((string)($x['status_aprovacao'] ?? '')), ['REPROVADO', 'PENDENTE'], true)) return $fim('saiu');
+        $cat = null; try { $cat = AoCache::catalogo($emp); } catch (Throwable $e) {}
+        $t = self::titulo($emp, $x, $cat);
+        return ['fornecedor' => $d['fornecedor'], 'por' => $d['por_nome'], 'em' => $d['em'], 'falta' => self::faltaPagar($emp, $x)] + $t;
     }
 
     /** título lido agora, entre os pendentes (o tamanho da página varia para a consulta nunca ser idêntica) */

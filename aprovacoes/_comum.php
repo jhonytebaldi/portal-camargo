@@ -10,7 +10,9 @@ function ap_guard(): array
 {
     require_login();
     ap_instalar_se_preciso();
-    return require_tool('aprovacoes-omie');
+    $u = require_tool('aprovacoes-omie');
+    ap_instalar_se_preciso(true);
+    return $u;
 }
 
 function ap_pode_decidir(array $u): bool

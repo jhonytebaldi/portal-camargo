@@ -13,3 +13,5 @@ na aba "Quem decide" (`ap_decisores`). Os outros só visualizam.
 - Em lote, os títulos vão um por vez e a fila para no primeiro que não der certo.
 - No Omie a decisão aparece como feita pela API; quem decidiu está na aba Decisões.
 - O Omie identifica quem lançou só por código interno (P00…), sem método que traduza para nome.
+- **Aprovar não é pagar**: a documentação da API não fala do código (Token de Aprovação) do Omie.CASH. A aba
+  "Falta pagar" acompanha os aprovados pelo portal até o Omie mostrar PAGO (`ap_decisoes.desfecho`).

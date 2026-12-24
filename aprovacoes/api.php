@@ -1,6 +1,6 @@
 <?php
 /* aprovacoes/api.php — ações JSON da tela.
-   GET  a=pendentes (emp) | historico | anexo (emp, id, anexo → abre o arquivo)
+   GET  a=pendentes (emp) | acompanhar | situacao (id) | historico | anexo (emp, id, anexo → abre o arquivo)
    POST a=detalhe (titulo) | decidir | decisor (só admin) */
 declare(strict_types=1);
 require_once __DIR__ . '/_comum.php';
@@ -37,8 +37,10 @@ try {
         $emp = ao_empresa((string)($in['emp'] ?? ''));
         ao_json(Aprovacao::decidir($pdo, $u, $emp, (int)($in['id'] ?? 0), (string)($in['acao'] ?? ''), (string)($in['motivo'] ?? ''), (string)($in['marca'] ?? '')));
     }
+    if (!$post && $a === 'acompanhar') ao_json(['aprovados' => Aprovacao::acompanhar($pdo)]);
+    if (!$post && $a === 'situacao') ao_json(['titulo' => Aprovacao::situacao($pdo, (int)($in['id'] ?? 0))]);
     if (!$post && $a === 'historico') {
-        $l = $pdo->query('SELECT id, empresa, omie_id, acao, motivo, fornecedor, valor, vencimento, status, msg, por_nome, DATE_FORMAT(quando, "%d/%m/%Y %H:%i") AS quando FROM ap_decisoes ORDER BY id DESC LIMIT 300')->fetchAll();
+        $l = $pdo->query('SELECT id, empresa, omie_id, acao, motivo, fornecedor, valor, vencimento, status, msg, desfecho, por_nome, DATE_FORMAT(quando, "%d/%m/%Y %H:%i") AS quando FROM ap_decisoes ORDER BY id DESC LIMIT 300')->fetchAll();
         ao_json(['decisoes' => $l]);
     }
     if ($post && $a === 'decisor') {

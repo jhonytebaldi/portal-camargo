@@ -24,6 +24,7 @@ $cfg = ['empresas' => ao_empresas(), 'decide' => ap_pode_decidir($u), 'csrf' => 
 </div></header>
 <nav class="abas wrap" aria-label="Telas">
   <button type="button" data-aba="pendentes" aria-current="page">Em aprovação</button>
+  <button type="button" data-aba="pagar">Falta pagar</button>
   <button type="button" data-aba="historico">Decisões</button>
   <?php if (is_admin($u)): ?><button type="button" data-aba="quem">Quem decide</button><?php endif; ?>
 </nav>
@@ -39,6 +40,12 @@ $cfg = ['empresas' => ao_empresas(), 'decide' => ap_pode_decidir($u), 'csrf' => 
     <?php if (!$cfg['decide']): ?><p class="info">Seu usuário só visualiza. Quem libera a decisão é um administrador.</p><?php endif; ?>
     <label class="todos" id="ltodos" hidden><input type="checkbox" id="todos"> Selecionar todos os que aparecem</label>
     <div id="lista"></div>
+  </section>
+  <section id="t-pagar" hidden>
+    <div class="linha"><p id="ptot" role="status"></p><button type="button" class="btn claro" id="patual">Atualizar</button></div>
+    <div id="pprog" class="prog" hidden><span id="pprogt"></span><progress id="pprogb" max="1" value="0" aria-labelledby="pprogt"></progress></div>
+    <div id="pavisos" role="alert"></div>
+    <div id="plista"></div>
   </section>
   <section id="t-historico" hidden><div id="hist"></div></section>
   <?php if (is_admin($u)): ?>

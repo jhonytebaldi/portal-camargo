@@ -126,7 +126,7 @@
     const ap = acao === 'aprovar', al = ts.filter(t => t.det?.alertas.length), n = ts.length;
     $('#dt').textContent = (ap ? 'Aprovar ' : 'Reprovar ') + (n === 1 ? 'este pagamento?' : n + ' pagamentos?');
     $('#dc').innerHTML = '<p>' + (n === 1 ? h(ts[0].fornecedor?.nome || 'Fornecedor ' + ts[0].forn) + '<br>' : '') + '<b class="valor">' + rs(ts.reduce((a, t) => a + t.valor, 0)) + '</b></p>' +
-      '<p class="sub">' + (ap ? 'A aprovação é gravada no Omie e libera o pagamento.' : 'A reprovação é gravada no Omie. O motivo fica em Decisões, aqui no portal.') + '</p>' +
+      '<p class="sub">' + (ap ? 'Isto só aprova o título no Omie. Depois, alguém ainda precisa fazer o pagamento por lá. Nas contas Omie.CASH, o Omie pede o código.' : 'A reprovação é gravada no Omie. O motivo fica em Decisões, aqui no portal.') + '</p>' +
       (ap && al.length ? '<p class="al">' + (n === 1 ? h(al[0].det.alertas.join(' ')) : pl(al.length, 'título selecionado tem alerta', 'títulos selecionados têm alerta') + ': ' + h(al.map(t => t.fornecedor?.nome || t.forn).join(', ')) + '.') + '</p>' : '') +
       (ap && n === 1 && !ts[0].det ? '<p class="al">O histórico deste fornecedor ainda não carregou.</p>' : '');
     $('#dml').hidden = ap; $('#dm').value = ''; $('#de').hidden = true;
@@ -154,6 +154,30 @@
     barra(); detalhar(geracao);
   }
 
+  /* ---- aprovados que ainda não foram pagos ---- */
+  let lendoPagar = false;
+  async function faltaPagar() {
+    if (lendoPagar) return;
+    lendoPagar = true; $('#patual').disabled = true; $('#pavisos').innerHTML = ''; $('#plista').innerHTML = ''; $('#ptot').textContent = '';
+    const P = (t, v, m) => { $('#pprog').hidden = !t; if (t) { $('#pprogt').textContent = t; $('#pprogb').max = m || 1; $('#pprogb').value = v || 0; } };
+    const itens = [], av = []; let erros = 0;
+    try {
+      P('Buscando os aprovados'); const { aprovados: l } = await api({ a: 'acompanhar' });
+      for (let i = 0; i < l.length; i++) {
+        P('Conferindo no Omie: ' + (i + 1) + ' de ' + l.length, i, l.length);
+        try { const { titulo } = await api({ a: 'situacao', id: l[i].id }); erros = 0; if (titulo) itens.push(titulo); }
+        catch (e) { av.push((l[i].fornecedor || 'Um título') + ' não foi conferido. ' + e.message); if (++erros === 3) { if (i + 1 < l.length) av.push('Parei depois de 3 falhas seguidas. ' + pl(l.length - i - 1, 'título ficou', 'títulos ficaram') + ' sem conferir. Aguarde 1 minuto e toque em Atualizar.'); break; } }
+      }
+    } catch (e) { av.push(e.message); }
+    P(''); const o = t => t.prev.split('/').reverse().join(''); itens.sort((a, b) => o(a).localeCompare(o(b)));
+    $('#pavisos').innerHTML = av.map(m => '<p class="erro">' + h(m) + '</p>').join('');
+    $('#ptot').textContent = itens.length ? pl(itens.length, 'título aprovado', 'títulos aprovados') + ', ' + rs(itens.reduce((a, t) => a + t.valor, 0)) : '';
+    $('#plista').innerHTML = itens.map(t => { const late = o(t) < hoje(); return '<article class="cd"><p class="nome">' + h(t.fornecedor || 'Fornecedor ' + t.forn) + '</p><p class="sub">' + h(C.empresas[t.emp] || t.emp) + '</p><div class="lv"><span class="valor">' + rs(t.valor) + '</span><span class="sit' + (late ? ' late' : '') + '">' + h((late ? 'Era para pagar em ' : 'Pagar em ') + t.prev) + '</span></div><p class="al">' + h(t.falta) + '</p>' +
+      (t.obs ? '<p class="obs">' + h(t.obs.replace(/\|/g, '\n')) + '</p>' : '') + '<dl>' + cp('Vencimento', h(t.venc)) + cp('Sai da conta', h(t.conta)) + cp('Nota fiscal', h(t.nf)) + cp('Aprovado por', h(t.por + ', ' + t.em)) + cp('Forma de pagamento', pagto(t.pagamento), true) + '</dl></article>'; }).join('') ||
+      (av.length ? '' : '<p class="vazio">Nenhum título aprovado pelo portal está esperando pagamento.</p>');
+    lendoPagar = false; $('#patual').disabled = false;
+  }
+
   /* ---- decisões já tomadas ---- */
   async function historico() {
     const H = $('#hist'); H.innerHTML = '<p class="vazio">Carregando as decisões</p>';
@@ -161,7 +185,7 @@
       const { decisoes: l } = await api({ a: 'historico' });
       const s = { ok: '', sem_confirmacao: 'sem_confirmacao', erro: 'erro', enviando: 'sem_confirmacao' };
       H.innerHTML = l.length ? l.map(d => '<article class="cd"><p class="nome">' + h(d.fornecedor || 'Título ' + d.omie_id) + '</p><p class="sub">' + h((C.empresas[d.empresa] || d.empresa) + ' · vencimento ' + d.vencimento) + '</p><div class="lv"><span class="valor">' + rs(d.valor) + '</span></div>' +
-        (d.motivo ? '<p class="obs">Motivo: ' + h(d.motivo) + '</p>' : '') + '<p class="res ' + s[d.status] + '">' + h(d.status === 'ok' ? (d.acao === 'aprovar' ? 'Aprovado' : 'Reprovado') : d.msg || 'A decisão foi interrompida. Confira este título no Omie.') + '</p><p class="sub">' + h(d.por_nome + ', ' + d.quando) + '</p></article>').join('') : '<p class="vazio">Nenhuma decisão tomada pelo portal ainda.</p>';
+        (d.motivo ? '<p class="obs">Motivo: ' + h(d.motivo) + '</p>' : '') + '<p class="res ' + s[d.status] + '">' + h(d.status === 'ok' ? (d.acao === 'aprovar' ? 'Aprovado' + ({ pago: ' e pago', cancelado: ', depois cancelado no Omie', excluido: ', depois excluído no Omie', saiu: ', depois alterado no Omie' }[d.desfecho] || '') : 'Reprovado') : d.msg || 'A decisão foi interrompida. Confira este título no Omie.') + '</p><p class="sub">' + h(d.por_nome + ', ' + d.quando) + '</p></article>').join('') : '<p class="vazio">Nenhuma decisão tomada pelo portal ainda.</p>';
     } catch (e) { H.innerHTML = '<p class="erro">' + h(e.message) + '</p>'; }
   }
 
@@ -174,13 +198,15 @@
   // ao filtrar, o que saiu da vista sai da seleção: ninguém decide o que não está vendo
   const filtrar = () => { const v = new Set(visiveis().map(K)); sel = new Set([...sel].filter(k => v.has(k))); desenhar(); };
   $('#busca').addEventListener('input', filtrar); $('#emp').addEventListener('change', filtrar);
-  $('#atualizar').addEventListener('click', carregar);
+  $('#atualizar').addEventListener('click', carregar); $('#patual').addEventListener('click', faltaPagar);
   document.querySelectorAll('[data-lote]').forEach(b => b.addEventListener('click', () => { const ts = T.filter(t => sel.has(K(t)) && !t.res); if (ts.length) perguntar(ts, b.dataset.lote); }));
   $('#dn').addEventListener('click', () => $('#dlg').close()); $('#ds').addEventListener('click', () => aoConfirmar && aoConfirmar());
   document.querySelectorAll('[data-aba]').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('[data-aba]').forEach(x => x === b ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
-    for (const n of ['pendentes', 'historico', 'quem']) { const s = $('#t-' + n); if (s) s.hidden = n !== b.dataset.aba; }
+    for (const n of ['pendentes', 'pagar', 'historico', 'quem']) { const s = $('#t-' + n); if (s) s.hidden = n !== b.dataset.aba; }
     if (b.dataset.aba === 'historico') historico();
+    if (b.dataset.aba === 'pagar') faltaPagar();
+    $('#barra').classList.toggle('fora', b.dataset.aba !== 'pendentes');
   }));
   document.querySelectorAll('[data-user]').forEach(c => c.addEventListener('change', async () => {
     const s = c.parentElement.querySelector('small'); s.textContent = 'salvando';
