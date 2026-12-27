@@ -38,6 +38,11 @@ if (is_admin($u) && is_file(__DIR__ . '/aprovacoes/schema.php')) {
     require_once __DIR__ . '/aprovacoes/schema.php';
     ap_instalar_se_preciso();
 }
+// Performance (campanhas e atendimento), mesmo jeito: tabelas e botão nascem na primeira visita de um admin.
+if (is_admin($u) && is_file(__DIR__ . '/performance/schema.php')) {
+    require_once __DIR__ . '/performance/schema.php';
+    pf_instalar_se_preciso();
+}
 $tools = array_values(array_filter(user_tools($u), static fn(array $t): bool => $t['slug'] !== 'raid-logs'));
 
 portal_header('Início', $u);

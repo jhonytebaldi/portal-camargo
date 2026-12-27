@@ -228,6 +228,10 @@ try {
     require_once dirname(__DIR__) . '/aprovacoes/schema.php';
     foreach (ap_migrar($pdo) as $f) $feitos[] = 'aprovacoes: ' . $f;
 
+    // ---- Performance (performance/schema.php): campanhas, leads e avaliações + botão na home ----
+    require_once dirname(__DIR__) . '/performance/schema.php';
+    foreach (pf_migrar($pdo) as $f) $feitos[] = 'performance: ' . $f;
+
     $ok = true; $erro = '';
 } catch (Throwable $e) { $ok = false; $erro = $e->getMessage(); }
 

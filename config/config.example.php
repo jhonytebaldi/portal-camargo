@@ -32,6 +32,8 @@ define('GHL_APP_URL',  'https://app.wesalescrm.com');
 define('PLANO_ACAO_TOKEN', 'COLE_UM_TOKEN_LONGO_ALEATORIO');
 // Área do Construtor: token da carga automática (construtor/api-importar.php)
 define('CONSTRUTOR_TOKEN', 'COLE_UM_TOKEN_LONGO_ALEATORIO');
+// Performance: token da coleta das campanhas (performance/api-importar.php), com 32 caracteres ou mais
+define('PERFORMANCE_TOKEN', 'COLE_UM_TOKEN_LONGO_ALEATORIO');
 
 // --- Caminhos de dados (fora da área pública) ---
 // Onde o coletor do painel grava o agregado diário.
