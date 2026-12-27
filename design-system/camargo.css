@@ -1,0 +1,85 @@
+/* =====================================================================
+   Design system da Imobiliária Camargo (camargo.css).
+   Extraído da Área do Construtor (construtor/paginas/gbrac.html), que é a
+   referência visual. Classes e variáveis com prefixo cg-, para conviver com
+   o CSS das telas antigas. Uso e exemplos: design-system/README.md.
+   ===================================================================== */
+:root{
+  color-scheme:light;
+  /* marca */
+  --cg-marinho:#2a4797;--cg-marinho-claro:#2f50a6;--cg-marinho-escuro:#1d3270;--cg-dourado:#f2b705;--cg-ceu:#d3ddf7;
+  /* superfícies e texto */
+  --cg-fundo:#fff;--cg-suave:#f3f6fc;--cg-linha:#e2e6f2;--cg-tinta:#121a3a;--cg-apagado:#5a6385;
+  /* estados */
+  --cg-ok:#1fa874;--cg-ok-fundo:#e6f4ea;--cg-ok-texto:#1b7a50;--cg-atraso:#e5484d;--cg-atraso-fundo:#fde4e4;--cg-atraso-texto:#c9373c;
+  /* gráficos */
+  --cg-g-azul:#5fa0ff;--cg-g-azul-claro:#b9d6ff;--cg-g-medio:#8ea7e6;--cg-g-cinza:#8d97b3;--cg-g-neutro:#c3cbe0;
+  /* tipografia, cantos e respiro */
+  --cg-titulo:"Barlow Condensed","Arial Narrow",sans-serif;--cg-texto:Ubuntu,system-ui,sans-serif;
+  --cg-raio-p:6px;--cg-raio:10px;--cg-raio-g:12px;--cg-lado:max(5vw,16px);
+}
+.cg,.cg *{box-sizing:border-box;min-width:0}
+body.cg{margin:0;background:var(--cg-fundo);color:var(--cg-tinta);font:16px/1.55 var(--cg-texto);overflow-x:clip}
+.cg a{color:var(--cg-marinho)}.cg [hidden]{display:none!important}
+.cg h1,.cg h2,.cg-num{font-family:var(--cg-titulo);font-weight:700;line-height:1.02;text-wrap:balance;margin:0}
+.cg h1{font-size:clamp(40px,5vw,60px);text-transform:uppercase}.cg h1 b{color:var(--cg-dourado);font-weight:700}
+.cg h2{font-size:clamp(26px,3.2vw,36px);text-transform:uppercase;margin-bottom:6px}
+.cg h3{font-size:17px;margin:0 0 4px}
+.cg-apoio{color:var(--cg-apagado);font-size:15px;margin:0 0 12px}.cg-miudo{font-size:13px;color:var(--cg-apagado)}
+.cg :is(a,button,input,select,summary):focus-visible{outline:3px solid var(--cg-dourado);outline-offset:2px}
+/* estrutura: barra do portal, abertura em marinho, faixa e seções alternadas */
+.cg-barra{background:var(--cg-marinho-escuro);color:var(--cg-ceu);font-size:13px;padding:8px var(--cg-lado);display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.cg-barra a{color:var(--cg-ceu)}.cg-barra a:first-child{color:#fff;font-weight:700;text-decoration:none;margin-right:auto}
+.cg-largura{max-width:1240px;margin:0 auto}
+.cg-secao{padding:clamp(24px,4vw,56px) var(--cg-lado)}.cg-secao.suave{background:var(--cg-suave)}
+.cg-abertura{background:linear-gradient(160deg,var(--cg-marinho-claro) 0%,var(--cg-marinho) 45%,var(--cg-marinho-escuro) 100%);color:#fff}
+.cg-abertura .cg-apoio{color:var(--cg-ceu);margin:10px 0 0}
+.cg-marca{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin-bottom:26px}
+.cg-marca img{height:52px;width:auto;display:block}.cg-marca span{font-weight:700;font-size:13px;letter-spacing:.02em;color:var(--cg-ceu);text-transform:uppercase}
+.cg-faixa{padding:14px var(--cg-lado);background:var(--cg-suave);border-bottom:1px solid var(--cg-linha);font-size:14px}
+.cg-duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(28px,4vw,48px)}
+/* indicadores na abertura (filete branco, 1º em dourado) ou em seção clara */
+.cg-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px 24px;margin-top:24px}
+.cg-kpi{padding:12px 0 4px;border-top:3px solid rgba(255,255,255,.85)}
+.cg-kpi .cg-num{font-size:clamp(30px,3.4vw,44px);white-space:nowrap}.cg-kpi:first-child .cg-num{color:var(--cg-dourado)}
+.cg-kpi small{display:block;font-size:13px;color:var(--cg-ceu)}
+.cg-kpis.claro .cg-kpi{border-top-color:var(--cg-marinho)}.cg-kpis.claro .cg-kpi .cg-num{color:var(--cg-marinho)}.cg-kpis.claro small{color:var(--cg-apagado)}
+/* controles */
+.cg-botao{display:inline-flex;align-items:center;justify-content:center;font:500 15px var(--cg-texto);min-height:44px;padding:0 16px;border:1px solid var(--cg-linha);border-radius:var(--cg-raio);background:var(--cg-fundo);color:var(--cg-tinta);cursor:pointer;text-decoration:none}
+.cg-botao.principal{background:var(--cg-marinho);border-color:transparent;color:#fff}.cg-botao.principal:hover{background:var(--cg-marinho-escuro)}
+.cg-botao:disabled{opacity:.6;cursor:default}
+.cg-campos{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.cg-campos label{display:grid;gap:4px;font-size:13px;color:var(--cg-apagado)}
+.cg :is(input,select){font:16px var(--cg-texto);height:44px;padding:0 10px;border:1px solid var(--cg-linha);border-radius:8px;background:var(--cg-fundo);color:var(--cg-tinta);max-width:100%}
+/* etiqueta, aviso e legenda */
+.cg-etiqueta{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:99px;background:var(--cg-suave);color:var(--cg-apagado);white-space:nowrap}
+.cg-etiqueta.alta{background:var(--cg-atraso-texto);color:#fff}.cg-etiqueta.media{background:var(--cg-dourado);color:var(--cg-tinta)}
+.cg-aviso{background:var(--cg-suave);border:1px solid var(--cg-linha);border-radius:var(--cg-raio);padding:14px 16px}
+.cg-legenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--cg-apagado);margin:0 0 14px}
+.cg-legenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+/* tabela */
+.cg-rolar{overflow-x:auto}
+.cg-tabela{border-collapse:collapse;width:100%;font-size:14px}
+.cg-tabela :is(th,td){padding:9px 10px;border-bottom:1px solid var(--cg-linha);text-align:left;vertical-align:top}
+.cg-tabela th{font-size:13px;color:var(--cg-apagado);font-weight:500;vertical-align:bottom}
+.cg-tabela .n{text-align:right;font-variant-numeric:tabular-nums}.cg-tabela td.n,.cg-tabela .fixo{white-space:nowrap}
+.cg-tabela td a{font-weight:500;text-decoration:none}.cg-tabela td a:hover{text-decoration:underline}
+.cg-tabela th button{all:unset;cursor:pointer}.cg-tabela th[aria-sort=descending] button::after{content:" ↓"}.cg-tabela th[aria-sort=ascending] button::after{content:" ↑"}
+/* barras horizontais: nome, trilho e total */
+.cg-barras{display:grid;gap:8px}
+.cg-linha{display:grid;grid-template-columns:minmax(80px,130px) minmax(0,1fr) 40px;gap:10px;align-items:center;font-size:13px}
+.cg-linha>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cg-linha b{font-weight:700;font-variant-numeric:tabular-nums}
+.cg-trilho{display:flex;gap:2px;height:22px}
+.cg-trilho i{display:block;min-width:3px;overflow:hidden;font:700 12px/22px var(--cg-texto);text-align:center;color:#fff;background:var(--cg-marinho)}
+.cg-trilho i.escuro{color:var(--cg-tinta)}.cg-trilho i:first-child{border-radius:4px 0 0 4px}.cg-trilho i:last-child{border-radius:0 4px 4px 0}.cg-trilho i:only-child{border-radius:4px}
+/* colunas por data */
+.cg-colunas{display:flex;gap:4px;height:180px;padding:0 12px;align-items:stretch}
+.cg-coluna{flex:1;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:12px}
+.cg-coluna div{display:flex;align-items:flex-end;justify-content:center;gap:2px}.cg-coluna i{width:45%;max-width:18px;border-radius:4px 4px 0 0}
+.cg-coluna small{display:flex;justify-content:center;height:20px;color:var(--cg-apagado);white-space:nowrap;font-size:11.5px}
+.cg-dica{position:fixed;z-index:30;pointer-events:none;background:var(--cg-tinta);color:#fff;font-size:13px;padding:6px 10px;border-radius:var(--cg-raio-p);max-width:260px}
+/* cartão e detalhes */
+.cg-cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.cg-cartao{background:var(--cg-fundo);border:1px solid var(--cg-linha);border-radius:var(--cg-raio-g);padding:16px}
+.cg-cartao ul{margin:8px 0 0;padding-left:18px;font-size:14.5px}.cg-cartao li{margin:5px 0}
+.cg summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500;color:var(--cg-marinho)}
+@media(max-width:600px){.cg-marca img{height:44px}.cg-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cg-campos label,.cg-campos .cg-botao{flex:1 1 140px}.cg-campos :is(input,select){width:100%}}

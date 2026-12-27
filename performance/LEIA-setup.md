@@ -1,7 +1,8 @@
 # Performance: instalação e formato da coleta
 
 Resultado das campanhas do Meta e atendimento dos leads por corretor, para
-qualquer número de campanhas e corretores. Path: `/performance/`.
+qualquer número de campanhas e corretores. Path: `/performance/`. O visual vem
+de `design-system/`.
 
 ## Instalação
 
