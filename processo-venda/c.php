@@ -33,7 +33,7 @@ $v = @filemtime(__DIR__ . '/c.js') ?: 1;
 <link rel="stylesheet" href="/processo-venda/c.css?v=<?= @filemtime(__DIR__ . '/c.css') ?: 1 ?>">
 </head><body>
 <header class="topo">
-  <img src="/processo-venda/logo.jpg" alt="Imobiliária Camargo" width="128" height="36">
+  <img src="/processo-venda/logo.jpg?v=<?= @filemtime(__DIR__ . '/logo.jpg') ?: 1 ?>" alt="Imobiliária Camargo" width="132" height="36">
   <div class="barra" aria-hidden="true"><i id="barra"></i></div>
 </header>
 <?php if ($erro !== ''): ?>

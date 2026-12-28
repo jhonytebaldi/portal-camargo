@@ -70,7 +70,6 @@ function pc_icone(string $n): string
 {
     return match ($n) {
         'olho' => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
-        'pin' => '<svg width="18" height="23" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#F2B705"/><circle cx="11" cy="11" r="4.5" fill="#2A4797"/></svg>',
         default => '',
     };
 }
@@ -111,7 +110,7 @@ function pc_header(string $titulo, string $ativo, Periodo $p, array $u, string $
 </head><body class="<?= $ap ? 'apresentando' : '' ?>">
 <div class="pc">
   <aside class="lado">
-    <a class="marca" href="<?= h(pc_url('index.php', $p)) ?>"><?= pc_icone('pin') ?><span>IMOBILIÁRIA CAMARGO<small>Painel do CEO</small></span></a>
+    <a class="marca" href="<?= h(pc_url('index.php', $p)) ?>"><img src="/design-system/logo-branca.svg" alt="Imobiliária Camargo" width="147" height="40"><small>Painel do CEO</small></a>
     <nav class="menu" aria-label="Áreas do painel">
       <?php foreach ($menu as $arq => $nome): ?>
         <a href="<?= h(pc_url($arq, $p)) ?>"<?= $arq === $ativo ? ' aria-current="page"' : '' ?>><?= h($nome) ?></a>

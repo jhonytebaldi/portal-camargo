@@ -38,7 +38,7 @@ $css = '/descontos/dc.css?v=' . (@filemtime(__DIR__ . '/dc.css') ?: 1);
 </div>
 <div id="ao" data-csrf="<?= h(csrf_token()) ?>" data-api="/alterador-omie/api.php" data-pagina="descontos">
 <header class="band hero"><div class="wrap">
-  <div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · FINANCEIRO</div>
+  <div class="brand"><img class="logo" src="/design-system/logo-branca.svg" alt="Imobiliária Camargo" width="132" height="36"><span>FINANCEIRO</span></div>
   <h1>Descontos de <b>corretores</b></h1>
   <p class="kick">Descontos nos relatórios dos corretores e adiantamentos concedidos.</p>
 <?php if ($empresas): ?>
