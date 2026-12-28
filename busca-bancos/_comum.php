@@ -42,7 +42,7 @@ function bb_cabecalho(string $ativo, array $u): void
              'conferencia' => ['Conferir planilha', '/busca-bancos/conferencia.php'], 'omie' => ['Cruzar com o Omie', '/busca-bancos/omie.php'], 'contas' => ['Contas', '/busca-bancos/contas.php']];
     portal_header('Busca Bancos', $u);
     echo '<link rel="stylesheet" href="/busca-bancos/assets/bb.css?v=' . $v . '"><meta name="csrf" content="' . h(csrf_token()) . '">';
-    echo '<div class="bb"><header class="bb-topo"><a class="bb-marca" href="/busca-bancos/"><img src="/busca-bancos/assets/logo-camargo.jpg" alt="Imobiliária Camargo" height="38"><span>Busca Bancos</span></a><nav class="bb-abas">';
+    echo '<div class="bb"><header class="bb-topo"><a class="bb-marca" href="/busca-bancos/"><img src="/busca-bancos/assets/logo-camargo.jpg?v=' . (@filemtime(__DIR__ . '/assets/logo-camargo.jpg') ?: 1) . '" alt="Imobiliária Camargo" height="38"><span>Busca Bancos</span></a><nav class="bb-abas">';
     foreach ($abas as $k => [$t, $href]) echo '<a href="' . $href . '"' . ($k === $ativo ? ' class="on" aria-current="page"' : '') . '>' . h($t) . '</a>';
     echo '</nav></header>';
     $pend = (int)db()->query("SELECT COUNT(*) FROM bb_contas WHERE empresa = ''")->fetchColumn();

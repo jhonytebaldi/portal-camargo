@@ -18,7 +18,8 @@ h1,h2,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:
 h1{font-size:clamp(30px,4vw,44px);text-transform:uppercase;font-weight:700}h1 b{font-weight:700}h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:6px;text-transform:uppercase}
 .kick{color:var(--mut);font-size:15px;margin:0 0 10px}.mut{color:var(--mut)}.sm{font-size:13px}
 .hero{background:linear-gradient(160deg,#2f50a6 0%,#2a4797 45%,#1d3270 100%);color:#fff}.hero .kick{color:#d3ddf7}.hero h1 b{color:var(--acc)}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;font:700 13px Ubuntu;letter-spacing:.02em;color:#d3ddf7}.brand svg{flex:none}
+.brand .logo{display:block;height:36px;width:auto;flex:none}.brand span{border-left:1px solid rgba(255,255,255,.35);padding-left:14px}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:18px;font:700 13px Ubuntu;letter-spacing:.02em;color:#d3ddf7}.brand svg{flex:none}
 .vgv{margin-top:28px}.hon{display:block;position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.0) 0 5px,rgba(255,255,255,.55) 5px 8px),#7d89a8}.hon.sw{position:static;display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:8px}
 .honbar{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:baseline;margin-top:18px;padding:12px 16px;border-radius:10px;background:rgba(255,255,255,.08);font-size:14px;color:#d3ddf7}.honbar b{color:#fff;font-weight:500}.honbar small{font-size:13px;color:#b7c4ea}.honlab{color:#fff}
 .faixa{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;padding:14px max(5vw,16px);background:var(--soft);border-bottom:1px solid var(--line);font-size:14px}.faixa .tag{margin:0 4px 0 0}.faixa a{color:var(--gb);font-weight:500;margin-left:auto}.vgvbar{display:flex;height:34px;border-radius:10px;overflow:hidden;background:#1d3270;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
@@ -67,7 +68,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:14px;margin:18p
 .frm{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.frm label{font-size:13px;color:var(--mut);display:grid;gap:4px}
 input,select{font:16px Ubuntu;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .cubg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:16px 0}.cubg>div{border:1px solid var(--line);border-radius:12px;padding:14px}.cubg .big{font-size:30px;color:var(--gb)}.cubg small{display:block;color:var(--mut);font-size:13px}details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500;color:var(--gb)}
-.brandrow{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.brandrow .brand{margin:0}.lgb{height:16px;width:auto;opacity:.9}
+.brandrow{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}.brandrow .brand{margin:0}@media(max-width:480px){.brandrow .brand{flex-direction:column;align-items:flex-start;gap:6px}.brandrow .brand span{border:0;padding:0}}.lgb{height:16px;width:auto;opacity:.9}
 h1.lgm{margin:0;line-height:0}h1.lgm img{height:clamp(58px,7vw,84px);width:auto;display:block}
 .planta{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;margin:4px 0 14px;padding:10px;border:1px solid var(--line);border-radius:12px}
 .planta button{padding:0;border:0;background:#f4f2ec;border-radius:8px;cursor:zoom-in;line-height:0;overflow:hidden}.planta img{width:120px;height:120px;object-fit:contain}
@@ -78,7 +79,7 @@ h1.lgm{margin:0;line-height:0}h1.lgm img{height:clamp(58px,7vw,84px);width:auto;
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
 
 <header class="band hero"><div class="wrap">
-  <div class="brandrow"><div class="brand"><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M11 0C4.9 0 0 4.9 0 11c0 8.2 11 17 11 17s11-8.8 11-17C22 4.9 17.1 0 11 0z" fill="#fff"/><circle cx="11" cy="11" r="4.5" fill="#2a4797"/></svg>IMOBILIÁRIA CAMARGO · ÁREA DO CONSTRUTOR</div><img class="lgb" src="/construtor/paginas/gbrac/gbrac_branco.png" alt="G-BRAC Construtora"></div>
+  <div class="brandrow"><div class="brand"><img class="logo" src="/design-system/logo-branca.svg" alt="Imobiliária Camargo" width="132" height="36"><span>ÁREA DO CONSTRUTOR</span></div><img class="lgb" src="/construtor/paginas/gbrac/gbrac_branco.png" alt="G-BRAC Construtora"></div>
   <h1 class="lgm"><img src="/construtor/paginas/gbrac/monteluce_branco.png" alt="Monteluce Residence" width="657" height="241"></h1>
   <p class="kick" style="margin-top:8px">Rua São José do Cerrito, 285, Petrópolis, Joinville · entrega prevista dez/2028</p>
   <div class="kpis" id="kpis"></div>

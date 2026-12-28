@@ -14,7 +14,8 @@ h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;c
 .pc{display:flex;flex-wrap:wrap;min-height:100vh}
 /* menu lateral */
 .lado{flex:1 1 230px;max-width:250px;background:linear-gradient(170deg,var(--navy-l) 0%,var(--navy) 45%,var(--navy-d) 100%);color:#fff;padding:22px 14px;display:flex;flex-direction:column;gap:22px}
-.marca{display:flex;gap:10px;align-items:center;text-decoration:none;color:#fff;font:700 13px Ubuntu;letter-spacing:.03em;padding:0 8px}
+.marca{display:flex;flex-direction:column;gap:8px;align-items:flex-start;text-decoration:none;color:#fff;font:700 13px Ubuntu;letter-spacing:.03em;padding:0 8px}
+.marca img{display:block;height:40px;width:auto}
 .marca small{display:block;font:400 12px Ubuntu;color:var(--sky);letter-spacing:0}
 .marca:hover{color:#fff}
 .menu{display:flex;flex-direction:column;gap:2px}
